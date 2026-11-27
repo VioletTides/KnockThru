@@ -322,16 +322,28 @@ void pose_rate_tests() {
     drain(detector, 4, events);
     check(events.size() == 1 && events[0].count == 2, "a double after the controller turns on counts");
     if (std::getenv("KNOCKTHRU_TEST_RATE")) return;
-    const auto reads_between = [&](double from, double to) {
+    const auto reads_between = [](const std::vector<Row>& rows_read, double from, double to) {
         std::vector<double> times;
-        for (const auto& row : read)
+        for (const auto& row : rows_read)
             if (row.t >= from && row.t < to && (times.empty() || times.back() != row.t))
                 times.push_back(row.t);
         return times.size();
     };
-    check(reads_between(0, 1) <= 21, "the headset alone reads at 20 Hz");
-    check(reads_between(1.05, 1.4) <= 36, "a still controller reads at 100 Hz");
-    check(reads_between(1.5, 2.2) >= 690, "a moving controller reads at 1 kHz, and for 0.5 s after");
+    check(reads_between(read, 0, 1) <= 21, "the headset alone reads at 20 Hz");
+    check(reads_between(read, 1.05, 1.4) <= 36, "a still controller reads at 100 Hz");
+    check(reads_between(read, 1.5, 2.2) >= 690, "a moving controller reads at 1 kHz, and for 0.5 s after");
+
+    PoseRate rate;
+    check(rate.next(0, 0, 0) == rate.idle && rate.next(1, 1, 0) == rate.still,
+        "with hand knocks off, the headset alone reads idle and a still controller reads still");
+    rate.hand = true;
+    check(rate.next(2, 0, 0) == std::chrono::milliseconds(2) && rate.next(3, 1, 0) == std::chrono::milliseconds(2),
+        "with hand knocks on, the headset alone and a still controller read every 2 ms");
+    check(rate.next(4, 1, 1) == rate.fast, "with hand knocks on, a moving controller still reads fast");
+
+    const auto hand_read = as_read(rows, nullptr, true);
+    check(reads_between(hand_read, 0, 1) >= 490, "with hand knocks on, the headset alone reads at 500 Hz");
+    check(reads_between(hand_read, 1.05, 1.4) >= 170, "with hand knocks on, a still controller reads at 500 Hz");
 }
 
 // KNOCKTHRU_TEST_SET="controller_peak=60,max_speed_after=0.4" overrides

@@ -340,6 +340,8 @@ void App::run() {
             }
         }
 
+        const bool hand = detector_.config().enabled[static_cast<int>(KnockKind::Hand)] && !config_.paused;
+        poses_.set_hand(hand);
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);
@@ -367,9 +369,10 @@ void App::run() {
         // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
         // pulse spacing.
         // A view transition gets 1 ms, so each frame lands close to the display's.
-        // With no controller tracked, as in standby, no knock can start, so 100 ms is enough.
+        // With no controller tracked, as in standby, only a hand knock can start, so 100 ms is enough
+        // unless hand knocks are on.
         const bool busy = (panel_ && panel_->visible()) || haptics_.pending();
-        int step = busy ? 5 : controllers ? 20 : 100;
+        int step = busy ? 5 : (controllers || hand) ? 20 : 100;
         if (panel_ && panel_->transitioning()) step = 1;
         clock_.tick(std::chrono::milliseconds(step));
     }
