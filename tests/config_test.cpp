@@ -68,6 +68,17 @@ int main() {
             && loaded.get(KnockKind::Surface, 2) == KnockAction::None
             && loaded.get(KnockKind::Together, 3) == KnockAction::Style && !loaded.shared(3),
         "knock_actions loads, and kinds and counts it leaves out keep their default");
+    // Files written before hand knocks list three kinds. Hand follows them when they agree, and an explicit
+    // hand entry wins.
+    std::ofstream(user / "config.json") << R"({"knock_actions": {"together": {"2": "perf_graph"},
+        "surface": {"2": "perf_graph"}, "headset": {"2": "perf_graph"}}})";
+    const auto migrated = load_config(install).knock_actions;
+    check(migrated.shared(2) == KnockAction::PerfGraph && migrated.get(KnockKind::Hand, 2) == KnockAction::PerfGraph,
+        "knock_actions without hand: hand follows the three kinds when they agree");
+    std::ofstream(user / "config.json") << R"({"knock_actions": {"together": {"2": "perf_graph"},
+        "surface": {"2": "perf_graph"}, "headset": {"2": "perf_graph"}, "hand": {"2": "none"}}})";
+    check(load_config(install).knock_actions.get(KnockKind::Hand, 2) == KnockAction::None,
+        "knock_actions with hand: the hand entry wins");
     for (const auto* bad : {R"({"knock_actions": {"headset": {"3": "fly"}}})",
              R"({"knock_actions": {"headset": {"4": "style"}}})",
              R"({"knock_actions": {"elbow": {"2": "style"}}})"}) {

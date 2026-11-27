@@ -78,7 +78,6 @@ std::optional<KnockKind> calibrated_kind(const std::string& key) {
     if (key == "confirmed_peak") return KnockKind::Together;
     if (key == "headset_knock_peak") return KnockKind::Headset;
     if (key == "hand_peak") return KnockKind::Hand;
-    if (key == "hand_spin") return KnockKind::Hand;
     return std::nullopt;
 }
 
@@ -130,6 +129,15 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
                     config.knock_actions.set(*kind, count, *action);
                 }
             }
+            // Files written before hand knocks list three kinds. Hand follows them when they agree.
+            if (!value.contains("hand"))
+                for (const int count : kKnockCounts) {
+                    const auto& actions = config.knock_actions;
+                    const auto action = actions.get(KnockKind::Together, count);
+                    if (actions.get(KnockKind::Surface, count) == action
+                        && actions.get(KnockKind::Headset, count) == action)
+                        config.knock_actions.set(KnockKind::Hand, count, action);
+                }
         } else if (key == "debug_port") {
             if (!value.is_number_integer() || value < 1 || value > 65535)
                 fail("debug_port must be a whole number from 1 to 65535");
