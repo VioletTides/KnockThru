@@ -176,9 +176,11 @@ void Panel::learn_screen(const PanelState& state) {
     const float x = box.x + box.w + 48, w = kWidth - kMargin - x;
     canvas_.text(bold_, "Wait for the ring, then knock once", x, 190, 36, kText);
     float y = 250;
-    for (const std::string& line : {std::string(kKindOnce[k]), std::string("Hold still while the ring fills"),
-             std::string("Do it 10 times, one buzz per knock"),
-             std::string("Knock as hard as you would to switch passthrough")}) {
+    std::vector<std::string> lines{kKindOnce[k], "Hold still while the ring fills",
+        "Do it 10 times, one buzz per knock", "Knock as hard as you would to switch passthrough"};
+    if (learn_kind_ == KnockKind::Hand)
+        lines.insert(lines.begin() + 1, "Or hold both controllers in one hand");
+    for (const auto& line : lines) {
         y = paragraph(regular_, line, x, y, 28, 40, w, 2, kDim);
         y += 14;
     }
@@ -204,8 +206,13 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     canvas_.text(regular_, std::to_string(view.seconds_left) + " s left", kWidth - kMargin, 190, 28, kDim,
         Align::Right);
 
-    // One bar per knock above its dot, by how fast the controller moved into it.
-    // A full bar is 2 m/s, a little faster than the hardest recorded knocks.
+    // One bar per knock above its dot, by how fast the controller moved into it, or for hand knocks
+    // by how hard the headset rotated. A full bar is 2 m/s, a little faster than the hardest recorded
+    // knocks, or 2000 rad/s^2.
+    const bool hand = view.kind == KnockKind::Hand;
+    const auto& strengths = hand ? view.spins : view.speeds;
+    const double full = hand ? 2000 : 2.0;
+    if (hand) canvas_.text(regular_, "Rotation", x, 262, 24, kDim);
     const float since = static_cast<float>(now_ - view.counted_t);
     const float base = 470, tallest = 180, spacing = 64, r = 18;
     for (int i = 0; i < view.wanted; ++i) {
@@ -213,8 +220,9 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
         const bool latest = i == count - 1;
         if (i < count) {
             const float grow = latest ? anim::ease_out(since / 0.35f) : 1;
-            const double speed = i < static_cast<int>(view.speeds.size()) ? view.speeds[i] : 0;
-            const float h = std::max(8.0f, static_cast<float>(std::min(1.0, speed / 2.0)) * tallest * grow);
+            const double strength = i < static_cast<int>(strengths.size()) ? strengths[i] : 0;
+            const float h =
+                std::max(8.0f, static_cast<float>(std::min(1.0, strength / full)) * tallest * grow);
             canvas_.rounded_rect({cx - 14, base - h, 28, h}, 8, kAccent);
             const float pop = latest ? anim::ease_out_back(since / 0.25f) : 1;
             canvas_.circle(cx, base + 44, r * pop, kAccent);
@@ -234,7 +242,7 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     const bool getting_ready = count == 0;
     const float cy = 610,
                 ready = getting_ready
-        ? anim::clamp(static_cast<float>((now_ - view.started_t) / Calibrator::kGetReady))
+        ? anim::clamp(static_cast<float>((now_ - view.started_t) / Calibrator::get_ready(view.kind)))
         : anim::clamp(static_cast<float>((now_ - view.knocked_t) / Calibrator::kPace));
     canvas_.arc(x + 26, cy, 20, 28, 0, 7, kRaised);
     if (ready < 1)

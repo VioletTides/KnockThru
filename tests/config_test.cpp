@@ -31,7 +31,7 @@ int main() {
     check(load_config(install).tour_done, "saving another setting keeps tour_done");
 
     Calibration calibration;
-    calibration.surface = KindCalibration{120, 0.5, {}, {}};
+    calibration.surface = KindCalibration{120, 0.5, {}, {}, 0, {}};
     save_calibration(calibration);
     std::ofstream(user / "application.log") << "log line\n";
 
@@ -166,8 +166,8 @@ int main() {
         << R"({"detector": {"max_gap_s": 0.3, "merge_s": 0.07, "partner_peak": 40}})";
     std::ofstream(user / "config.json") << R"({"detector": {"merge_s": 0.06, "same_spot": 0.05}})";
     calibration = {};
-    calibration.surface = KindCalibration{90, 0.5, {}, {}};
-    calibration.together = KindCalibration{45, 0.5, {}, {}};
+    calibration.surface = KindCalibration{90, 0.5, {}, {}, 0, {}};
+    calibration.together = KindCalibration{45, 0.5, {}, {}, 0, {}};
     save_calibration(calibration);
     {
         const auto loaded = load_config(install);
@@ -219,6 +219,29 @@ int main() {
         save_detector(tuned, saved);
         check(load_config(install).detector.controller_peak == Calibrator::floor(KnockKind::Surface),
             "a calibrated peak under the floor loads back at the floor");
+    }
+
+    {
+        // A hand calibration round-trips, and tuning hand_spin writes its spin, not its peak.
+        Calibration hand;
+        hand.hand = KindCalibration{40, 0, {38, 45}, {}, 600, {550, 700}};
+        save_calibration(hand);
+        const auto back = load_calibration().hand;
+        check(back && back->peak == 40 && back->spin == 600 && back->peaks == std::vector<double>{38, 45}
+                && back->spins == std::vector<double>{550, 700},
+            "a hand calibration round-trips");
+        const auto loaded = load_config(install);
+        check(loaded.detector.hand_peak == 40 && loaded.detector.hand_spin == 600
+                && loaded.detector_sources.at("hand_spin") == Source::Calibration,
+            "a hand calibration sets hand_peak and hand_spin");
+        auto tuned = loaded.detector;
+        tuned.hand_spin = 700;
+        save_detector(tuned, loaded);
+        const auto saved = load_calibration().hand;
+        check(saved && saved->spin == 700 && saved->peak == 40
+                && load_config(install).detector.hand_spin == 700,
+            "a tuned hand_spin goes to the hand spin, not its peak");
+        std::filesystem::remove(user / "calibration.json");
     }
 
     {

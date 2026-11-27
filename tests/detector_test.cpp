@@ -388,6 +388,11 @@ std::vector<Row> without_controllers(std::vector<Row> rows) {
     return rows;
 }
 
+// The hand proxy as the pose thread reads it with hand knocks on.
+std::vector<Row> hand_proxy_rows() {
+    return as_read(without_controllers(load(recording_path("headset"))), nullptr, true);
+}
+
 // The rows the pose thread would push for a recording: a name in tests/data, or a path
 // to any .csv.gz recording.
 std::vector<Row> read_recording(const std::string& name, int* reads = nullptr, bool hand = false) {
@@ -506,7 +511,7 @@ void hand_replay_tests() {
     std::cout << "hand knocks\n";
     auto config = test_config();
     config.enabled[static_cast<int>(KnockKind::Hand)] = true;
-    const auto rows = as_read(without_controllers(load(recording_path("headset"))), nullptr, true);
+    const auto rows = hand_proxy_rows();
     std::map<std::string, int> proxy;
     for (const auto& event : replay_rows(rows, config))
         ++proxy[std::string(to_string(event.kind)) + "x" + std::to_string(event.count)];
@@ -557,9 +562,8 @@ void replay_tests() {
     hand_replay_tests();
 }
 
-// Runs a calibration of `kind` on a recording, as the app would.
-Calibrator calibrate(const std::string& name, KnockKind kind) {
-    const auto rows = read_recording(name);
+// Runs a calibration of `kind` on the rows of a recording, as the app would.
+Calibrator calibrate(const std::vector<Row>& rows, KnockKind kind) {
     Calibrator calibrator(kind, DetectorConfig{}, 0);
     KnockDetector detector(calibrator.detector_config());
     for (const auto& row : rows) {
@@ -573,7 +577,9 @@ Calibrator calibrate(const std::string& name, KnockKind kind) {
 
 // Counts the knocks a calibration of `kind` would take from a recording.
 int calibration_count(const std::string& name, KnockKind kind) {
-    const int counted = calibrate(name, kind).count();
+    const auto rows =
+        name == "hand proxy" ? hand_proxy_rows() : read_recording(name, nullptr, kind == KnockKind::Hand);
+    const int counted = calibrate(rows, kind).count();
     std::cout << "  calibrating " << to_string(kind) << " on " << name << ": " << counted << " counted\n";
     return counted;
 }
@@ -605,36 +611,45 @@ void logged_calibration_test() {
 // and must keep about as many real doubles as the defaults.
 void calibrated_replay_tests() {
     std::cout << "calibrated detection\n";
-    for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset}) {
-        const auto name = std::string(to_string(kind));
+    for (const auto kind : kKnockKinds) {
+        const bool hand = kind == KnockKind::Hand;
+        // The hand proxy is the headset recording without its controllers.
+        const auto name = hand ? std::string("headset") : std::string(to_string(kind));
         Calibration calibration;
-        calibration[kind] = calibrate(name, kind).result();
+        calibration[kind] = calibrate(hand ? hand_proxy_rows() : read_recording(name), kind).result();
         DetectorConfig config;
         apply_calibration(calibration, config);
+        config.enabled[static_cast<int>(kind)] = true;
         int doubles = 0;
-        for (const auto& event : replay_events(name, config))
+        for (const auto& event : hand ? replay_rows(hand_proxy_rows(), config) : replay_events(name, config))
             doubles += event.kind == kind && event.count == 2;
         const auto false_actions =
             replay_events("play", config).size() + replay_events("noise", config).size();
         const auto [right, wrong] = mixed_score(config, false);
-        std::cout << "  " << name << ": spike " << calibration[kind]->peak << ", approach "
-                  << calibration[kind]->approach << ", " << doubles << " doubles, mixed " << right
-                  << " right " << wrong << " wrong\n";
-        check(false_actions == 0, name + " calibrated: no actions in play and noise");
-        check(wrong == 0, name + " calibrated: no wrong actions in mixed");
-        const int least = kind == KnockKind::Surface ? 17 : 19;
-        check(doubles >= least, name + " calibrated: at least " + std::to_string(least) + " doubles");
+        std::cout << "  " << to_string(kind) << ": spike " << calibration[kind]->peak << ", approach "
+                  << calibration[kind]->approach << ", spin " << calibration[kind]->spin << ", " << doubles
+                  << " doubles, mixed " << right << " right " << wrong << " wrong\n";
+        const std::string label = to_string(kind);
+        check(false_actions == 0, label + " calibrated: no actions in play and noise");
+        check(wrong == 0, label + " calibrated: no wrong actions in mixed");
+        const int least = kind == KnockKind::Surface || hand ? 17 : 19;
+        check(doubles >= least, label + " calibrated: at least " + std::to_string(least) + " doubles");
     }
     // The calibration that let the strap bumps through. Its soft together knocks
     // peaked as low as 20 m/s^2, under the together floor.
     Calibration soft;
-    soft[KnockKind::Together] = KindCalibration{20, 0.203, {}, {}};
-    soft[KnockKind::Surface] = KindCalibration{59.8, 0.249, {}, {}};
-    soft[KnockKind::Headset] = KindCalibration{25.0, 0.154, {}, {}};
+    soft[KnockKind::Together] = KindCalibration{20, 0.203, {}, {}, 0, {}};
+    soft[KnockKind::Surface] = KindCalibration{59.8, 0.249, {}, {}, 0, {}};
+    soft[KnockKind::Headset] = KindCalibration{25.0, 0.154, {}, {}, 0, {}};
     DetectorConfig config;
     apply_calibration(soft, config);
     check(config.confirmed_peak == Calibrator::floor(KnockKind::Together),
         "soft calibration: together floor applies");
+    Calibration soft_hand;
+    soft_hand.hand = KindCalibration{10, 0, {}, {}, 100, {}};
+    DetectorConfig hand_config;
+    apply_calibration(soft_hand, hand_config);
+    check(hand_config.hand_peak == 25 && hand_config.hand_spin == 250, "soft hand calibration: floors apply");
     check(replay_events("straps", config).empty(), "soft calibration: no actions in straps");
 }
 
@@ -645,11 +660,12 @@ void calibration_tests() {
     logged_calibration_test();
     int noise = 0;
     for (const auto* name : {"play", "noise"})
-        for (int k = 0; k < 3; ++k) noise += calibration_count(name, static_cast<KnockKind>(k));
+        for (const auto kind : kKnockKinds) noise += calibration_count(name, kind);
     check(noise == 0, "play and noise: no knocks counted in 90 s");
     check(calibration_count("together", KnockKind::Together) >= 10, "together: 10 knocks counted");
     check(calibration_count("surface", KnockKind::Surface) >= 10, "surface: 10 knocks counted");
     check(calibration_count("headset", KnockKind::Headset) >= 10, "headset: 10 knocks counted");
+    check(calibration_count("hand proxy", KnockKind::Hand) >= 10, "hand proxy: 10 knocks counted");
 }
 
 } // namespace

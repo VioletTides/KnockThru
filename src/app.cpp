@@ -715,8 +715,11 @@ Handled App::handle_knocks(
             switch (result->heard) {
             case Calibrator::Heard::Counted:
                 haptics_.buzz(1, t);
+                // The controllers may be on the table, where a buzz goes unfelt.
+                if (knock.kind == KnockKind::Hand) play_click();
                 calibration_->peaks = calibrator_->peaks();
                 calibration_->speeds = calibrator_->speeds();
+                calibration_->spins = calibrator_->spins();
                 calibration_->counted_t = t;
                 calibration_->knocked_t = knock.t;
                 break;

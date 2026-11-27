@@ -19,19 +19,22 @@ public:
     static constexpr double kSeconds = 90;
     // s. The hand coming down from pressing Start once counted as a knock 1 s in.
     static constexpr double kGetReady = 3;
+    // s. Hand knocks get longer to set the controllers down after pressing Start.
+    static constexpr double kHandGetReady = 5;
     static constexpr double kPace = 1; // s between counted knocks, which the pacing ring shows
     static constexpr double kBurstGap = 0.25;   // s, knocks closer than this are one burst
     static constexpr double kQuietBefore = 0.6; // s without another knock before a burst
     static constexpr double kMinApproach = 0.25; // m/s
     static constexpr double kStillSpeed = 0.6;  // m/s, mean speed before a surface swing
+    static constexpr double kSpinFloor = 250;   // rad/s^2, the lowest hand_spin calibration sets
 
-    // TooSoon: before kGetReady, or within kPace of the last counted knock.
+    // TooSoon: before get_ready(), or within kPace of the last counted knock.
     // TooLight: the right kind, but its spike is under floor().
     enum class Heard { Counted, OtherKind, TooSoon, TooLight, Ignored };
     static constexpr int kHeardKinds = 5;
     struct Result {
         Heard heard;
-        Knock knock; // the burst's knock with the fastest approach
+        Knock knock; // the burst's knock with the fastest approach, or for hand knocks the largest spike
     };
 
     Calibrator(KnockKind kind, const DetectorConfig& base, double start);
@@ -50,6 +53,9 @@ public:
     int heard(Heard heard) const { return heard_[static_cast<int>(heard)]; }
     const std::vector<double>& peaks() const { return peaks_; }
     const std::vector<double>& speeds() const { return speeds_; } // approach speeds, m/s
+    const std::vector<double>& spins() const { return spins_; } // hand knocks' rotation, rad/s^2
+
+    static double get_ready(KnockKind kind) { return kind == KnockKind::Hand ? kHandGetReady : kGetReady; }
 
     static double floor(KnockKind kind); // the lowest spike threshold calibration sets
 
@@ -63,6 +69,7 @@ public:
 private:
     static double peak_threshold(KnockKind kind, const std::vector<double>& peaks); // m/s^2
     static double approach_threshold(const std::vector<double>& speeds); // m/s
+    static double spin_threshold(const std::vector<double>& spins); // rad/s^2
 
     KnockKind kind_;
     DetectorConfig config_;
@@ -75,7 +82,7 @@ private:
     std::vector<Result> results_; // oldest first
 
     void finish_burst();
-    std::vector<double> peaks_, speeds_;
+    std::vector<double> peaks_, speeds_, spins_;
 };
 
 // One line for the log and the terminal.

@@ -14,6 +14,8 @@ Calibrator::Calibrator(KnockKind kind, const DetectorConfig& base, double start)
     // A soft headset knock's controller spike must not count as quiet, or the hand pass would take it.
     config_.hand_controller_quiet = std::min(config_.hand_controller_quiet, config_.headset_knock_peak);
     config_.partner_peak = std::min(config_.partner_peak, 8.0);
+    config_.hand_peak = std::min(config_.hand_peak, 12.0);
+    config_.hand_spin = std::min(config_.hand_spin, 150.0);
     config_.enabled.fill(true);
 }
 
@@ -32,13 +34,18 @@ std::optional<Calibrator::Result> Calibrator::next(double now) {
 }
 
 void Calibrator::finish_burst() {
-    const auto best = *std::max_element(burst_.begin(), burst_.end(),
-        [](const Knock& a, const Knock& b) { return a.approach_speed < b.approach_speed; });
-    const bool still = best.kind != KnockKind::Surface || burst_.front().speed_before < kStillSpeed;
-    const bool deliberate = burst_quiet_ && still && best.approach_speed >= kMinApproach;
+    const bool hand = kind_ == KnockKind::Hand;
+    // Hand knocks have no approach, so the biggest spike is the knock.
+    const auto best = *std::max_element(burst_.begin(), burst_.end(), [&](const Knock& a, const Knock& b) {
+        return hand ? a.peak < b.peak : a.approach_speed < b.approach_speed;
+    });
+    // A surface swing or a hand knock must start from a still head.
+    const bool still =
+        (best.kind != KnockKind::Surface && !hand) || burst_.front().speed_before < kStillSpeed;
+    const bool deliberate = burst_quiet_ && still && (hand || best.approach_speed >= kMinApproach);
     // The same clock as the pacing ring: from the start, then from the last counted knock.
     const double first = burst_.front().t;
-    const bool early = first < start_ + kGetReady || first - last_counted_ < kPace;
+    const bool early = first < start_ + get_ready(kind_) || first - last_counted_ < kPace;
     last_heard_ = burst_.back().t;
     burst_.clear();
     const auto judge = [&] {
@@ -51,7 +58,7 @@ void Calibrator::finish_burst() {
     if (heard == Heard::Counted) {
         last_counted_ = best.t;
         peaks_.push_back(best.peak);
-        speeds_.push_back(best.approach_speed);
+        (hand ? spins_ : speeds_).push_back(hand ? best.spin : best.approach_speed);
     }
     ++heard_[static_cast<int>(heard)];
     results_.push_back({heard, best});
@@ -82,12 +89,22 @@ double Calibrator::approach_threshold(const std::vector<double>& speeds) {
     return 0.55 * sorted[std::min<std::size_t>(1, sorted.size() - 1)];
 }
 
+double Calibrator::spin_threshold(const std::vector<double>& spins) {
+    if (spins.empty()) throw std::logic_error("No knocks recorded");
+    return std::max(0.6 * *std::min_element(spins.begin(), spins.end()), kSpinFloor);
+}
+
 KindCalibration Calibrator::result() const {
     KindCalibration out;
     out.peak = peak_threshold(kind_, peaks_);
-    out.approach = approach_threshold(speeds_);
     out.peaks = peaks_;
-    out.speeds = speeds_;
+    if (kind_ == KnockKind::Hand) {
+        out.spin = spin_threshold(spins_);
+        out.spins = spins_;
+    } else {
+        out.approach = approach_threshold(speeds_);
+        out.speeds = speeds_;
+    }
     return out;
 }
 
@@ -109,8 +126,12 @@ KindCalibration Calibrator::save() const {
 
 std::string thresholds_text(const KindCalibration& calibration) {
     char line[128];
-    std::snprintf(
-        line, sizeof line, "spike %.0f m/s^2, approach %.2f m/s", calibration.peak, calibration.approach);
+    if (calibration.spin > 0)
+        std::snprintf(
+            line, sizeof line, "spike %.0f m/s^2, rotation %.0f rad/s^2", calibration.peak, calibration.spin);
+    else
+        std::snprintf(
+            line, sizeof line, "spike %.0f m/s^2, approach %.2f m/s", calibration.peak, calibration.approach);
     return line;
 }
 

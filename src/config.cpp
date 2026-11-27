@@ -71,12 +71,18 @@ double DetectorConfig::* detector_member(std::string_view key) {
 
 namespace {
 
-// The kind whose calibration sets a detector key, if any.
-std::optional<KnockKind> calibrated_kind(const std::string& key) {
-    if (key == "controller_peak") return KnockKind::Surface;
-    if (key == "confirmed_peak") return KnockKind::Together;
-    if (key == "headset_knock_peak") return KnockKind::Headset;
-    if (key == "hand_peak") return KnockKind::Hand;
+// The calibration number that sets a detector key, if any.
+struct CalibratedKey {
+    KnockKind kind;
+    double KindCalibration::* field;
+};
+
+std::optional<CalibratedKey> calibrated_key(const std::string& key) {
+    if (key == "controller_peak") return CalibratedKey{KnockKind::Surface, &KindCalibration::peak};
+    if (key == "confirmed_peak") return CalibratedKey{KnockKind::Together, &KindCalibration::peak};
+    if (key == "headset_knock_peak") return CalibratedKey{KnockKind::Headset, &KindCalibration::peak};
+    if (key == "hand_peak") return CalibratedKey{KnockKind::Hand, &KindCalibration::peak};
+    if (key == "hand_spin") return CalibratedKey{KnockKind::Hand, &KindCalibration::spin};
     return std::nullopt;
 }
 
@@ -269,9 +275,9 @@ void save_detector(const DetectorConfig& tuned, const AppConfig& loaded) {
     for (const auto& [name, member] : kDetectorMembers) {
         const double value = tuned.*member;
         if (value == loaded.detector.*member) continue;
-        const auto kind = calibrated_kind(name);
-        if (kind && loaded.detector_sources.at(name) == Source::Calibration && calibration[*kind]) {
-            calibration[*kind]->peak = value;
+        const auto key = calibrated_key(name);
+        if (key && loaded.detector_sources.at(name) == Source::Calibration && calibration[key->kind]) {
+            (*calibration[key->kind]).*key->field = value;
             calibration_changed = true;
         } else {
             detector[name] = value;
@@ -366,6 +372,8 @@ Calibration load_calibration() {
         number("approach", out.approach);
         numbers("peaks", out.peaks);
         numbers("speeds", out.speeds);
+        number("spin", out.spin);
+        numbers("spins", out.spins);
         calibration[kind] = out;
     }
     return calibration;
@@ -377,8 +385,10 @@ void save_calibration(const Calibration& calibration) {
     for (const auto kind : kKnockKinds) {
         const auto& entry = copy[kind];
         if (!entry) continue;
-        file[to_string(kind)] = {{"peak", entry->peak}, {"approach", entry->approach},
+        auto& out = file[to_string(kind)] = {{"peak", entry->peak}, {"approach", entry->approach},
             {"peaks", entry->peaks}, {"speeds", entry->speeds}};
+        if (entry->spin != 0) out["spin"] = entry->spin;
+        if (!entry->spins.empty()) out["spins"] = entry->spins;
     }
     write_json(user_directory() / "calibration.json", file);
 }
@@ -413,6 +423,13 @@ void apply_calibration(
         detector.headset_knock_peak = headset->peak;
         mark("headset_knock_peak");
         approach(KnockKind::Headset, *headset);
+    }
+    if (const auto& hand = copy[KnockKind::Hand]) {
+        detector.hand_peak = hand->peak;
+        mark("hand_peak");
+        detector.hand_spin = std::max(hand->spin, Calibrator::kSpinFloor);
+        mark("hand_spin");
+        detector.min_approach[static_cast<int>(KnockKind::Hand)] = 0; // hand knocks have no approach check
     }
 }
 

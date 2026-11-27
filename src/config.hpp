@@ -48,6 +48,8 @@ struct KindCalibration {
     double peak = 0; // m/s^2
     double approach = 0; // m/s, the slowest approach that counts
     std::vector<double> peaks, speeds; // the recorded knocks
+    double spin = 0; // rad/s^2, the slowest rotation that counts. Hand knocks only
+    std::vector<double> spins; // the recorded knocks' rotation, hand knocks only
 };
 
 struct Calibration {
