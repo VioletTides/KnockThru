@@ -5,6 +5,7 @@
 #include "config.hpp"
 #include "knock_detector.hpp"
 #include "pose_rate.hpp"
+#include "report.hpp"
 
 #include <algorithm>
 #include <array>
@@ -120,7 +121,7 @@ void moving_after_test() {
 struct Row {
     double t;
     Device device;
-    Vec3 position, velocity;
+    Vec3 position, velocity, angular;
 };
 
 // KNOCKTHRU_TEST_DECIMATE=N keeps every Nth sample of each device, to try a
@@ -128,6 +129,31 @@ struct Row {
 int decimate() {
     const char* value = std::getenv("KNOCKTHRU_TEST_DECIMATE");
     return value ? std::max(1, std::atoi(value)) : 1;
+}
+
+std::vector<std::string> split_fields(const std::string& text) {
+    std::stringstream line(text);
+    std::string field;
+    std::vector<std::string> f;
+    while (std::getline(line, field, ',')) f.push_back(field);
+    return f;
+}
+
+// Recordings made before headset rotation was kept have no angular columns.
+Row row_of(const std::vector<std::string>& f, Device device) {
+    Row row{std::stod(f[0]), device, {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
+        {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])}, {}};
+    if (f.size() >= 12) row.angular = {std::stod(f[9]), std::stod(f[10]), std::stod(f[11])};
+    return row;
+}
+
+void csv_round_trip_test() {
+    std::ostringstream out;
+    write_csv_row(out, 1.0, Device::Hmd, {1, 2, 3}, {4, 5, 6}, {7, 8, 9});
+    const auto row = row_of(split_fields(out.str()), Device::Hmd);
+    check(row.angular == Vec3{7, 8, 9}, "csv row keeps angular velocity");
+    check(row_of({"1", "hmd", "1", "1", "2", "3", "4", "5", "6"}, Device::Hmd).angular == Vec3{},
+        "a recording without angular columns reads as no rotation");
 }
 
 std::vector<Row> load(const std::string& path) {
@@ -143,15 +169,11 @@ std::vector<Row> load(const std::string& path) {
             header = false;
             continue;
         }
-        std::stringstream line(buffer);
-        std::string field;
-        std::vector<std::string> f;
-        while (std::getline(line, field, ',')) f.push_back(field);
+        const auto f = split_fields(buffer);
         if (f.size() < 9 || f[2] != "1") continue;
         const Device device = f[1] == "hmd" ? Device::Hmd : f[1] == "left" ? Device::Left : Device::Right;
         if (seen[device]++ % every) continue;
-        rows.push_back({std::stod(f[0]), device, {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
-            {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])}});
+        rows.push_back(row_of(f, device));
     }
     pclose(pipe);
     return rows;
@@ -206,7 +228,7 @@ std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr) {
         double fastest = 0;
         for (const auto& row : latest) {
             if (!row) continue;
-            out.push_back({t, row->device, row->position, row->velocity});
+            out.push_back({t, row->device, row->position, row->velocity, row->angular});
             if (row->device == Device::Hmd) continue;
             ++controllers;
             const auto& v = row->velocity;
@@ -227,7 +249,7 @@ void pose_rate_tests() {
     for (int ms = 0; ms < 3000; ++ms) {
         const double t = ms / 1000.0;
         const double jitter = 0.001 * (ms % 2 ? 1 : -1);
-        rows.push_back({t, Device::Hmd, {0, 1.6, 0}, {0, jitter, 0}});
+        rows.push_back({t, Device::Hmd, {0, 1.6, 0}, {0, jitter, 0}, {}});
         if (ms < 1000 || ms % 4) continue;
         double speed = 0;
         for (const double k : {1.5, 1.75})
@@ -235,7 +257,7 @@ void pose_rate_tests() {
         // Controllers update about every 4 ms. Each update jitters a little,
         // so every one counts as a new measurement.
         const double controller_jitter = 0.001 * (ms / 4 % 2 ? 1 : -1);
-        rows.push_back({t, Device::Right, {0.2, 0.8, -0.3}, {controller_jitter, -speed, 0}});
+        rows.push_back({t, Device::Right, {0.2, 0.8, -0.3}, {controller_jitter, -speed, 0}, {}});
     }
     const auto read = as_read(rows);
     const auto first_controller =
@@ -245,7 +267,7 @@ void pose_rate_tests() {
     KnockDetector detector;
     std::vector<KnockEvent> events;
     for (const auto& row : read) {
-        detector.push(row.device, row.t, row.position, row.velocity);
+        detector.push(row.device, row.t, row.position, row.velocity, row.angular);
         drain(detector, row.t, events);
     }
     drain(detector, 4, events);
@@ -305,7 +327,7 @@ std::vector<KnockEvent> replay_rows(
     detector.set_explain(explain);
     std::vector<KnockEvent> events;
     for (const auto& row : rows) {
-        detector.push(row.device, row.t, row.position, row.velocity);
+        detector.push(row.device, row.t, row.position, row.velocity, row.angular);
         const auto event = detector.poll(row.t);
         if (verbose) {
             for (const auto& knock : detector.take_knocks())
@@ -440,7 +462,7 @@ Calibrator calibrate(const std::string& name, KnockKind kind) {
     Calibrator calibrator(kind, DetectorConfig{}, 0);
     KnockDetector detector(calibrator.detector_config());
     for (const auto& row : rows) {
-        detector.push(row.device, row.t, row.position, row.velocity);
+        detector.push(row.device, row.t, row.position, row.velocity, row.angular);
         detector.poll(row.t);
         for (const auto& knock : detector.take_knocks()) calibrator.hear(knock);
         while (calibrator.next(row.t)) {}
@@ -541,6 +563,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     synthetic_tests();
+    csv_round_trip_test();
     moving_after_test();
     pose_rate_tests();
     replay_tests();

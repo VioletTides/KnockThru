@@ -1,7 +1,8 @@
 #include "report.hpp"
 
-#include <cctype>
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cstdio>
 
 namespace knockthru {
@@ -25,6 +26,16 @@ std::string url_encode(const std::string& text) {
 }
 
 } // namespace
+
+void write_csv_row(
+    std::ostream& out, double t, Device device, const Vec3& p, const Vec3& v, const Vec3& angular) {
+    constexpr std::array<const char*, 3> device_names{"hmd", "left", "right"}; // indexed by Device
+    char line[256];
+    std::snprintf(line, sizeof line, "%.6f,%s,1,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f\n", t,
+        device_names[static_cast<int>(device)], p[0], p[1], p[2], v[0], v[1], v[2], angular[0], angular[1],
+        angular[2]);
+    out << line;
+}
 
 std::string issue_url(const IssueFields& fields) {
     const auto field = [](const char* id, const std::string& value) {

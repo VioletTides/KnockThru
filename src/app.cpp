@@ -347,7 +347,7 @@ void App::run() {
         bool controllers = false;
         for (const auto& sample : samples_) {
             controllers |= sample.device != Device::Hmd;
-            detector_.push(sample.device, sample.t, sample.position, sample.velocity);
+            detector_.push(sample.device, sample.t, sample.position, sample.velocity, sample.angular);
             if (debug_.open) debug_.model.push({sample.device, sample.t, sample.position, sample.velocity});
             if (recording_) recording_->samples.push_back(sample);
         }
@@ -1145,7 +1145,8 @@ void App::run_test_command(
                     : f[1] == "left"                ? Device::Left
                                                     : Device::Right;
                 replay_.push_back({device, at - from + t, {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
-                    {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])}});
+                    {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])},
+                    f.size() >= 12 ? Vec3{std::stod(f[9]), std::stod(f[10]), std::stod(f[11])} : Vec3{}});
             }
             pclose(pipe);
             log("Replaying " + std::to_string(replay_.size()) + " poses");

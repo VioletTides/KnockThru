@@ -6,6 +6,7 @@
 #include "install.hpp"
 #include "knock_detector.hpp"
 #include "poses.hpp"
+#include "report.hpp"
 #include "room_view.hpp"
 #include "steamvr.hpp"
 #include "style.hpp"
@@ -47,8 +48,8 @@ int detect(double seconds, const std::string& save_path) {
         const double t = clock.now();
         sampler.sample([&](Device device, const vr::TrackedDevicePose_t& pose) {
             if (out.is_open())
-                write_csv_row(out, t, device, position_of(pose), velocity_of(pose), pose.vAngularVelocity.v);
-            detector.push(device, t, position_of(pose), velocity_of(pose));
+                write_csv_row(out, t, device, position_of(pose), velocity_of(pose), angular_of(pose));
+            detector.push(device, t, position_of(pose), velocity_of(pose), angular_of(pose));
         });
         const auto event = detector.poll(t);
         for (const auto& knock : detector.take_knocks())
@@ -79,7 +80,7 @@ int calibrate(const std::string& kind_name) {
     while (!stopping && !calibrator.done() && calibrator.seconds_left(clock.now()) > 0) {
         const double t = clock.now();
         sampler.sample([&](Device device, const vr::TrackedDevicePose_t& pose) {
-            detector.push(device, t, position_of(pose), velocity_of(pose));
+            detector.push(device, t, position_of(pose), velocity_of(pose), angular_of(pose));
         });
         detector.poll(t);
         for (const auto& knock : detector.take_knocks()) calibrator.hear(knock);
