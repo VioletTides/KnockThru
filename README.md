@@ -79,12 +79,6 @@ Any of these three knocks works. Use the same kind for every knock in a set. A f
 
 A surface knock also works on your leg. Keep the controller where the headset cameras can see it, because knocks out of view get missed more often.
 
-### Hand knocks
-
-You can also knock on the side of the headset with your knuckles, with no controller. This is off by default, because KnockThru has to read the headset every 2 ms to hear it, which costs some battery. To turn it on, press **Hand on the headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
-
-Hand knocks are tested only against a stand-in so far, not real recordings. If they miss your knocks, please [report it](#report-a-problem).
-
 Pause for a moment, then knock at a steady pace. After your last knock, KnockThru waits a moment in case another one follows.
 
 ![Timeline: two knocks, a wait of about 0.4 seconds, then passthrough turns on and both controllers buzz. Then knocking thrice, the same wait, and the style switches with two buzzes](images/timing.gif)
@@ -100,6 +94,12 @@ Those are the defaults. To change what knocking twice or thrice does, open **Set
 You also hear a click. Steam clicks when passthrough turns on or off, and KnockThru clicks when the style or the performance graph switches. To turn off KnockThru's click, use **Sounds** in Settings.
 
 Three buzzes mean something went wrong. See [Something not working?](#something-not-working) below.
+
+### Hand knocks
+
+You can also knock on the side of the headset with your knuckles, with no controller. This is off by default, because KnockThru has to read the headset every 2 ms to hear it, which costs some battery. To turn it on, press **Hand on the headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
+
+Hand knocks are tested only against a stand-in so far, not real recordings. If they miss your knocks, please [report it](#report-a-problem).
 
 ## The dashboard tab
 
