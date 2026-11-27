@@ -23,7 +23,10 @@ double norm(const Vec3& v);
 // m/s^2, the change from velocity `from` to velocity `to` over `seconds`.
 double acceleration(const Vec3& from, const Vec3& to, double seconds);
 
-enum class KnockKind { Together, Surface, Headset };
+enum class KnockKind { Together, Surface, Headset, Hand };
+constexpr int kKindCount = 4;
+constexpr std::array<KnockKind, kKindCount> kKnockKinds{
+    KnockKind::Together, KnockKind::Surface, KnockKind::Headset, KnockKind::Hand};
 const char* to_string(KnockKind kind);
 std::optional<KnockKind> parse_knock_kind(const std::string& name);
 
@@ -48,9 +51,13 @@ struct DetectorConfig {
     double fast_gap_s = 0.105; // closer together or headset knocks are rebounds
     double max_gap_s = 0.35; // a sequence ends after this long without a knock
     double quiet_before_s = 0.8; // a sequence must start this long after the previous one ended
+    double hand_peak = 30; // m/s^2, headset spike for a hand knock, which no controller shares
+    double hand_spin = 300; // rad/s^2, the headset's rotation jolt that confirms a hand knock
+    double hand_speed = 0.5; // m/s, headset speed 30 ms before and after a hand knock
+    double hand_controller_quiet = 20; // m/s^2, a controller spike this big makes it a controller knock
     // m/s, the slowest approach that counts, per KnockKind. Calibration sets these.
-    std::array<double, 3> min_approach{0, 0, 0};
-    std::array<bool, 3> enabled{true, true, true}; // indexed by KnockKind
+    std::array<double, kKindCount> min_approach{};
+    std::array<bool, kKindCount> enabled{true, true, true, false}; // indexed by KnockKind
 };
 
 struct Knock {
@@ -64,6 +71,7 @@ struct Knock {
     // shows how hard a knock was more steadily than `peak`, which divides by pose
     // update gaps that vary from 2 to 7 ms.
     double approach_speed = 0;
+    double spin = 0; // rad/s^2, hand knocks only
 };
 
 struct KnockEvent {
@@ -81,6 +89,7 @@ enum class Verdict {
     Untracked, // no samples 30 ms before or after
     Bounce, // within merge_s of the previous knock
     Rebound, // within min_gap_s or fast_gap_s of the previous knock in the sequence
+    NoSpin, // a hand knock whose rotation jolt was under hand_spin
 };
 const char* to_string(Verdict verdict);
 
@@ -169,12 +178,14 @@ private:
     bool explain_ = false;
 
     std::optional<Candidate> judge(Device device, std::size_t index) const;
+    std::optional<Candidate> judge_hand(std::size_t index) const;
     Verdict add(const Knock& knock);
     void mix(SequenceVerdict reason);
     std::optional<KnockEvent> finish_sequence();
     static History::const_iterator first_from(const History& history, double t);
     static const Sample* nearest(const History& history, double t);
     static double peak_in(const History& history, double from, double to);
+    static double spin_in(const History& history, double from, double to);
     static double mean_speed(const History& history, double from, double to);
     static double max_speed(const History& history, double from, double to);
 };

@@ -25,6 +25,7 @@ const char* to_string(KnockKind kind) {
     case KnockKind::Together: return "together";
     case KnockKind::Surface: return "surface";
     case KnockKind::Headset: return "headset";
+    case KnockKind::Hand: return "hand";
     }
     return "unknown";
 }
@@ -33,6 +34,7 @@ std::optional<KnockKind> parse_knock_kind(const std::string& name) {
     if (name == "together") return KnockKind::Together;
     if (name == "surface") return KnockKind::Surface;
     if (name == "headset") return KnockKind::Headset;
+    if (name == "hand") return KnockKind::Hand;
     return std::nullopt;
 }
 
@@ -45,6 +47,7 @@ const char* to_string(Verdict verdict) {
     case Verdict::Untracked: return "untracked";
     case Verdict::Bounce: return "bounce";
     case Verdict::Rebound: return "rebound";
+    case Verdict::NoSpin: return "no rotation jolt";
     }
     return "unknown";
 }
@@ -120,6 +123,13 @@ double KnockDetector::peak_in(const History& history, double from, double to) {
     return peak;
 }
 
+double KnockDetector::spin_in(const History& history, double from, double to) {
+    double peak = 0;
+    for (auto it = first_from(history, from); it != history.end() && it->t <= to; ++it)
+        peak = std::max(peak, it->spin);
+    return peak;
+}
+
 // Decides whether the controller sample at `i` is a knock: a local peak above
 // the threshold, after which the controller nearly stops. Returns nothing for
 // a sample that is not a local peak or is under half the lowest threshold.
@@ -168,6 +178,44 @@ std::optional<Candidate> KnockDetector::judge(Device device, std::size_t i) cons
         candidate.verdict = Verdict::FastBefore;
     else if (candidate.speed_30ms_after >= candidate.after_limit)
         candidate.verdict = Verdict::MovingAfter;
+    return candidate;
+}
+
+// Decides whether the headset sample at `i` is a hand knock: a local peak with
+// no controller spike beside it, a steady head, and a rotation jolt as the
+// second witness. Returns nothing for any other sample.
+std::optional<Candidate> KnockDetector::judge_hand(std::size_t i) const {
+    const auto& history = history_[index(Device::Hmd)];
+    const auto& sample = history[i];
+    if (sample.accel < (explain_ ? config_.hand_peak / 2 : config_.hand_peak)) return std::nullopt;
+    for (std::size_t k = i > 3 ? i - 3 : 0; k < std::min(history.size(), i + 4); ++k)
+        if (history[k].accel > sample.accel) return std::nullopt;
+    // The controller pass owns a moment a controller spiked in. Leaving it to
+    // merge_s would let whichever candidate sorts first win.
+    for (const auto device : {Device::Left, Device::Right}) {
+        const double spike = peak_in(history_[index(device)], sample.t - 0.04, sample.t + 0.04);
+        if (spike >= config_.hand_controller_quiet) return std::nullopt;
+    }
+
+    Knock knock{sample.t, KnockKind::Hand, index(Device::Hmd), sample.position, sample.accel,
+        mean_speed(history, sample.t - 0.6, sample.t - 0.15), 0,
+        spin_in(history, sample.t - 0.01, sample.t + 0.01)};
+    Candidate candidate{knock, Verdict::Counted, config_.hand_peak};
+    candidate.before_limit = candidate.after_limit = config_.hand_speed;
+    const auto* before = nearest(history, sample.t - 0.03);
+    const auto* after = nearest(history, sample.t + 0.03);
+    if (before) candidate.speed_30ms_before = norm(before->velocity);
+    if (after) candidate.speed_30ms_after = norm(after->velocity);
+    if (sample.accel < config_.hand_peak)
+        candidate.verdict = Verdict::BelowPeak;
+    else if (!before || !after)
+        candidate.verdict = Verdict::Untracked;
+    else if (candidate.speed_30ms_before >= config_.hand_speed)
+        candidate.verdict = Verdict::FastBefore;
+    else if (candidate.speed_30ms_after >= config_.hand_speed)
+        candidate.verdict = Verdict::MovingAfter;
+    else if (knock.spin < config_.hand_spin)
+        candidate.verdict = Verdict::NoSpin;
     return candidate;
 }
 
@@ -235,15 +283,20 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
 std::optional<KnockEvent> KnockDetector::poll(double now) {
     const double horizon = now - kJudgeDelay;
     std::deque<Candidate> found;
-    for (const auto device : {Device::Left, Device::Right}) {
+    for (const auto device : {Device::Left, Device::Right, Device::Hmd}) {
         const auto& history = history_[index(device)];
         auto& judged = judged_until_[index(device)];
+        if (device == Device::Hmd && !config_.enabled[index(KnockKind::Hand)]) {
+            judged = horizon; // turning hand knocks on must not judge old samples
+            continue;
+        }
         // Samples up to `judged` were judged by an earlier call.
         auto i = static_cast<std::size_t>(std::upper_bound(history.begin(), history.end(), judged,
                                               [](double t, const Sample& s) { return t < s.t; })
             - history.begin());
         for (; i < history.size() && history[i].t <= horizon; ++i) {
-            if (auto candidate = judge(device, i)) found.push_back(*candidate);
+            if (auto candidate = device == Device::Hmd ? judge_hand(i) : judge(device, i))
+                found.push_back(*candidate);
             judged = history[i].t;
         }
     }

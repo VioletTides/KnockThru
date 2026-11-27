@@ -12,7 +12,7 @@ Calibrator::Calibrator(KnockKind kind, const DetectorConfig& base, double start)
     config_.confirmed_peak = std::min(config_.confirmed_peak, 12.0);
     config_.headset_knock_peak = std::min(config_.headset_knock_peak, 12.0);
     config_.partner_peak = std::min(config_.partner_peak, 8.0);
-    config_.enabled = {true, true, true};
+    config_.enabled.fill(true);
 }
 
 void Calibrator::hear(const Knock& knock) {
@@ -62,6 +62,7 @@ double Calibrator::floor(KnockKind kind) {
     case KnockKind::Surface: return 50;
     case KnockKind::Together: return 30;
     case KnockKind::Headset: break;
+    case KnockKind::Hand: return 25;
     }
     return 20;
 }
@@ -93,7 +94,7 @@ DetectorConfig Calibrator::trial_config(const DetectorConfig& base) const {
     Calibration only;
     only[kind_] = result();
     apply_calibration(only, config);
-    config.enabled = {true, true, true};
+    config.enabled.fill(true);
     return config;
 }
 

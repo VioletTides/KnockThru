@@ -42,7 +42,7 @@ public:
 private:
     using Row = std::array<KnockAction, 2>; // for twice and thrice
     static constexpr Row kDefaults{KnockAction::Passthrough, KnockAction::Style};
-    std::array<Row, 3> table_ = {kDefaults, kDefaults, kDefaults}; // indexed by KnockKind
+    std::array<Row, kKindCount> table_ = {kDefaults, kDefaults, kDefaults, kDefaults}; // indexed by KnockKind
 };
 
 } // namespace knockthru

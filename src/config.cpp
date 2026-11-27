@@ -50,6 +50,9 @@ const std::pair<const char*, Member> kDetectorMembers[] = {
     {"confirmed_peak", &DetectorConfig::confirmed_peak}, {"partner_peak", &DetectorConfig::partner_peak},
     {"headset_peak", &DetectorConfig::headset_peak},
     {"headset_knock_peak", &DetectorConfig::headset_knock_peak},
+    {"hand_peak", &DetectorConfig::hand_peak}, {"hand_spin", &DetectorConfig::hand_spin},
+    {"hand_speed", &DetectorConfig::hand_speed},
+    {"hand_controller_quiet", &DetectorConfig::hand_controller_quiet},
     {"max_speed_after", &DetectorConfig::max_speed_after},
     {"surface_speed_after", &DetectorConfig::surface_speed_after},
     {"max_speed_before", &DetectorConfig::max_speed_before},
@@ -74,6 +77,8 @@ std::optional<KnockKind> calibrated_kind(const std::string& key) {
     if (key == "controller_peak") return KnockKind::Surface;
     if (key == "confirmed_peak") return KnockKind::Together;
     if (key == "headset_knock_peak") return KnockKind::Headset;
+    if (key == "hand_peak") return KnockKind::Hand;
+    if (key == "hand_spin") return KnockKind::Hand;
     return std::nullopt;
 }
 
@@ -86,10 +91,10 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
     for (const auto& [key, value] : file.items()) {
         if (key == "knock_types") {
             if (!value.is_array()) fail("knock_types must be a list");
-            config.detector.enabled = {false, false, false};
+            config.detector.enabled.fill(false);
             for (const auto& name : value) {
                 const auto kind = name.is_string() ? parse_knock_kind(name.get<std::string>()) : std::nullopt;
-                if (!kind) fail("knock_types accepts together, surface, and headset");
+                if (!kind) fail("knock_types accepts together, surface, headset, and hand");
                 config.detector.enabled[static_cast<int>(*kind)] = true;
             }
         } else if (key == "blocked_apps") {
@@ -106,8 +111,8 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             // {"surface": {"2": "passthrough", "3": "perf_graph"}}. Missing kinds and counts keep their
             // default.
             const auto bad = [&] {
-                fail("knock_actions maps together, surface, or headset to counts 2 and 3, each passthrough, "
-                     "style, perf_graph, or none");
+                fail("knock_actions maps together, surface, headset, or hand to counts 2 and 3, each "
+                     "passthrough, style, perf_graph, or none");
             };
             if (!value.is_object()) bad();
             config.knock_actions = {};
@@ -221,10 +226,10 @@ void update_user_config(const std::string& key, const json& value) {
 
 void save_paused(bool paused) { update_user_config("paused", paused); }
 
-void save_knock_types(const std::array<bool, 3>& enabled) {
+void save_knock_types(const std::array<bool, kKindCount>& enabled) {
     json kinds = json::array();
-    for (int k = 0; k < 3; ++k)
-        if (enabled[k]) kinds.push_back(to_string(static_cast<KnockKind>(k)));
+    for (const auto kind : kKnockKinds)
+        if (enabled[static_cast<int>(kind)]) kinds.push_back(to_string(kind));
     update_user_config("knock_types", kinds);
 }
 
@@ -238,8 +243,7 @@ void save_knock_actions(const KnockActions& actions) {
         return;
     }
     json table = json::object();
-    for (int k = 0; k < 3; ++k) {
-        const auto kind = static_cast<KnockKind>(k);
+    for (const auto kind : kKnockKinds) {
         for (const int count : kKnockCounts)
             table[to_string(kind)][std::to_string(count)] = to_string(actions.get(kind, count));
     }
@@ -328,7 +332,7 @@ Calibration load_calibration() {
     const auto path = user_directory() / "calibration.json";
     const auto file = read_json(path);
     Calibration calibration;
-    for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset}) {
+    for (const auto kind : kKnockKinds) {
         const char* key = to_string(kind);
         if (!file.contains(key)) continue;
         const auto fail = [&](const std::string& what) {
@@ -363,7 +367,7 @@ Calibration load_calibration() {
 void save_calibration(const Calibration& calibration) {
     json file = json::object();
     auto copy = calibration;
-    for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset}) {
+    for (const auto kind : kKnockKinds) {
         const auto& entry = copy[kind];
         if (!entry) continue;
         file[to_string(kind)] = {{"peak", entry->peak}, {"approach", entry->approach},
@@ -379,7 +383,7 @@ void apply_calibration(
     };
     auto copy = calibration;
     // A file saved under an older, lower floor gets the current one.
-    for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset})
+    for (const auto kind : kKnockKinds)
         if (auto& entry = copy[kind]) entry->peak = std::max(entry->peak, Calibrator::floor(kind));
     const auto approach = [&](KnockKind kind, const KindCalibration& entry) {
         detector.min_approach[static_cast<int>(kind)] = entry.approach;

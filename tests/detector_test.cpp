@@ -51,6 +51,34 @@ std::vector<KnockEvent> synthetic(const std::vector<double>& knock_times, Detect
     return events;
 }
 
+// Simulates a still headset and two still controllers, with 1 mm/s of jitter, for 3 s at 1 kHz. At each
+// time the headset's velocity jumps 0.12 m/s for 1 ms (120 m/s^2), and with `spin` its angular velocity
+// jumps 1.5 rad/s (1500 rad/s^2). With `controller_spike` each controller also jumps 0.08 m/s. Fills
+// `candidates` with every spike the detector judged when given.
+std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, bool controller_spike = false,
+    bool spin = true, bool on = true, std::deque<Candidate>* candidates = nullptr) {
+    DetectorConfig config;
+    config.enabled[static_cast<int>(KnockKind::Hand)] = on;
+    KnockDetector detector(config);
+    detector.set_explain(candidates != nullptr);
+    std::vector<KnockEvent> events;
+    for (int ms = 0; ms < 3000; ++ms) {
+        const double t = ms / 1000.0;
+        bool knock = false;
+        for (const double k : knock_times) knock |= ms == std::lround(k * 1000);
+        const double jitter = 0.001 * (ms % 2 ? 1 : -1);
+        detector.push(Device::Hmd, t, {0, 1.6, 0}, {knock ? 0.12 : 0, jitter, 0},
+            {knock && spin ? 1.5 : 0, 0, 0});
+        const double jump = knock && controller_spike ? 0.08 : 0;
+        detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {jump, jitter, 0});
+        detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {jump, jitter, 0});
+        drain(detector, t, events);
+        if (candidates)
+            for (auto& candidate : detector.take_candidates()) candidates->push_back(std::move(candidate));
+    }
+    return events;
+}
+
 // The verdicts of every sequence in a synthetic run, oldest first.
 std::vector<SequenceVerdict> verdicts(const std::vector<double>& knock_times, DetectorConfig config = {}) {
     std::deque<Sequence> sequences;
@@ -95,6 +123,26 @@ void synthetic_tests() {
     DetectorConfig slow;
     slow.min_approach[static_cast<int>(KnockKind::Surface)] = 2;
     check(verdicts({1.0, 1.25}, slow) == std::vector<V>{V::TooSlow}, "a slow double is too slow");
+
+    // Both controllers are tracked and still, with 1 mm/s of jitter, so a hand knock must pass them.
+    events = synthetic_hand({1.0, 1.25});
+    check(events.size() == 1 && events[0].count == 2 && events[0].kind == KnockKind::Hand,
+        "synthetic: two hand knocks are a hand double");
+    check(synthetic_hand({1.0, 1.25}, false, true, false).empty(), "synthetic: hand knocks off do nothing");
+    std::deque<Candidate> candidates;
+    check(synthetic_hand({1.0, 1.25}, false, false, true, &candidates).empty()
+            && !candidates.empty()
+            && std::all_of(candidates.begin(), candidates.end(),
+                [](const Candidate& c) { return c.verdict == Verdict::NoSpin; }),
+        "synthetic: no rotation jolt is not a hand knock");
+    events = synthetic_hand({1.0, 1.25}, true);
+    check(std::none_of(events.begin(), events.end(),
+              [](const KnockEvent& event) { return event.kind == KnockKind::Hand; }),
+        "synthetic: a controller spike makes it a headset knock");
+    check(events.size() == 1 && events[0].kind == KnockKind::Headset,
+        "synthetic: a controller spike makes it a headset double");
+    check(synthetic_hand({1.0, 1.25}).size() == 1,
+        "synthetic: controllers held still do not block a hand knock");
 }
 
 // A spike after which the controller keeps moving is not a knock.
@@ -212,8 +260,9 @@ std::optional<PoseRate> test_rate() {
 // picks. Each read returns the latest pose of each device, stamped with the
 // read time. The recordings keep only changed controller poses, so a read
 // between two of them returns the earlier one again, as SteamVR does.
-std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr) {
+std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, bool hand = false) {
     auto rate = test_rate();
+    if (rate) rate->hand = hand;
     std::array<std::optional<Row>, 3> latest;
     std::vector<Row> out;
     double next = -1e9;
@@ -312,11 +361,24 @@ DetectorConfig test_config() {
     return config;
 }
 
+std::string recording_path(const std::string& name) {
+    const bool path = name.find('/') != std::string::npos || name.find(".csv") != std::string::npos;
+    return path ? name : std::string(KNOCKTHRU_TEST_DATA) + "/" + name + ".csv.gz";
+}
+
+// The hand proxy: a recording of controller knocks with the controllers taken out, leaving the headset's real
+// motion during them.
+std::vector<Row> without_controllers(std::vector<Row> rows) {
+    rows.erase(std::remove_if(rows.begin(), rows.end(),
+                   [](const Row& row) { return row.device != Device::Hmd; }),
+        rows.end());
+    return rows;
+}
+
 // The rows the pose thread would push for a recording: a name in tests/data, or a path
 // to any .csv.gz recording.
-std::vector<Row> read_recording(const std::string& name, int* reads = nullptr) {
-    const bool path = name.find('/') != std::string::npos || name.find(".csv") != std::string::npos;
-    return as_read(load(path ? name : std::string(KNOCKTHRU_TEST_DATA) + "/" + name + ".csv.gz"), reads);
+std::vector<Row> read_recording(const std::string& name, int* reads = nullptr, bool hand = false) {
+    return as_read(load(recording_path(name)), reads, hand);
 }
 
 // Feeds rows to a detector, with explain mode on if `explain`. `verbose` prints every knock, spike, sequence,
@@ -352,19 +414,20 @@ std::vector<KnockEvent> replay_rows(
 }
 
 std::vector<KnockEvent> replay_events(const std::string& name, const DetectorConfig& config) {
-    return replay_rows(read_recording(name), config);
+    const bool hand = config.enabled[static_cast<int>(KnockKind::Hand)];
+    return replay_rows(read_recording(name, nullptr, hand), config);
 }
 
-std::map<std::string, int> replay(const std::string& name) {
+std::map<std::string, int> replay(const std::string& name, const DetectorConfig& config = test_config()) {
     int reads = 0;
-    const auto rows = read_recording(name, &reads);
+    const auto rows = read_recording(name, &reads, config.enabled[static_cast<int>(KnockKind::Hand)]);
     std::map<std::string, int> counts;
-    const auto events = replay_rows(rows, test_config());
+    const auto events = replay_rows(rows, config);
     for (const auto& event : events)
         ++counts[std::string(to_string(event.kind)) + "x" + std::to_string(event.count)];
     // Explain mode only records verdicts, so it finds the same actions.
     const auto explained =
-        replay_rows(rows, test_config(), true, std::getenv("KNOCKTHRU_TEST_VERBOSE") != nullptr);
+        replay_rows(rows, config, true, std::getenv("KNOCKTHRU_TEST_VERBOSE") != nullptr);
     check(std::equal(events.begin(), events.end(), explained.begin(), explained.end(),
               [](const KnockEvent& a, const KnockEvent& b) {
                   return a.t == b.t && a.kind == b.kind && a.count == b.count;
@@ -424,6 +487,31 @@ void mixed_test() {
     check(right >= 20, "mixed: at least 20 of 24 right");
 }
 
+// With hand knocks on, nothing but the hand proxy may act. The proxy is the headset recording without its
+// controllers, so its controller knocks show only as headset motion, about 20 doubles. The real knuckle
+// knocks are softer, so this checks the thresholds against the controller-weight jolts only.
+void hand_replay_tests() {
+    std::cout << "hand knocks\n";
+    auto config = test_config();
+    config.enabled[static_cast<int>(KnockKind::Hand)] = true;
+    const auto rows = as_read(without_controllers(load(recording_path("headset"))), nullptr, true);
+    std::map<std::string, int> proxy;
+    for (const auto& event : replay_rows(rows, config))
+        ++proxy[std::string(to_string(event.kind)) + "x" + std::to_string(event.count)];
+    std::cout << "  hand proxy (" << rows.size() << " samples):";
+    for (const auto& [key, value] : proxy) std::cout << " " << key << "=" << value;
+    std::cout << "\n";
+    constexpr int kProxyDoubles = 15; // 17 found, and still 17 with KNOCKTHRU_TEST_DECIMATE=2
+    check(proxy["handx2"] >= kProxyDoubles && total(proxy) == proxy["handx2"] + proxy["handx3"],
+        "hand proxy: at least " + std::to_string(kProxyDoubles) + " hand doubles");
+    check(total(replay("play", config)) == 0, "play: no hand actions with hand on");
+    check(total(replay("noise", config)) == 0, "noise: no hand actions with hand on");
+    check(total(replay("straps", config)) == 0, "straps: no hand actions with hand on");
+    auto headset = replay("headset", config);
+    check(headset["handx2"] + headset["handx3"] == 0, "headset: no hand actions with hand on");
+    check(mixed_score(config, true).second == 0, "mixed: no wrong actions with hand on");
+}
+
 // The wearer knocked in pairs for all 45 s of each knock recording, about 20
 // pairs per file. The bars sit just under what the Python prototype found.
 void replay_tests() {
@@ -454,6 +542,7 @@ void replay_tests() {
     check(total(replay("straps")) == 0, "straps: no actions");
     replay("mixed"); // mixed_score judges its actions. This runs its explain mode check.
     mixed_test();
+    hand_replay_tests();
 }
 
 // Runs a calibration of `kind` on a recording, as the app would.

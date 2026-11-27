@@ -1221,7 +1221,7 @@ void App::start_tour() {
     tour_.emplace();
     try {
         auto calibrated = load_calibration();
-        for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset})
+        for (const auto kind : kKnockKinds)
             tour_->calibrated[static_cast<int>(kind)] = calibrated[kind].has_value();
     } catch (const std::exception& error) {
         log(error.what());

@@ -51,12 +51,13 @@ struct KindCalibration {
 };
 
 struct Calibration {
-    std::optional<KindCalibration> surface, together, headset;
+    std::optional<KindCalibration> surface, together, headset, hand;
     std::optional<KindCalibration>& operator[](KnockKind kind) {
         switch (kind) {
         case KnockKind::Surface: return surface;
         case KnockKind::Together: return together;
-        case KnockKind::Headset: break;
+        case KnockKind::Headset: return headset;
+        case KnockKind::Hand: return hand;
         }
         return headset;
     }
@@ -77,7 +78,7 @@ AppConfig load_config_or_defaults(const std::filesystem::path& install_directory
 
 // Each changes one key in the user config.json and keeps the rest.
 void save_paused(bool paused);
-void save_knock_types(const std::array<bool, 3>& enabled);
+void save_knock_types(const std::array<bool, kKindCount>& enabled);
 void save_blocked_apps(const std::set<std::string>& apps);
 void save_sounds(bool sounds);
 // Writes the table, or removes the key when every action is the default.

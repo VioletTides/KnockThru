@@ -31,12 +31,12 @@ void KnockActions::set(KnockKind kind, int count, KnockAction action) {
 }
 
 void KnockActions::set_all(int count, KnockAction action) {
-    for (int k = 0; k < 3; ++k) set(static_cast<KnockKind>(k), count, action);
+    for (const auto kind : kKnockKinds) set(kind, count, action);
 }
 
 std::optional<KnockAction> KnockActions::shared(int count) const {
     const auto first = get(KnockKind::Together, count);
-    for (const auto kind : {KnockKind::Surface, KnockKind::Headset})
+    for (const auto kind : kKnockKinds)
         if (get(kind, count) != first) return std::nullopt;
     return first;
 }

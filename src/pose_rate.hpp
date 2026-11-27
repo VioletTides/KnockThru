@@ -19,13 +19,18 @@ public:
     std::chrono::milliseconds idle{50};
     double moving_speed = 0.1; // m/s, a controller faster than this is moving
     double hold_s = 0.5;
+    // A hand knock needs no controller, so with hand knocks on, even a still or absent controller reads
+    // at `hand_fast`.
+    bool hand = false;
+    std::chrono::milliseconds hand_fast{2};
 
     // `controllers` is how many controllers returned a valid pose, and
     // `fastest` is the speed of the fastest one, in m/s.
     std::chrono::milliseconds next(double t, int controllers, double fastest) {
-        if (!controllers) return idle;
+        if (!controllers) return hand ? hand_fast : idle;
         if (fastest > moving_speed) moved_t_ = t;
-        return t - moved_t_ < hold_s ? fast : still;
+        if (t - moved_t_ < hold_s) return fast;
+        return hand ? hand_fast : still;
     }
 
 private:

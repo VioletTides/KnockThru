@@ -136,7 +136,7 @@ int main() {
     {
         const auto loaded = load_config(install);
         const auto& sources = loaded.detector_sources;
-        check(sources.size() == 16 && sources.at("headset_peak") == Source::Default,
+        check(sources.size() == 20 && sources.at("headset_peak") == Source::Default,
             "every detector key has a source, and untouched keys are Default");
         check(sources.at("max_gap_s") == Source::Install, "an install value has the Install source");
         check(sources.at("merge_s") == Source::User && loaded.detector.merge_s == 0.06,
