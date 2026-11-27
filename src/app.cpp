@@ -340,7 +340,8 @@ void App::run() {
             }
         }
 
-        const bool hand = detector_.config().enabled[static_cast<int>(KnockKind::Hand)] && !config_.paused;
+        const bool hand = detector_.config().enabled[static_cast<int>(KnockKind::Hand)]
+            && (!config_.paused || calibrator_ || tour_); // calibration and the tour act while paused
         poses_.set_hand(hand);
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK

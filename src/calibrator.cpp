@@ -11,8 +11,6 @@ Calibrator::Calibrator(KnockKind kind, const DetectorConfig& base, double start)
     config_.controller_peak = std::min(config_.controller_peak, 30.0);
     config_.confirmed_peak = std::min(config_.confirmed_peak, 12.0);
     config_.headset_knock_peak = std::min(config_.headset_knock_peak, 12.0);
-    // A soft headset knock's controller spike must not count as quiet, or the hand pass would take it.
-    config_.hand_controller_quiet = std::min(config_.hand_controller_quiet, config_.headset_knock_peak);
     config_.partner_peak = std::min(config_.partner_peak, 8.0);
     config_.hand_peak = std::min(config_.hand_peak, 12.0);
     config_.hand_spin = std::min(config_.hand_spin, 150.0);

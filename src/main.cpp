@@ -66,7 +66,7 @@ int detect(double seconds, const std::string& save_path) {
 // Asks for knocks of one kind over the terminal and saves a new threshold.
 int calibrate(const std::string& kind_name) {
     const auto kind = parse_knock_kind(kind_name);
-    if (!kind) throw std::runtime_error("--calibrate takes together, surface, or headset");
+    if (!kind) throw std::runtime_error("--calibrate takes together, surface, headset, or hand");
     VrSession session(vr::VRApplication_Background);
     Clock clock;
     Calibrator calibrator(*kind, load_config(install_directory()).detector, clock.now());
@@ -143,7 +143,7 @@ void usage() {
                  "  --update             Install the latest release from GitHub and restart\n"
                  "  --toggle             Turn Room View on or off once\n"
                  "  --style              Switch Room View translucent or opaque once\n"
-                 "  --calibrate KIND     Set the threshold for together, surface, or headset knocks\n"
+                 "  --calibrate KIND     Set the threshold for together, surface, headset, or hand knocks\n"
                  "  --current-app        Print the running app's key, for blocked_apps\n"
                  "  --detect [--save F]  Print knocks live without acting. --save also writes raw poses\n"
                  "  --seconds N          Stop --detect after N seconds\n"

@@ -53,10 +53,12 @@ std::vector<KnockEvent> synthetic(const std::vector<double>& knock_times, Detect
 
 // Simulates a still headset and two still controllers, with 1 mm/s of jitter, for 3 s at 1 kHz. At each
 // time the headset's velocity jumps 0.12 m/s for 1 ms (120 m/s^2), and with `spin` its angular velocity
-// jumps 1.5 rad/s (1500 rad/s^2). With `controller_spike` each controller also jumps 0.08 m/s. Fills
-// `candidates` with every spike the detector judged when given.
+// jumps 1.5 rad/s (1500 rad/s^2). With `controller_spike` each controller also jumps 0.08 m/s. With
+// `moving_before` the headset moves at 0.8 m/s from 60 to 10 ms before each knock. Fills `candidates`
+// with every spike the detector judged when given.
 std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, bool controller_spike = false,
-    bool spin = true, bool on = true, std::deque<Candidate>* candidates = nullptr) {
+    bool spin = true, bool on = true, std::deque<Candidate>* candidates = nullptr,
+    bool moving_before = false) {
     DetectorConfig config;
     config.enabled[static_cast<int>(KnockKind::Hand)] = on;
     KnockDetector detector(config);
@@ -65,10 +67,15 @@ std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, b
     for (int ms = 0; ms < 3000; ++ms) {
         const double t = ms / 1000.0;
         bool knock = false;
-        for (const double k : knock_times) knock |= ms == std::lround(k * 1000);
+        bool moving = false;
+        for (const double k : knock_times) {
+            const long at = std::lround(k * 1000);
+            knock |= ms == at;
+            moving |= moving_before && ms >= at - 60 && ms <= at - 10;
+        }
         const double jitter = 0.001 * (ms % 2 ? 1 : -1);
-        detector.push(
-            Device::Hmd, t, {0, 1.6, 0}, {knock ? 0.12 : 0, jitter, 0}, {knock && spin ? 1.5 : 0, 0, 0});
+        detector.push(Device::Hmd, t, {0, 1.6, 0}, {knock ? 0.12 : (moving ? 0.8 : 0), jitter, 0},
+            {knock && spin ? 1.5 : 0, 0, 0});
         const double jump = knock && controller_spike ? 0.08 : 0;
         detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {jump, jitter, 0});
         detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {jump, jitter, 0});
@@ -134,6 +141,11 @@ void synthetic_tests() {
             && std::all_of(candidates.begin(), candidates.end(),
                 [](const Candidate& c) { return c.verdict == Verdict::NoSpin; }),
         "synthetic: no rotation jolt is not a hand knock");
+    candidates.clear();
+    check(synthetic_hand({1.0, 1.25}, false, true, true, &candidates, true).empty()
+            && std::any_of(candidates.begin(), candidates.end(),
+                [](const Candidate& c) { return c.verdict == Verdict::FastBefore; }),
+        "synthetic: a moving head is not a hand knock");
     events = synthetic_hand({1.0, 1.25}, true);
     check(std::none_of(events.begin(), events.end(),
               [](const KnockEvent& event) { return event.kind == KnockKind::Hand; }),
@@ -526,7 +538,10 @@ void hand_replay_tests() {
     check(total(replay("straps", config)) == 0, "straps: no hand actions with hand on");
     auto headset = replay("headset", config);
     check(headset["handx2"] + headset["handx3"] == 0, "headset: no hand actions with hand on");
-    check(mixed_score(config, true).second == 0, "mixed: no wrong actions with hand on");
+    check(headset["headsetx2"] >= 15, "headset: headset doubles survive with hand on");
+    const auto [right, wrong] = mixed_score(config, true);
+    check(wrong == 0, "mixed: no wrong actions with hand on");
+    check(right >= 20, "mixed: at least 20 right actions with hand on");
 }
 
 // The wearer knocked in pairs for all 45 s of each knock recording, about 20
@@ -577,8 +592,9 @@ Calibrator calibrate(const std::vector<Row>& rows, KnockKind kind) {
 
 // Counts the knocks a calibration of `kind` would take from a recording.
 int calibration_count(const std::string& name, KnockKind kind) {
-    const auto rows =
-        name == "hand proxy" ? hand_proxy_rows() : read_recording(name, nullptr, kind == KnockKind::Hand);
+    const auto rows = name == "hand proxy"
+        ? hand_proxy_rows()
+        : read_recording(name, nullptr, true); // the app reads at the hand rate
     const int counted = calibrate(rows, kind).count();
     std::cout << "  calibrating " << to_string(kind) << " on " << name << ": " << counted << " counted\n";
     return counted;
@@ -616,7 +632,8 @@ void calibrated_replay_tests() {
         // The hand proxy is the headset recording without its controllers.
         const auto name = hand ? std::string("headset") : std::string(to_string(kind));
         Calibration calibration;
-        calibration[kind] = calibrate(hand ? hand_proxy_rows() : read_recording(name), kind).result();
+        calibration[kind] =
+            calibrate(hand ? hand_proxy_rows() : read_recording(name, nullptr, true), kind).result();
         DetectorConfig config;
         apply_calibration(calibration, config);
         config.enabled[static_cast<int>(kind)] = true;
@@ -634,6 +651,13 @@ void calibrated_replay_tests() {
         check(wrong == 0, label + " calibrated: no wrong actions in mixed");
         const int least = kind == KnockKind::Surface || hand ? 17 : 19;
         check(doubles >= least, label + " calibrated: at least " + std::to_string(least) + " doubles");
+        if (hand) {
+            check(replay_events("straps", config).empty(), "hand calibrated: no actions in straps");
+            const auto events = replay_events("headset", config);
+            check(std::none_of(events.begin(), events.end(),
+                      [](const KnockEvent& event) { return event.kind == KnockKind::Hand; }),
+                "hand calibrated: no hand actions in headset");
+        }
     }
     // The calibration that let the strap bumps through. Its soft together knocks
     // peaked as low as 20 m/s^2, under the together floor.

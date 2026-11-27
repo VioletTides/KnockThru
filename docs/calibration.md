@@ -57,7 +57,7 @@ The floors stop calibration from setting a threshold so low that everyday moveme
 | Surface | 50 m/s² | Real surface doubles split apart |
 | Together | 30 m/s² | Fitting the controller straps can bump them together into a double |
 | Headset | 20 m/s² | Soft rebounds count as an extra knock and turn doubles into triples |
-| Hand | 25 m/s², and 250 rad/s² of rotation | Everyday head movement counts as a knock. The hand proxy (see [the test recordings](test-recordings.md)) is the only data behind these floors, so real hand knocks may move them |
+| Hand | 25 m/s², and 250 rad/s² of rotation | Not measured yet. The hand proxy (see [the test recordings](test-recordings.md)) is the only data behind these floors, so real hand knocks may move them |
 
 If a saved threshold is below its floor, KnockThru uses the floor.
 

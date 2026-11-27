@@ -193,9 +193,11 @@ std::optional<Candidate> KnockDetector::judge_hand(std::size_t i) const {
         if (history[k].accel > sample.accel) return std::nullopt;
     // The controller pass owns a moment a controller spiked in. Leaving it to
     // merge_s would let whichever candidate sorts first win.
+    // A lowered Headset strength must not leave a gap where both passes accept.
+    const double quiet = std::min(config_.hand_controller_quiet, config_.headset_knock_peak);
     for (const auto device : {Device::Left, Device::Right}) {
         const double spike = peak_in(history_[index(device)], sample.t - 0.04, sample.t + 0.04);
-        if (spike >= config_.hand_controller_quiet) return std::nullopt;
+        if (spike >= quiet) return std::nullopt;
     }
 
     Knock knock{sample.t, KnockKind::Hand, index(Device::Hmd), sample.position, sample.accel,

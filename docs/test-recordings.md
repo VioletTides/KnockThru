@@ -71,7 +71,7 @@ When knocks go wrong, the bug report has a **Record knocks** button. It records 
 build/bin/detector_test knockthru-knocks.csv.gz
 ```
 
-The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, and headset knocks use `headset_knock_peak` and `min_approach_headset`, and hand knocks use `hand_peak` and `hand_spin`.
+The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, headset knocks use `headset_knock_peak` and `min_approach_headset`, and hand knocks use `hand_peak` and `hand_spin`.
 
 ## Making a new recording
 
