@@ -103,8 +103,8 @@ void Panel::main_screen(const PanelState& state) {
 
     y += 24;
     for (int k = 0; k < kKindCount; ++k, y += 90)
-        switch_row({x, y, w, 90}, PanelClick{PanelCommand::Kind, static_cast<KnockKind>(k)},
-            state.enabled[k], kKindTitles[k], "", !state.paused, false);
+        switch_row({x, y, w, 90}, PanelClick{PanelCommand::Kind, static_cast<KnockKind>(k)}, state.enabled[k],
+            kKindTitles[k], "", !state.paused, false);
     y += 8;
 
     if (state.app_key.empty()) {

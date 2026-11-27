@@ -67,8 +67,8 @@ std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, b
         bool knock = false;
         for (const double k : knock_times) knock |= ms == std::lround(k * 1000);
         const double jitter = 0.001 * (ms % 2 ? 1 : -1);
-        detector.push(Device::Hmd, t, {0, 1.6, 0}, {knock ? 0.12 : 0, jitter, 0},
-            {knock && spin ? 1.5 : 0, 0, 0});
+        detector.push(
+            Device::Hmd, t, {0, 1.6, 0}, {knock ? 0.12 : 0, jitter, 0}, {knock && spin ? 1.5 : 0, 0, 0});
         const double jump = knock && controller_spike ? 0.08 : 0;
         detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {jump, jitter, 0});
         detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {jump, jitter, 0});
@@ -130,8 +130,7 @@ void synthetic_tests() {
         "synthetic: two hand knocks are a hand double");
     check(synthetic_hand({1.0, 1.25}, false, true, false).empty(), "synthetic: hand knocks off do nothing");
     std::deque<Candidate> candidates;
-    check(synthetic_hand({1.0, 1.25}, false, false, true, &candidates).empty()
-            && !candidates.empty()
+    check(synthetic_hand({1.0, 1.25}, false, false, true, &candidates).empty() && !candidates.empty()
             && std::all_of(candidates.begin(), candidates.end(),
                 [](const Candidate& c) { return c.verdict == Verdict::NoSpin; }),
         "synthetic: no rotation jolt is not a hand knock");
@@ -337,13 +336,15 @@ void pose_rate_tests() {
     check(rate.next(0, 0, 0) == rate.idle && rate.next(1, 1, 0) == rate.still,
         "with hand knocks off, the headset alone reads idle and a still controller reads still");
     rate.hand = true;
-    check(rate.next(2, 0, 0) == std::chrono::milliseconds(2) && rate.next(3, 1, 0) == std::chrono::milliseconds(2),
+    check(rate.next(2, 0, 0) == std::chrono::milliseconds(2)
+            && rate.next(3, 1, 0) == std::chrono::milliseconds(2),
         "with hand knocks on, the headset alone and a still controller read every 2 ms");
     check(rate.next(4, 1, 1) == rate.fast, "with hand knocks on, a moving controller still reads fast");
 
     const auto hand_read = as_read(rows, nullptr, true);
     check(reads_between(hand_read, 0, 1) >= 490, "with hand knocks on, the headset alone reads at 500 Hz");
-    check(reads_between(hand_read, 1.05, 1.4) >= 170, "with hand knocks on, a still controller reads at 500 Hz");
+    check(reads_between(hand_read, 1.05, 1.4) >= 170,
+        "with hand knocks on, a still controller reads at 500 Hz");
 }
 
 // KNOCKTHRU_TEST_SET="controller_peak=60,max_speed_after=0.4" overrides
@@ -381,8 +382,8 @@ std::string recording_path(const std::string& name) {
 // The hand proxy: a recording of controller knocks with the controllers taken out, leaving the headset's real
 // motion during them.
 std::vector<Row> without_controllers(std::vector<Row> rows) {
-    rows.erase(std::remove_if(rows.begin(), rows.end(),
-                   [](const Row& row) { return row.device != Device::Hmd; }),
+    rows.erase(
+        std::remove_if(rows.begin(), rows.end(), [](const Row& row) { return row.device != Device::Hmd; }),
         rows.end());
     return rows;
 }
@@ -438,8 +439,7 @@ std::map<std::string, int> replay(const std::string& name, const DetectorConfig&
     for (const auto& event : events)
         ++counts[std::string(to_string(event.kind)) + "x" + std::to_string(event.count)];
     // Explain mode only records verdicts, so it finds the same actions.
-    const auto explained =
-        replay_rows(rows, config, true, std::getenv("KNOCKTHRU_TEST_VERBOSE") != nullptr);
+    const auto explained = replay_rows(rows, config, true, std::getenv("KNOCKTHRU_TEST_VERBOSE") != nullptr);
     check(std::equal(events.begin(), events.end(), explained.begin(), explained.end(),
               [](const KnockEvent& a, const KnockEvent& b) {
                   return a.t == b.t && a.kind == b.kind && a.count == b.count;

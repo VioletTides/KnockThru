@@ -97,7 +97,8 @@ int main() {
     std::ofstream(user / "config.json") << R"({"knock_actions": {"together": {"2": "perf_graph"},
         "surface": {"2": "perf_graph"}, "headset": {"2": "perf_graph"}}})";
     const auto migrated = load_config(install).knock_actions;
-    check(migrated.shared(2) == KnockAction::PerfGraph && migrated.get(KnockKind::Hand, 2) == KnockAction::PerfGraph,
+    check(migrated.shared(2) == KnockAction::PerfGraph
+            && migrated.get(KnockKind::Hand, 2) == KnockAction::PerfGraph,
         "knock_actions without hand: hand follows the three kinds when they agree");
     std::ofstream(user / "config.json") << R"({"knock_actions": {"together": {"2": "perf_graph"},
         "surface": {"2": "perf_graph"}, "headset": {"2": "perf_graph"}, "hand": {"2": "none"}}})";

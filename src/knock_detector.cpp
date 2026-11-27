@@ -68,7 +68,8 @@ const char* to_string(SequenceVerdict verdict) {
 
 KnockDetector::KnockDetector(DetectorConfig config) : config_(config) {}
 
-void KnockDetector::push(Device device, double t, const Vec3& position, const Vec3& velocity, const Vec3& angular) {
+void KnockDetector::push(
+    Device device, double t, const Vec3& position, const Vec3& velocity, const Vec3& angular) {
     auto& history = history_[index(device)];
     // SteamVR repeats the last pose between controller updates. Only a changed
     // velocity is a new measurement.
