@@ -61,6 +61,30 @@ int main() {
     check(defaults.is_default() && defaults.get(KnockKind::Headset, 2) == KnockAction::Passthrough
             && defaults.get(KnockKind::Headset, 3) == KnockAction::Style,
         "twice switches passthrough and thrice switches the style by default");
+    // Hand knocks: off by default, on only when knock_types lists them, and an old calibration.json loads.
+    check(!load_config(install).detector.enabled[static_cast<int>(KnockKind::Hand)],
+        "hand knocks are off by default");
+    std::ofstream(user / "config.json") << R"({"knock_types": ["hand"]})";
+    const auto hand_only = load_config(install).detector.enabled;
+    check(hand_only[static_cast<int>(KnockKind::Hand)] && !hand_only[static_cast<int>(KnockKind::Together)]
+            && !hand_only[static_cast<int>(KnockKind::Surface)]
+            && !hand_only[static_cast<int>(KnockKind::Headset)],
+        "knock_types hand turns on only hand");
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"knock_types": ["elbow"]})";
+    check(expect_throw([&] { load_config(install); }, "headset, and hand"),
+        "the unknown knock kind error lists hand");
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"knock_actions": {"hand": {"2": "style"}}})";
+    check(load_config(install).knock_actions.get(KnockKind::Hand, 2) == KnockAction::Style,
+        "knock_actions gives hand its own action");
+    std::ofstream(user / "config.json", std::ios::trunc) << "{}";
+    std::ofstream(user / "calibration.json", std::ios::trunc)
+        << R"({"surface": {"peak": 90, "approach": 0.4}, "headset": {"peak": 80, "approach": 0.3}})";
+    const auto old_calibration = load_config(install).detector;
+    check(old_calibration.controller_peak == 90 && old_calibration.headset_knock_peak == 80
+            && old_calibration.hand_peak == DetectorConfig{}.hand_peak,
+        "old calibration.json loads");
+    fs::remove(user / "calibration.json");
+    fs::remove(user / "config.json");
     std::ofstream(user / "config.json")
         << R"({"knock_actions": {"headset": {"3": "perf_graph"}, "surface": {"2": "none"}}})";
     const auto loaded = load_config(install).knock_actions;

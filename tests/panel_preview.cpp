@@ -145,9 +145,9 @@ void calibration(const std::filesystem::path& out, const PanelState& idle) {
     panel.click(460, 60); // Settings on the main screen
     panel.render(idle, std::nullopt, 10.2);
     panel.click(1050, 184); // Calibrate in Settings
-    shot(panel, idle, 10.6, out / "calibrate-1-pick.png", std::make_pair(600.0f, 400.0f));
+    shot(panel, idle, 10.6, out / "calibrate-1-pick.png", std::make_pair(457.0f, 400.0f));
     frames(panel, idle, out, "pick", 20.8, 2.6);
-    panel.click(600, 400); // the surface card
+    panel.click(457, 400); // the surface card
     shot(panel, idle, 30.6, out / "calibrate-2-learn.png");
     frames(panel, idle, out, "learn", 40, 2);
 
@@ -207,11 +207,11 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     state.tour = view;
     shot(panel, state, 10, out / "tour-1-welcome.png");
     state.tour->step = TourView::Step::Kinds;
-    state.enabled = {true, true, false};
+    state.enabled = {true, true, false, true};
     shot(panel, state, 20, out / "tour-2-kinds.png");
     state.tour->step = TourView::Step::Calibrate;
-    shot(panel, state, 30, out / "tour-3-calibrate.png", std::make_pair(600.0f, 400.0f));
-    panel.click(600, 400); // the surface card opens the Learn screen
+    shot(panel, state, 30, out / "tour-3-calibrate.png", std::make_pair(457.0f, 400.0f));
+    panel.click(457, 400); // the surface card opens the Learn screen
     shot(panel, state, 32, out / "tour-3-calibrate-learn.png");
     panel.click(100, 60); // Back returns to the tour
     state.tour->calibrated[static_cast<int>(KnockKind::Surface)] = true;
@@ -514,7 +514,7 @@ void bench_screen(Panel& panel, const PanelState& state, double start, const cha
     double render_s = 0, upload_s = 0, hash_s = 0;
     for (int i = 0; i < kFrames; ++i) {
         const auto t0 = Clock::now();
-        const auto& canvas = panel.render(state, std::make_pair(600.0f, 400.0f), start + i / 30.0);
+        const auto& canvas = panel.render(state, std::make_pair(457.0f, 400.0f), start + i / 30.0);
         const auto t1 = Clock::now();
         if (canvas.pixels() != uploaded) uploaded = canvas.pixels();
         const auto t2 = Clock::now();
@@ -605,6 +605,11 @@ int main(int argc, char** argv) {
     panel.render(broken).write_png(out / "panel-dashboard-changed.png");
 
     calibration(out, idle);
+
+    PanelState with_hand = idle;
+    with_hand.enabled = {true, true, true, true};
+    Panel hand_panel(KNOCKTHRU_FONTS);
+    hand_panel.render(with_hand).write_png(out / "panel-hand-on.png");
 
     PanelState none = idle;
     none.enabled = {false, false, false};

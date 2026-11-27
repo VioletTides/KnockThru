@@ -13,7 +13,8 @@ using namespace panel_style;
 namespace {
 
 constexpr Color kTable{120, 92, 70};
-constexpr const char* kKindNames[3] = {"a together knock", "a surface knock", "a headset knock"};
+constexpr const char* kKindNames[4] = {
+    "a together knock", "a surface knock", "a headset knock", "a hand knock"};
 
 float head_radius(float height) { return 0.288f * height; } // measured on the controller sprites
 
@@ -89,8 +90,18 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks) {
         const float h = 130, cx = 170, cy = 120, hw = 160, hx = cx + 70, edge = hx - hw / 2;
         burst(canvas_, X(edge), Y(cy), played, s);
         draw_sprite(canvas_, sprites::kHeadset, X(hx), Y(cy), hw / sprites::kHeadset.aspect * s, 0);
-        draw_sprite(canvas_, sprites::kControllerLeft, X(edge - head_radius(h) * 0.95f - 30 * gap) + shake,
-            Y(cy), h * s, -30 - 8 * gap);
+        if (kind == KnockKind::Hand) {
+            // shortcut: fist drawn from rounded rects, replace with a sprite from scripts/cad_sprites.py when
+            // the README media is redone
+            const float fx = edge - 54 - 30 * gap;
+            canvas_.rounded_rect({X(fx - 90), Y(cy - 16), 100 * s, 32 * s}, 12 * s, kText); // forearm
+            canvas_.rounded_rect({X(fx - 20), Y(cy - 32), 74 * s, 64 * s}, 18 * s, kText);   // fist
+            for (const float dy : {-11.0f, 0.0f, 11.0f})                                      // finger gaps
+                canvas_.rounded_rect({X(fx + 32), Y(cy + dy - 1), 22 * s, 2 * s}, 1 * s, kSurface);
+        } else {
+            draw_sprite(canvas_, sprites::kControllerLeft,
+                X(edge - head_radius(h) * 0.95f - 30 * gap) + shake, Y(cy), h * s, -30 - 8 * gap);
+        }
     }
 }
 
@@ -126,12 +137,12 @@ void Panel::pick_screen(const PanelState& state) {
         : !state.enabled[saved]            ? std::string(kKindTitles[saved]) + " is off"
                                            : "KnockThru now listens for knocks like the ones you tried";
     const float card_h = banner ? 420 : 560;
-    for (int k = 0; k < 3; ++k) {
-        const Rect card{kMargin + k * 384.0f, 128, 352, card_h};
+    for (int k = 0; k < kKindCount; ++k) {
+        const Rect card{kMargin + k * 285.0f, 128, 265, card_h};
         canvas_.rounded_rect(card, kRadius, hovered(card) ? kSurfaceHover : kSurface);
         knock_scene(static_cast<KnockKind>(k), {card.x + 16, card.y + 16, card.w - 32, card_h - 100}, t, 2);
-        canvas_.text(
-            bold_, kKindTitles[k], card.x + card.w / 2, card.y + card_h - 44, 28, kText, Align::Center);
+        canvas_.text(bold_, canvas_.fit(bold_, kKindTitles[k], 24, card.w - 24), card.x + card.w / 2,
+            card.y + card_h - 44, 24, kText, Align::Center);
         targets_.push_back({card, std::nullopt, Screen::Learn, static_cast<KnockKind>(k)});
     }
     if (banner) {
