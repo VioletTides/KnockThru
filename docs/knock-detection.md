@@ -17,9 +17,9 @@ Swinging your arm in a game can spike harder than any real knock, so a hard spik
 
 To see what happens after each spike, KnockThru waits about 50 ms before it decides.
 
-## Three kinds of knock
+## Four kinds of knock
 
-![Three ways to knock: knock the controllers together, knock one controller on a table, or knock on the headset](../images/knock-kinds.gif)
+![The first three ways to knock: knock the controllers together, knock one controller on a table, or knock on the headset](../images/knock-kinds.gif)
 
 KnockThru tells the kinds apart by what the other devices did at the same moment:
 
@@ -28,6 +28,21 @@ KnockThru tells the kinds apart by what the other devices did at the same moment
 - Anything else is a **surface** knock, whether that's a desk, a table, or your leg.
 
 A together or headset knock has a second device backing it up, so its spike only needs to reach 40 m/s². A surface knock has nothing to confirm it, so it needs 60 m/s². Shaking your head doesn't jolt the headset enough to count.
+
+The fourth kind, a **hand** knock, is knocking on the side of the headset with your knuckles, with no controller at all. It's off by default. See [Hand knocks](#hand-knocks).
+
+### Hand knocks
+
+A hand knock has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a hand knock only when:
+
+1. The spike is at least 30 m/s², and it's the biggest among the few updates around it.
+2. No controller spiked by 20 m/s² or more within 40 ms of it. If one did, it's a controller knock, and the controller rules decide.
+3. The headset was moving under 0.5 m/s, both 30 ms before and 30 ms after. A jump landing comes in fast.
+4. The headset also jolted in rotation, by at least 300 rad/s² within 10 ms of the spike. A hand knock has no second device, so this rotation jolt backs it up.
+
+Knocking with the hand that holds a controller jolts the controller, so that counts as a headset knock. Hand knocks follow the same rules for sets as headset knocks do, including the 105 ms gap.
+
+Hand knocks are off by default, because KnockThru has to read the headset every 2 ms for them, which costs battery. To turn them on, use **Hand on the headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
 
 ## From knocks to a double or a triple
 
@@ -73,7 +88,7 @@ The 350 ms wait, plus the 50 ms it takes to judge the last knock, is why passthr
 
 ## Changing the thresholds
 
-You can change any number on this page in `~/.config/knockthru/config.json`, under `detector`. For example, this makes surface knocks need a harder spike:
+You can change any number on this page in `~/.config/knockthru/config.json`, under `detector`. For example, this makes surface knocks need a harder spike. The hand knock numbers are `hand_peak`, `hand_spin`, `hand_speed`, and `hand_controller_quiet`.
 
 ```json
 {

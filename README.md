@@ -73,11 +73,17 @@ To pause knocks, turn off the **KnockThru On** switch at the top of the [dashboa
 
 ## How to knock
 
-Any of these three knocks works. Use the same kind for every knock in a set.
+Any of these three knocks works. Use the same kind for every knock in a set. A fourth kind, knocking on the side of the headset with your knuckles, is [off by default](#hand-knocks).
 
 ![Three ways to knock: knock the controllers together, knock one controller on a table, or knock on the headset. Each one knocks twice, then thrice](images/knock-kinds.gif)
 
 A surface knock also works on your leg. Keep the controller where the headset cameras can see it, because knocks out of view get missed more often.
+
+### Hand knocks
+
+You can also knock on the side of the headset with your knuckles, with no controller. This is off by default, because KnockThru has to read the headset every 2 ms to hear it, which costs some battery. To turn it on, press **Hand on the headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
+
+Hand knocks are tested only against a stand-in so far, not real recordings. If they miss your knocks, please [report it](#report-a-problem).
 
 Pause for a moment, then knock at a steady pace. After your last knock, KnockThru waits a moment in case another one follows.
 
@@ -103,7 +109,7 @@ Open the SteamVR dashboard and pick the **KnockThru** tab to do everything by ha
 
 - **Passthrough** and **Style**: switch passthrough by hand, and pick **Translucent** (the room through your game) or **Opaque** (only the room)
 - **KnockThru On**: turns knocking off for a while without quitting the app
-- **Controllers together**, **Controller on a surface**, **Knock on the headset**: pick which knock kinds count
+- **Controllers together**, **Controller on a surface**, **Knock on the headset**, **Hand on the headset**: pick which knock kinds count
 - **Knocks in** your game: turns knocks off only in the game you're playing, for games where you knock things on purpose
 - **Settings**: updates, Calibrate, Knock actions, Sounds, Guided tour, Report, Advanced, and Factory reset
 
@@ -115,7 +121,7 @@ If soft knocks get missed, calibrate that knock kind. Open **Settings** in the K
 
 1. Pick the knock kind to calibrate.
 2. Read how to knock it, then press **Start**.
-3. Wait for the ring, then knock once. Do it 10 times. One buzz means a knock counted.
+3. Wait for the ring, then knock once. Do it 10 times. One buzz means a knock counted. For hand knocks, you also hear a click, and you get 5 s after **Start** to set the controllers down.
 4. Knock twice to try the new calibration. If it works, press **Save**.
 
 ## Updates
@@ -168,7 +174,7 @@ The rest needs a terminal on the Frame: Konsole, or SSH from a PC.
 <install folder>/knockthru --calibrate together
 ```
 
-Use `together`, `surface`, or `headset`. Knock 10 times within 90 s. Each knock KnockThru hears gives one buzz. The new threshold goes to `~/.config/knockthru/calibration.json`, and the running app picks it up within 2 s.
+Use `together`, `surface`, `headset`, or `hand`. Knock 10 times within 90 s. Each knock KnockThru hears gives one buzz. The new threshold goes to `~/.config/knockthru/calibration.json`, and the running app picks it up within 2 s.
 
 </details>
 

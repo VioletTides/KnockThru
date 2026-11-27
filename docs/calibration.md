@@ -34,6 +34,7 @@ A hand knock is heard from the headset's own motion, so it has no controller app
 
 - The burst's knock is the one with the largest spike, not the fastest approach.
 - The headset must be nearly still beforehand, under 0.6 m/s, like a surface knock. Nothing else happened in the 0.6 s before it.
+- The bars, labeled "Rotation", show each knock's rotation instead of approach speed.
 - Each knock records its spike and its rotation, the headset's angular acceleration in rad/s². The controllers can sit on a table, so a counted knock plays the click as well as the buzz.
 - The spike threshold is 60 percent of your weakest spike, at least 25 m/s² and at most 150. The rotation threshold is 60 percent of your weakest rotation, at least 250 rad/s². The approach threshold is 0.
 - Hold both controllers in one hand if you'd rather not set them down.
@@ -44,7 +45,7 @@ The spike alone is a rough measure of how hard you knocked. The spike divides a 
 
 ## Turning 10 knocks into thresholds
 
-Each kind of knock gets two thresholds:
+Each kind of knock gets two thresholds, except a hand knock, which gets a spike threshold and a rotation threshold (see [Hand knocks](#hand-knocks) above):
 
 - **Spike threshold:** 60 percent of your weakest recorded spike. It never goes below the floor for that kind, and never above 150 m/s².
 - **Approach threshold:** 55 percent of your second slowest approach. Using the second slowest means one odd knock can't drag it down.
@@ -56,7 +57,7 @@ The floors stop calibration from setting a threshold so low that everyday moveme
 | Surface | 50 m/s² | Real surface doubles split apart |
 | Together | 30 m/s² | Fitting the controller straps can bump them together into a double |
 | Headset | 20 m/s² | Soft rebounds count as an extra knock and turn doubles into triples |
-| Hand | 25 m/s², and 250 rad/s² of rotation | Everyday head movement counts as a knock |
+| Hand | 25 m/s², and 250 rad/s² of rotation | Everyday head movement counts as a knock. The hand proxy (see [the test recordings](test-recordings.md)) is the only data behind these floors, so real hand knocks may move them |
 
 If a saved threshold is below its floor, KnockThru uses the floor.
 

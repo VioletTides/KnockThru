@@ -31,6 +31,22 @@ Each test sets a minimum, a little under what the detector finds now:
 
 The first three allow a few doubles of the wrong kind, since those still switch passthrough. The same tests also run calibration on the recordings.
 
+## The hand proxy
+
+Nobody has recorded real hand knocks yet. In their place, the tests use a **hand proxy**: the `headset` recording with every controller row removed. What's left is the headset's own motion during about 20 knocks of a controller on the headset. With hand knocks on, the tests need at least 15 hand doubles from the proxy, and nothing else. With hand knocks on, `play`, `noise`, `straps`, and `headset` must give no hand actions, and `mixed` must give no wrong ones. Calibration runs on the proxy too.
+
+The proxy is a stand-in. A controller is heavier than a knuckle, so it jolts the headset harder than real hand knocks do, and the thresholds are only checked against that. Soft hand knocks may be missed until there are real recordings to tune against.
+
+To make one, record 60 s of knocking twice on the side of the headset with your knuckles, with the controllers set down. Then list the headset's spikes:
+
+```sh
+<install folder>/knockthru --detect --save hand.csv --seconds 60
+gzip hand.csv
+python3 -I scripts/headset_spikes.py hand.csv.gz --no-controllers
+```
+
+Each line shows a spike's size, its rotation jolt, and the headset speed around it. The summary at the end shows what `hand_peak`, `hand_spin`, and `hand_speed` can be. Also record a minute of head movement with no knocks, to see what must not count.
+
 ## Running the tests
 
 On any Linux machine with CMake and a C++17 compiler:
@@ -41,7 +57,7 @@ cmake --build build
 ctest --test-dir build
 ```
 
-To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
+To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. The hand knock names are `hand_peak`, `hand_spin`, `hand_speed`, and `hand_controller_quiet`. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
 
 ```sh
 KNOCKTHRU_TEST_SET="confirmed_peak=30" build/bin/detector_test
@@ -55,7 +71,7 @@ When knocks go wrong, the bug report has a **Record knocks** button. It records 
 build/bin/detector_test knockthru-knocks.csv.gz
 ```
 
-The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, and headset knocks use `headset_knock_peak` and `min_approach_headset`.
+The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, and headset knocks use `headset_knock_peak` and `min_approach_headset`, and hand knocks use `hand_peak` and `hand_spin`.
 
 ## Making a new recording
 
