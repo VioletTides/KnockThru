@@ -5,10 +5,12 @@ Usage: python3 -I scripts/headset_spikes.py FILE.csv.gz [--min 25] [--every N] [
 
 Each line is one headset spike: time, linear spike (m/s^2, |dv|/dt between
 consecutive changed samples), the largest rotation spike within +-10 ms
-(rad/s^2, |dw|/dt), headset speed 30 ms before and after (m/s), and the
-largest controller spike within +-40 ms (blank with --no-controllers).
-Spikes closer than 80 ms merge. --every N keeps every Nth headset row, to
-simulate a slower pose read. The last lines give min, median, max per column.
+(rad/s^2, |dw|/dt), headset speed 30 ms before and after (m/s), how far the
+head's velocity goes from its own trend across the spike (m/s, what hand_jolt
+sets), and the largest controller spike within +-40 ms (blank with
+--no-controllers). Spikes closer than 80 ms merge. --every N keeps every Nth
+headset row, to simulate a slower pose read. The last lines give min, median,
+max per column.
 
 To record a new file on the Frame (a hand knocking the side of the headset):
     knockthru --detect --save hand.csv --seconds 60
@@ -57,6 +59,17 @@ def speed_at(rows, times, t):
     return math.hypot(*rows[i][1])
 
 
+def velocity_at(rows, times, t):
+    return rows[min(bisect.bisect_left(times, t), len(rows) - 1)][1]
+
+
+def trend_jolt(rows, times, t, step=0.04):
+    """How far the velocity 40 ms after `t` is from where the trend over the
+    80 ms before it predicts, as KnockDetector::trend_jolt does."""
+    far, near, after = (velocity_at(rows, times, t + off) for off in (-3 * step, -step, step))
+    return math.dist(after, [near[k] + (near[k] - far[k]) for k in range(3)])
+
+
 def merged_peaks(series, minimum):
     out = []
     for t, a in series:
@@ -91,13 +104,14 @@ def main():
     for t, a in merged_peaks(linear, args.min):
         line = [t, a, peak_within(spin, spin_t, t, 0.010),
                 speed_at(hmd, times, t - 0.03), speed_at(hmd, times, t + 0.03),
+                trend_jolt(hmd, times, t),
                 None if args.no_controllers else peak_within(ctrl, ctrl_t, t, 0.040)]
         table.append(line)
-        print("t=%9.3f  linear=%7.1f  spin=%7.1f  before=%.2f  after=%.2f  ctrl=%s"
-              % (*line[:5], "" if line[5] is None else "%.1f" % line[5]))
+        print("t=%9.3f  linear=%7.1f  spin=%7.1f  before=%.2f  after=%.2f  jolt=%.3f  ctrl=%s"
+              % (*line[:6], "" if line[6] is None else "%.1f" % line[6]))
 
     print("%d spikes >= %g" % (len(table), args.min))
-    for i, name in enumerate(("linear", "spin", "before", "after", "ctrl")):
+    for i, name in enumerate(("linear", "spin", "before", "after", "jolt", "ctrl")):
         col = [r[i + 1] for r in table if r[i + 1] is not None]
         if col:
             print("%-7s min=%.2f median=%.2f max=%.2f" % (name, min(col), statistics.median(col), max(col)))

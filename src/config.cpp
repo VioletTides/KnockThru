@@ -50,7 +50,7 @@ const std::pair<const char*, Member> kDetectorMembers[] = {
     {"confirmed_peak", &DetectorConfig::confirmed_peak}, {"partner_peak", &DetectorConfig::partner_peak},
     {"headset_peak", &DetectorConfig::headset_peak},
     {"headset_knock_peak", &DetectorConfig::headset_knock_peak}, {"hand_peak", &DetectorConfig::hand_peak},
-    {"hand_spin", &DetectorConfig::hand_spin}, {"hand_speed", &DetectorConfig::hand_speed},
+    {"hand_spin", &DetectorConfig::hand_spin}, {"hand_jolt", &DetectorConfig::hand_jolt},
     {"hand_controller_quiet", &DetectorConfig::hand_controller_quiet},
     {"max_speed_after", &DetectorConfig::max_speed_after},
     {"surface_speed_after", &DetectorConfig::surface_speed_after},

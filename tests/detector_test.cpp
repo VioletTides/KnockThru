@@ -54,11 +54,12 @@ std::vector<KnockEvent> synthetic(const std::vector<double>& knock_times, Detect
 // Simulates a still headset and two still controllers, with 1 mm/s of jitter, for 3 s at 1 kHz. At each
 // time the headset's velocity jumps 0.12 m/s for 1 ms (120 m/s^2), and with `spin` its angular velocity
 // jumps 1.5 rad/s (1500 rad/s^2). With `controller_spike` each controller also jumps 0.08 m/s. With
-// `moving_before` the headset moves at 0.8 m/s from 60 to 10 ms before each knock. Fills `candidates`
-// with every spike the detector judged when given.
+// `moving_before` the headset moves at 0.8 m/s from 60 to 10 ms before each knock, and with
+// `moving_head` it moves at a steady 0.5 m/s throughout. Fills `candidates` with every spike the
+// detector judged when given.
 std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, bool controller_spike = false,
     bool spin = true, bool on = true, std::deque<Candidate>* candidates = nullptr,
-    bool moving_before = false) {
+    bool moving_before = false, bool moving_head = false) {
     DetectorConfig config;
     config.enabled[static_cast<int>(KnockKind::Hand)] = on;
     KnockDetector detector(config);
@@ -74,8 +75,9 @@ std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, b
             moving |= moving_before && ms >= at - 60 && ms <= at - 10;
         }
         const double jitter = 0.001 * (ms % 2 ? 1 : -1);
-        detector.push(Device::Hmd, t, {0, 1.6, 0}, {knock ? 0.12 : (moving ? 0.8 : 0), jitter, 0},
-            {knock && spin ? 1.5 : 0, 0, 0});
+        const double steady = moving_head ? 0.5 : 0;
+        detector.push(Device::Hmd, t, {0, 1.6, 0},
+            {knock ? steady + 0.12 : (moving ? 0.8 : steady), jitter, 0}, {knock && spin ? 1.5 : 0, 0, 0});
         const double jump = knock && controller_spike ? 0.08 : 0;
         detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {jump, jitter, 0});
         detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {jump, jitter, 0});
@@ -144,8 +146,13 @@ void synthetic_tests() {
     candidates.clear();
     check(synthetic_hand({1.0, 1.25}, false, true, true, &candidates, true).empty()
             && std::any_of(candidates.begin(), candidates.end(),
-                [](const Candidate& c) { return c.verdict == Verdict::FastBefore; }),
-        "synthetic: a moving head is not a hand knock");
+                [](const Candidate& c) { return c.verdict == Verdict::MovingHead; }),
+        "synthetic: a head that changes course is not a hand knock");
+    // A tap on a head that is already moving at a steady 0.5 m/s is still a tap: it leaves the head moving
+    // as it was, which is how taps are told apart from handling since walking taps were recorded.
+    events = synthetic_hand({1.0, 1.25}, false, true, true, nullptr, false, true);
+    check(events.size() == 1 && events[0].kind == KnockKind::Hand && events[0].count == 2,
+        "synthetic: taps count with the head moving steadily");
     events = synthetic_hand({1.0, 1.25}, true);
     check(std::none_of(events.begin(), events.end(),
               [](const KnockEvent& event) { return event.kind == KnockKind::Hand; }),
@@ -537,6 +544,10 @@ void hand_replay_tests() {
     auto soft = replay("hand-soft", config);
     check(soft["handx2"] >= 18 && total(soft) == soft["handx2"],
         "hand-soft: at least 18 hand doubles, nothing else");
+    // 30 doubles while walking and turning, so the head is moving at up to 0.55 m/s as each tap lands.
+    auto sway = replay("hand-sway", config);
+    check(sway["handx2"] >= 27 && total(sway) == sway["handx2"],
+        "hand-sway: at least 27 hand doubles with the head moving, nothing else");
     // 12 doubles and 12 triples, alternating, so a miscounted set breaks the pattern.
     const auto sets = replay_events("hand-mixed", config);
     bool alternating = sets.size() >= 20;

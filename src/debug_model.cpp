@@ -28,6 +28,7 @@ const char* verdict_word(Verdict verdict) {
     case Verdict::MovingAfter: return "Kept moving";
     case Verdict::Untracked: return "Not tracked";
     case Verdict::NoSpin: return "No rotation jolt";
+    case Verdict::MovingHead: return "Head kept moving";
     case Verdict::Counted:
     case Verdict::Bounce:
     case Verdict::Rebound: break;
@@ -85,6 +86,8 @@ std::string spike_detail(const Candidate& c) {
     case Verdict::MovingAfter:
         return number(c.speed_30ms_after, 2) + " m/s after (max " + number(c.after_limit, 2) + ")";
     case Verdict::NoSpin: return number(c.knock.spin, 0) + " rad/s² rotation";
+    case Verdict::MovingHead:
+        return number(c.jolt, 2) + " m/s off course (max " + number(c.jolt_limit, 2) + ")";
     case Verdict::Untracked:
     case Verdict::Counted:
     case Verdict::Bounce:
@@ -118,7 +121,7 @@ void DebugModel::add_feed(FeedEntry entry) {
 
 bool DebugModel::add_candidate(const Candidate& c) {
     const bool near_miss = c.verdict == Verdict::FastBefore || c.verdict == Verdict::MovingAfter
-        || c.verdict == Verdict::Untracked
+        || c.verdict == Verdict::MovingHead || c.verdict == Verdict::Untracked
         || (c.verdict == Verdict::BelowPeak && c.knock.peak >= 0.75 * c.threshold);
     if (!near_miss) return false;
     add_feed({c.knock.t, title_of(c.knock.source), verdict_word(c.verdict), spike_detail(c), false});

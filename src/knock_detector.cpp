@@ -48,6 +48,7 @@ const char* to_string(Verdict verdict) {
     case Verdict::Bounce: return "bounce";
     case Verdict::Rebound: return "rebound";
     case Verdict::NoSpin: return "no rotation jolt";
+    case Verdict::MovingHead: return "head kept its course";
     }
     return "unknown";
 }
@@ -124,6 +125,26 @@ double KnockDetector::peak_in(const History& history, double from, double to) {
     return peak;
 }
 
+// How far the head's velocity goes from where its own course 40 ms either side of
+// `t` says it should be, so a tap counts whether or not the head is already moving.
+// Nothing if the samples either side are missing.
+std::optional<double> KnockDetector::trend_jolt(const History& history, double t) {
+    constexpr double kStep = 0.04;
+    const auto* far = nearest(history, t - 3 * kStep);
+    const auto* near = nearest(history, t - kStep);
+    const auto* after = nearest(history, t + kStep);
+    // Dropped poses would make the near sample the same as far or after, or leave a gap too wide to trust.
+    if (!far || !near || !after || far->t >= near->t || near->t >= after->t || t - far->t > 0.25
+        || after->t - t > 0.1)
+        return std::nullopt;
+    const auto predicted = [&](std::size_t axis) {
+        return near->velocity[axis] + (near->velocity[axis] - far->velocity[axis]) * (after->t - near->t)
+            / (near->t - far->t);
+    };
+    return norm({after->velocity[0] - predicted(0), after->velocity[1] - predicted(1),
+        after->velocity[2] - predicted(2)});
+}
+
 double KnockDetector::spin_in(const History& history, double from, double to) {
     double peak = 0;
     for (auto it = first_from(history, from); it != history.end() && it->t <= to; ++it)
@@ -183,8 +204,8 @@ std::optional<Candidate> KnockDetector::judge(Device device, std::size_t i) cons
 }
 
 // Decides whether the headset sample at `i` is a hand knock: a local peak with
-// no controller spike beside it, a steady head, and a rotation jolt as the
-// second witness. Returns nothing for any other sample.
+// no controller spike beside it, a head that keeps its own course, and a
+// rotation jolt as the second witness. Returns nothing for any other sample.
 std::optional<Candidate> KnockDetector::judge_hand(std::size_t i) const {
     const auto& history = history_[index(Device::Hmd)];
     const auto& sample = history[i];
@@ -204,19 +225,15 @@ std::optional<Candidate> KnockDetector::judge_hand(std::size_t i) const {
         mean_speed(history, sample.t - 0.6, sample.t - 0.15), 0,
         spin_in(history, sample.t - 0.01, sample.t + 0.01)};
     Candidate candidate{knock, Verdict::Counted, config_.hand_peak};
-    candidate.before_limit = candidate.after_limit = config_.hand_speed;
-    const auto* before = nearest(history, sample.t - 0.03);
-    const auto* after = nearest(history, sample.t + 0.03);
-    if (before) candidate.speed_30ms_before = norm(before->velocity);
-    if (after) candidate.speed_30ms_after = norm(after->velocity);
+    candidate.jolt_limit = config_.hand_jolt;
+    const auto jolt = trend_jolt(history, sample.t);
+    if (jolt) candidate.jolt = *jolt;
     if (sample.accel < config_.hand_peak)
         candidate.verdict = Verdict::BelowPeak;
-    else if (!before || !after)
+    else if (!jolt)
         candidate.verdict = Verdict::Untracked;
-    else if (candidate.speed_30ms_before >= config_.hand_speed)
-        candidate.verdict = Verdict::FastBefore;
-    else if (candidate.speed_30ms_after >= config_.hand_speed)
-        candidate.verdict = Verdict::MovingAfter;
+    else if (candidate.jolt >= config_.hand_jolt)
+        candidate.verdict = Verdict::MovingHead;
     else if (knock.spin < config_.hand_spin)
         candidate.verdict = Verdict::NoSpin;
     return candidate;

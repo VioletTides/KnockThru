@@ -35,10 +35,10 @@ The fourth kind, a **hand** knock (**Tap on headset** in the app), is a tap on t
 
 A hand knock has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a hand knock only when:
 
-1. The spike is at least 6 m/s², and it's the biggest among the few updates around it. A tap is light: in the hand recordings, read every 2 ms as the app does, taps peaked from 5.8 to 25 m/s².
+1. The spike is at least 6 m/s², and it's the biggest among the few updates around it. A tap is light: in the hand recordings, read every 2 ms as the app does, taps peaked from 5.8 to 37 m/s².
 2. No controller spiked by 20 m/s² or more (or the headset knock strength, if that's set lower) within 40 ms of it. If one did, it's a controller knock, and the controller rules decide.
-3. The headset was moving under 0.1 m/s, both 30 ms before and 30 ms after. Taps came with the head under 0.03 m/s. Turning your head and touching or adjusting the headset come in faster.
-4. The headset also jolted in rotation, by at least 70 rad/s² within 10 ms of the spike (taps: 78 to 373 rad/s²). A hand knock has no second device, so this rotation jolt backs it up.
+3. The tap didn't change how the head was moving. A tap is a short jolt that leaves the head going the way it already was, so KnockThru compares the headset's velocity 40 ms after the spike with where its own trend over the 80 ms before says it should be. That has to stay under 0.1 m/s. What matters is the change, not the speed: tapping while you walk or turn is fine, even though the head is moving at up to 0.55 m/s, because the head keeps its course through the tap. Lifting, reseating, or pushing the headset changes that course.
+4. The headset also jolted in rotation, by at least 70 rad/s² within 10 ms of the spike (taps: 78 to 515 rad/s²). A hand knock has no second device, so this rotation jolt backs it up.
 
 Knocking with the hand that holds a controller jolts the controller, so that counts as a headset knock. Hand knocks follow the same rules for sets as headset knocks do, including the 105 ms gap.
 
@@ -88,7 +88,7 @@ The 350 ms wait, plus the 50 ms it takes to judge the last knock, is why passthr
 
 ## Changing the thresholds
 
-You can change any number on this page in `~/.config/knockthru/config.json`, under `detector`. For example, this makes surface knocks need a harder spike. The hand knock numbers are `hand_peak`, `hand_spin`, `hand_speed`, and `hand_controller_quiet`.
+You can change any number on this page in `~/.config/knockthru/config.json`, under `detector`. For example, this makes surface knocks need a harder spike. The hand knock numbers are `hand_peak`, `hand_spin`, `hand_jolt`, and `hand_controller_quiet`.
 
 ```json
 {

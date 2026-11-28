@@ -9,6 +9,7 @@ Each note starts with "- " and must fit in two lines. ctest checks the fit.
 - Tap on headset calibration turns passthrough on
 - Tap on headset calibration plays sounds, and taps no longer buzz
 - Tap on headset is tuned on real recordings, so soft taps count
+- Tap on headset works while you walk or turn your head
 
 ## 1.3.0
 - A full disk or a broken file can no longer reset your settings

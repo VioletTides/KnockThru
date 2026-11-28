@@ -52,11 +52,14 @@ struct DetectorConfig {
     double max_gap_s = 0.35; // a sequence ends after this long without a knock
     double quiet_before_s = 0.8; // a sequence must start this long after the previous one ended
     // The hand numbers come from the hand recordings, read every 2 ms as the app does: hand knocks peaked
-    // from 5.8 to 25 m/s^2 and 78 to 373 rad/s^2, with the head under 0.03 m/s. Touching and adjusting the
-    // headset moves the head faster, which hand_speed rejects. 0.12 already lets a touch through.
+    // from 5.8 to 37 m/s^2 and 78 to 515 rad/s^2. A tap is a jolt that leaves the head moving as it already
+    // was, so the test is how far the velocity strays from the head's own trend, not how fast the head goes:
+    // walking and turning while tapping moved the head at up to 0.55 m/s, but taps stayed under 0.09 m/s off
+    // the trend. Touching the headset strays 0.04 to 0.16, and the one stray touch that gets by does not pair
+    // with a second spike, so 0.1 is what keeps handling from making a double. 0.13 lets that pair through.
     double hand_peak = 6; // m/s^2, headset spike for a hand knock, which no controller shares
     double hand_spin = 70; // rad/s^2, the headset's rotation jolt that confirms a hand knock
-    double hand_speed = 0.1; // m/s, headset speed 30 ms before and after a hand knock
+    double hand_jolt = 0.1; // m/s, how far a knock's velocity may stray from the head's trend across it
     double hand_controller_quiet = 20; // m/s^2, a controller spike this big makes it a controller knock
     // m/s, the slowest approach that counts, per KnockKind. Calibration sets these.
     std::array<double, kKindCount> min_approach{};
@@ -93,6 +96,7 @@ enum class Verdict {
     Bounce, // within merge_s of the previous knock
     Rebound, // within min_gap_s or fast_gap_s of the previous knock in the sequence
     NoSpin, // a hand knock whose rotation jolt was under hand_spin
+    MovingHead, // a hand knock whose velocity left the head's trend by more than hand_jolt
 };
 const char* to_string(Verdict verdict);
 
@@ -104,6 +108,7 @@ struct Candidate {
     double threshold; // m/s^2, the peak this kind needs
     double speed_30ms_before = 0, speed_30ms_after = 0; // m/s, of the knocking controller
     double before_limit = 0, after_limit = 0; // m/s, the speeds this kind allows
+    double jolt = 0, jolt_limit = 0; // m/s, how far a hand knock's velocity strayed from the head's trend
 };
 
 // Why a finished sequence did or did not act, in the order the detector checks.
@@ -189,6 +194,7 @@ private:
     static const Sample* nearest(const History& history, double t);
     static double peak_in(const History& history, double from, double to);
     static double spin_in(const History& history, double from, double to);
+    static std::optional<double> trend_jolt(const History& history, double t);
     static double mean_speed(const History& history, double from, double to);
     static double max_speed(const History& history, double from, double to);
 };
