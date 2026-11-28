@@ -39,10 +39,10 @@ inline constexpr float kRadius = 16;
 inline constexpr float kMargin = 40;
 
 inline constexpr const char* kKindTitles[4] = {
-    "Controllers together", "Controller on a surface", "Knock on the headset", "Hand on the headset"};
+    "Controllers together", "Controller on a surface", "Knock on the headset", "Tap on headset"};
 inline constexpr const char* kKindOnce[4] = {"Knock the controllers together",
     "Knock one controller on a surface, like your leg", "Knock on the side of the headset with a controller",
-    "Set the controllers down, then knock on the side of the headset with your knuckles"};
+    "Set the controllers down, then tap the side of the headset with a finger"};
 
 inline Color faded(Color color, float alpha) {
     return {color.r, color.g, color.b, static_cast<std::uint8_t>(std::lround(color.a * anim::clamp(alpha)))};

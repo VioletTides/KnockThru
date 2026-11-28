@@ -1,6 +1,7 @@
 #include "panel.hpp"
 #include "panel_style.hpp"
 #include "calibrator.hpp"
+#include "sprite_hand.hpp"
 #include "sprite_shapes.hpp"
 
 #include <algorithm>
@@ -14,7 +15,7 @@ namespace {
 
 constexpr Color kTable{120, 92, 70};
 constexpr const char* kKindNames[4] = {
-    "a together knock", "a surface knock", "a headset knock", "a hand knock"};
+    "a together knock", "a surface knock", "a headset knock", "a tap on the headset"};
 
 float head_radius(float height) { return 0.288f * height; } // measured on the controller sprites
 
@@ -91,13 +92,8 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks) {
         burst(canvas_, X(edge), Y(cy), played, s);
         draw_sprite(canvas_, sprites::kHeadset, X(hx), Y(cy), hw / sprites::kHeadset.aspect * s, 0);
         if (kind == KnockKind::Hand) {
-            // shortcut: fist drawn from rounded rects, replace with a sprite from scripts/cad_sprites.py when
-            // the README media is redone
-            const float fx = edge - 54 - 30 * gap;
-            canvas_.rounded_rect({X(fx - 90), Y(cy - 16), 100 * s, 32 * s}, 12 * s, kText); // forearm
-            canvas_.rounded_rect({X(fx - 20), Y(cy - 32), 74 * s, 64 * s}, 18 * s, kText);   // fist
-            for (const float dy : {-11.0f, 0.0f, 11.0f})                                      // finger gaps
-                canvas_.rounded_rect({X(fx + 32), Y(cy + dy - 1), 22 * s, 2 * s}, 1 * s, kSurface);
+            // The fingertip taps the headset's edge, with no controller.
+            draw_sprite(canvas_, sprites::kHand, X(edge - 30 * gap), Y(cy), 80 * s, 0);
         } else {
             draw_sprite(canvas_, sprites::kControllerLeft,
                 X(edge - head_radius(h) * 0.95f - 30 * gap) + shake, Y(cy), h * s, -30 - 8 * gap);
@@ -122,7 +118,7 @@ void Panel::listening(Rect status) {
     canvas_.text(bold_, "Listening", status.x + 96, cy, 34, kText);
 }
 
-// Step 1: three cards, each knocking twice on a loop, as knocks work outside calibration.
+// Step 1: four cards, each knocking twice on a loop, as knocks work outside calibration.
 void Panel::pick_screen(const PanelState& state) {
     back_header("Calibrate", Screen::Settings);
     steps(1, 4);

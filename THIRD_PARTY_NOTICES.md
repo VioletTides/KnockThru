@@ -71,6 +71,34 @@ domain or MIT terms. The MIT notice is reproduced below for binary distributions
   [assets/fonts/OFL.txt](assets/fonts/OFL.txt).
 - `NotoSans-SemiBold.ttf` and `NotoSans-Regular.ttf` draw the dashboard panel text
 
+## Tabler Icons
+
+- Source: [tabler/tabler-icons](https://github.com/tabler/tabler-icons), the `hand-finger-right` icon
+- Copyright (c) 2020-2026 Paweł Kuna.
+- License: MIT, reproduced below.
+- `images/cad/hand.svg` is this icon with a closed body outline added. `scripts/trace_hand.py` turns it into the
+  tap hand in `src/sprite_hand.hpp` and `images/cad/hand.png`, which the calibration animations and the README images draw
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## QR Code generator library
 
 - Source: [nayuki/QR-Code-generator](https://github.com/nayuki/QR-Code-generator/tree/3c6d0b3cefb4e049dc337e82237c9644399716a8), C++ version
@@ -144,7 +172,8 @@ These files are traced or rendered from Valve's Steam Frame CAD files
 (<https://gitlab.steamos.cloud/SteamHardware/SteamFrame>):
 
 - The logo: `images/logo.svg`, `images/logo-wordmark.svg`, and `images/social-preview.png`
-- The README drawings: `images/cad/`, `images/hero.gif`, `images/knock-kinds.gif`, `images/calibrate.gif`,
+- The README drawings: `images/cad/` (except `hand.svg` and `hand.png`, which are the MIT-licensed Tabler icon
+  above), `images/hero.gif`, `images/knock-kinds.gif`, `images/calibrate.gif`,
   `images/update.gif`, `images/report.gif`, and `images/dashboard.png`
 
 Valve Corporation released the CAD files under the Creative Commons

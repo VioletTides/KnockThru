@@ -51,7 +51,7 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     y += 4;
     // Lists only the kinds left on, since the others do nothing.
     static constexpr const char* kWays[kKindCount] = {"controllers together",
-        "a controller on a surface like your leg", "a controller on the headset", "your hand on the headset"};
+        "a controller on a surface like your leg", "a controller on the headset", "a finger on the headset"};
     std::vector<std::string> ways;
     for (int k = 0; k < kKindCount; ++k)
         if (state.enabled[k]) ways.push_back(kWays[k]);

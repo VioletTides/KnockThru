@@ -19,7 +19,7 @@ To see what happens after each spike, KnockThru waits about 50 ms before it deci
 
 ## Four kinds of knock
 
-![The first three ways to knock: knock the controllers together, knock one controller on a table, or knock on the headset](../images/knock-kinds.gif)
+![Four ways to knock: knock the controllers together, knock one controller on a table, knock on the headset with a controller, or tap the headset with a finger](../images/knock-kinds.gif)
 
 KnockThru tells the kinds apart by what the other devices did at the same moment:
 
@@ -29,7 +29,7 @@ KnockThru tells the kinds apart by what the other devices did at the same moment
 
 A together or headset knock has a second device backing it up, so its spike only needs to reach 40 m/s². A surface knock has nothing to confirm it, so it needs 60 m/s². Shaking your head doesn't jolt the headset enough to count.
 
-The fourth kind, a **hand** knock, is knocking on the side of the headset with your knuckles, with no controller at all. It's off by default. See [Hand knocks](#hand-knocks).
+The fourth kind, a **hand** knock (**Tap on headset** in the app), is a tap on the side of the headset with a finger or your knuckles, with no controller at all. It's off by default. See [Hand knocks](#hand-knocks).
 
 ### Hand knocks
 
@@ -42,7 +42,7 @@ A hand knock has no second device to back it up, so KnockThru checks the headset
 
 Knocking with the hand that holds a controller jolts the controller, so that counts as a headset knock. Hand knocks follow the same rules for sets as headset knocks do, including the 105 ms gap.
 
-Hand knocks are off by default, because KnockThru has to read the headset every 2 ms for them, which costs battery. To turn them on, use **Hand on the headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
+Hand knocks are off by default, because KnockThru has to read the headset every 2 ms for them, which costs battery. To turn them on, use **Tap on headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
 
 ## From knocks to a double or a triple
 

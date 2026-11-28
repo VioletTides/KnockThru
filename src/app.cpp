@@ -757,8 +757,10 @@ Handled App::handle_knocks(
         // The try step judges knocks at the new threshold and never switches passthrough.
         const bool passed = event->kind == calibrator_->kind() && event->count == 2;
         calibration_->trial_passed = passed;
-        calibration_->trial_heard =
-            std::string("a ") + to_string(event->kind) + " knock " + count_word(event->count);
+        const std::string name = event->kind == KnockKind::Hand
+            ? "a tap on the headset"
+            : std::string("a ") + to_string(event->kind) + " knock";
+        calibration_->trial_heard = name + " " + count_word(event->count);
         calibration_->trial_t = t;
         log("Try step heard " + calibration_->trial_heard + (passed ? ": passed" : ": missed"));
         haptics_.buzz(passed ? 1 : 3, t);

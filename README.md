@@ -73,9 +73,9 @@ To pause knocks, turn off the **KnockThru On** switch at the top of the [dashboa
 
 ## How to knock
 
-Any of these three knocks works. Use the same kind for every knock in a set. A fourth kind, knocking on the side of the headset with your knuckles, is [off by default](#hand-knocks).
+Any of these four knocks works. Use the same kind for every knock in a set. The fourth, **Tap on headset**, is a tap on the side of the headset with a finger or your knuckles, and it's [off by default](#tap-on-headset).
 
-![Three ways to knock: knock the controllers together, knock one controller on a table, or knock on the headset. Each one knocks twice, then thrice](images/knock-kinds.gif)
+![Four ways to knock: knock the controllers together, knock one controller on a table, knock on the headset with a controller, or tap the headset with a finger. Each one knocks twice, then thrice](images/knock-kinds.gif)
 
 A surface knock also works on your leg. Keep the controller where the headset cameras can see it, because knocks out of view get missed more often.
 
@@ -95,9 +95,9 @@ You also hear a click. Steam clicks when passthrough turns on or off, and KnockT
 
 Three buzzes mean something went wrong. See [Something not working?](#something-not-working) below.
 
-### Hand knocks
+### Tap on headset
 
-You can also knock on the side of the headset with your knuckles, with no controller. This is off by default, because KnockThru has to read the headset every 2 ms to hear it, which costs some battery. To turn it on, press **Hand on the headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
+You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a hand knock. It's off by default, because KnockThru has to read the headset every 2 ms to hear it, which costs some battery. To turn it on, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
 
 Hand knocks are tested only against a stand-in so far, not real recordings. If they miss your knocks, please [report it](#report-a-problem).
 
@@ -109,7 +109,7 @@ Open the SteamVR dashboard and pick the **KnockThru** tab to do everything by ha
 
 - **Passthrough** and **Style**: switch passthrough by hand, and pick **Translucent** (the room through your game) or **Opaque** (only the room)
 - **KnockThru On**: turns knocking off for a while without quitting the app
-- **Controllers together**, **Controller on a surface**, **Knock on the headset**, **Hand on the headset**: pick which knock kinds count
+- **Controllers together**, **Controller on a surface**, **Knock on the headset**, **Tap on headset**: pick which knock kinds count
 - **Knocks in** your game: turns knocks off only in the game you're playing, for games where you knock things on purpose
 - **Settings**: updates, Calibrate, Knock actions, Sounds, Guided tour, Report, Advanced, and Factory reset
 
@@ -244,6 +244,8 @@ The controller and headset sprites in `images/cad/` come from Valve's CAD files.
 python3 scripts/cad_sprites.py <CAD folder>
 ```
 
+The tap hand sprite comes from `images/cad/hand.svg`. To make `src/sprite_hand.hpp` and `images/cad/hand.png` again, run `python3 scripts/trace_hand.py`. It needs numpy, opencv-python, and svgpathtools.
+
 To replay the knock recording from a bug report, unzip the report and run this:
 
 ```sh
@@ -260,6 +262,7 @@ build/bin/detector_test knockthru-knocks.csv.gz
 - [toorux/steam-frame-passthrough-toggle](https://github.com/toorux/steam-frame-passthrough-toggle) (MIT): the Room View button click through the debug port
 
 - The controller and headset drawings are rendered from [Valve's Steam Frame CAD files](https://gitlab.steamos.cloud/SteamHardware/SteamFrame) (CC BY-NC-SA 4.0). Those images keep that license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). KnockThru is not associated with or endorsed by Valve.
+- The tap hand is the `hand-finger-right` icon from [Tabler Icons](https://github.com/tabler/tabler-icons) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 [MIT licensed](LICENSE)
 
