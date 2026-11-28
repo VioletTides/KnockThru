@@ -88,7 +88,7 @@ private:
 };
 
 // Samples poses every millisecond on its own thread, or slower at the rates
-// PoseRate picks while the controllers are still or off, unless hand knocks are on. Knock strength is
+// PoseRate picks while the controllers are still or off, unless hand knocks read fast. Knock strength is
 // the velocity change between samples over the time between them, so a main loop busy drawing the
 // panel would stretch those gaps and garble the strength.
 class PoseThread {
@@ -108,7 +108,8 @@ public:
         samples.swap(samples_);
     }
 
-    // Hand knocks need the headset read every 2 ms even with the controllers still or off.
+    // Hand knocks need the headset read every 2 ms even with the controllers still or off. The app turns
+    // this off while the headset is idle or KnockThru is paused, unless calibration or the tour needs it.
     void set_hand(bool on) { hand_ = on; }
 
 private:

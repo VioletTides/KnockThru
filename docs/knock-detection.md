@@ -42,7 +42,9 @@ A hand knock has no second device to back it up, so KnockThru checks the headset
 
 Knocking with the hand that holds a controller jolts the controller, so that counts as a headset knock. Hand knocks follow the same rules for sets as headset knocks do, including the 105 ms gap.
 
-Hand knocks are off by default, because KnockThru has to read the headset every 2 ms for them. On a Frame in standby that is 555 wakeups a second and 1.13% of one CPU core, against 30 and 0.10% with them off. To turn them on, use **Tap on headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
+A spike measured across a gap of more than 8 ms between two headset reads never counts, and the debug view says it wasn't tracked. Tap reads leave gaps under 7 ms in every recording, while an idle headset reads only every 10 or 50 ms, and a spike across such a gap is a head movement.
+
+Hand knocks are off by default, because KnockThru has to read the headset every 2 ms for them while the headset is in use. On a Frame that is 514 wakeups a second and 0.73% of one CPU core while you wear it, against 30 and 0.10% with them off. With the headset taken off, it reads slowly again and costs the same as with them off (see [How the app works](how-the-app-works.md)). To turn them on, use **Tap on headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
 
 ## From knocks to a double or a triple
 

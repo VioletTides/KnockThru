@@ -138,8 +138,8 @@ std::optional<double> KnockDetector::trend_jolt(const History& history, double t
         || after->t - t > 0.1)
         return std::nullopt;
     const auto predicted = [&](std::size_t axis) {
-        return near->velocity[axis] + (near->velocity[axis] - far->velocity[axis]) * (after->t - near->t)
-            / (near->t - far->t);
+        return near->velocity[axis]
+            + (near->velocity[axis] - far->velocity[axis]) * (after->t - near->t) / (near->t - far->t);
     };
     return norm({after->velocity[0] - predicted(0), after->velocity[1] - predicted(1),
         after->velocity[2] - predicted(2)});
@@ -228,9 +228,13 @@ std::optional<Candidate> KnockDetector::judge_hand(std::size_t i) const {
     candidate.jolt_limit = config_.hand_jolt;
     const auto jolt = trend_jolt(history, sample.t);
     if (jolt) candidate.jolt = *jolt;
+    // An idle headset reads every 10 or 50 ms. A spike across such a gap is a head movement, not a tap:
+    // tap reads leave gaps under 7 ms in every recording. Raise it if hand_fast in pose_rate.hpp slows.
+    constexpr double kHandGap = 0.008; // s
+    const bool slow_read = i > 0 && sample.t - history[i - 1].t > kHandGap;
     if (sample.accel < config_.hand_peak)
         candidate.verdict = Verdict::BelowPeak;
-    else if (!jolt)
+    else if (!jolt || slow_read)
         candidate.verdict = Verdict::Untracked;
     else if (candidate.jolt >= config_.hand_jolt)
         candidate.verdict = Verdict::MovingHead;

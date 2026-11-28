@@ -10,6 +10,7 @@ Each note starts with "- " and must fit in two lines. ctest checks the fit.
 - Tap on headset calibration plays sounds, and taps no longer buzz
 - Tap on headset is tuned on real recordings, so soft taps count
 - Tap on headset works while you walk or turn your head
+- Tap on headset uses no extra battery while the headset is off
 
 ## 1.3.0
 - A full disk or a broken file can no longer reset your settings

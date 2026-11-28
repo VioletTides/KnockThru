@@ -58,8 +58,8 @@ std::vector<KnockEvent> synthetic(const std::vector<double>& knock_times, Detect
 // `moving_head` it moves at a steady 0.5 m/s throughout. Fills `candidates` with every spike the
 // detector judged when given.
 std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, bool controller_spike = false,
-    bool spin = true, bool on = true, std::deque<Candidate>* candidates = nullptr,
-    bool moving_before = false, bool moving_head = false) {
+    bool spin = true, bool on = true, std::deque<Candidate>* candidates = nullptr, bool moving_before = false,
+    bool moving_head = false) {
     DetectorConfig config;
     config.enabled[static_cast<int>(KnockKind::Hand)] = on;
     KnockDetector detector(config);
@@ -182,6 +182,42 @@ void moving_after_test() {
     check(
         verdicts == std::vector<Verdict>{Verdict::MovingAfter}, "a spike followed by motion is MovingAfter");
     check(detector.take_knocks().empty() && events.empty(), "a spike followed by motion is not a knock");
+}
+
+// With the headset idle, the app reads it every 50 ms with no controller tracked, or every 10 ms with still
+// controllers, even with hand knocks on. Two head jolts across those slow reads must not make a hand double,
+// and taps once 1 ms reads resume must still count. A 7 ms read stall before the second tap must not
+// lose it either, though the sample after the tap, 1 ms later, is the one that counts there.
+void slow_read_hand_test() {
+    for (const int slow_ms : {50, 10}) {
+        DetectorConfig config;
+        config.enabled[static_cast<int>(KnockKind::Hand)] = true;
+        KnockDetector detector(config);
+        std::vector<KnockEvent> events;
+        int reads = 0;
+        const auto push = [&](double t, double speed, double turn) {
+            const double jitter = 0.001 * (reads++ % 2 ? 1 : -1); // so every read is a new pose
+            detector.push(Device::Hmd, t, {0, 1.6, 0}, {speed, jitter, 0}, {turn, 0, 0});
+            if (slow_ms == 10) {
+                detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {0, jitter, 0});
+                detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {0, jitter, 0});
+            }
+            drain(detector, t, events);
+        };
+        for (int ms = 0; ms < 1000; ms += slow_ms) {
+            const bool jolt = ms == 500 || ms == 750;
+            push(ms / 1000.0, jolt ? 0.5 : 0, jolt ? 5 : 0);
+        }
+        for (int ms = 1000; ms < 3000; ++ms) {
+            if (ms > 2243 && ms < 2250) continue; // the 7 ms stall before the second tap
+            const bool tap = ms == 2000 || ms == 2250;
+            push(ms / 1000.0, tap ? 0.12 : 0, tap ? 1.5 : 0);
+        }
+        check(events.size() == 1 && events[0].kind == KnockKind::Hand && events[0].count == 2
+                && events[0].t >= 2,
+            "slow reads every " + std::to_string(slow_ms)
+                + " ms: head jolts across them make no hand double, taps after fast reads resume do");
+    }
 }
 
 struct Row {
@@ -790,6 +826,7 @@ int main(int argc, char** argv) {
     synthetic_tests();
     csv_round_trip_test();
     moving_after_test();
+    slow_read_hand_test();
     pose_rate_tests();
     replay_tests();
     calibration_tests();

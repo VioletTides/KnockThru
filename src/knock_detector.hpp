@@ -92,7 +92,7 @@ enum class Verdict {
     BelowPeak, // under the peak its kind needs
     FastBefore, // the controller came in faster than a knock does
     MovingAfter, // the controller did not nearly stop
-    Untracked, // no samples 30 ms before or after
+    Untracked, // no samples 30 ms before or after, or a hand knock read across a slow gap
     Bounce, // within merge_s of the previous knock
     Rebound, // within min_gap_s or fast_gap_s of the previous knock in the sequence
     NoSpin, // a hand knock whose rotation jolt was under hand_spin

@@ -194,6 +194,9 @@ private:
     bool check_passthrough_ = false;
     std::optional<CalibrationView> calibration_;
     std::optional<TourView> tour_;
+    // Whether the headset was idle when last checked, while hand knocks are on. Empty while they're off,
+    // so turning them on logs the state.
+    std::optional<bool> headset_idle_;
 
     Clock clock_;
     PoseThread poses_{clock_};
@@ -355,8 +358,26 @@ void App::run() {
             }
         }
 
-        const bool hand = detector_.config().enabled[static_cast<int>(KnockKind::Hand)]
-            && (!config_.paused || calibrator_ || tour_); // calibration and the tour act while paused
+        // Nobody taps a headset SteamVR doesn't count as in use (on the Frame, taken off), so it reads
+        // at the rates it uses with hand knocks off until it moves or is worn again. In use is openvr.h's
+        // definition, and an unknown level counts as in use.
+        const bool taps = detector_.config().enabled[static_cast<int>(KnockKind::Hand)];
+        bool idle = false;
+        if (taps) {
+            const auto activity =
+                vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+            idle = activity != vr::k_EDeviceActivityLevel_Unknown
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
+            if (headset_idle_ != idle) log(idle ? "Headset idle" : "Headset in use");
+            headset_idle_ = idle;
+        } else {
+            headset_idle_.reset();
+        }
+        // Calibration and the tour's practice act while paused, and keep reading fast while idle. Only a
+        // tour the panel shows, as practice needs, so one left open doesn't keep fast reads going.
+        const bool guided = calibrator_ || (tour_ && panel_ && panel_->visible());
+        const bool hand = taps && (guided || (!config_.paused && !idle));
         poses_.set_hand(hand);
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
@@ -385,10 +406,11 @@ void App::run() {
         // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
         // pulse spacing.
         // A view transition gets 1 ms, so each frame lands close to the display's.
-        // With no controller tracked, as in standby, only a hand knock can start, so 100 ms is enough
-        // unless hand knocks are on.
+        // With no controller tracked, as in standby, only a hand knock can start, and the pose thread
+        // keeps reading meanwhile, so 100 ms is enough until a knock opens a sequence. Then 20 ms: the next
+        // tap comes about 250 ms later, and the action waits 350 ms after the last one.
         const bool busy = (panel_ && panel_->visible()) || haptics_.pending();
-        int step = busy ? 5 : (controllers || hand) ? 20 : 100;
+        int step = busy ? 5 : (controllers || !detector_.sequence().empty()) ? 20 : 100;
         if (panel_ && panel_->transitioning()) step = 1;
         clock_.tick(std::chrono::milliseconds(step));
     }
