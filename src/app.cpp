@@ -54,6 +54,7 @@ namespace fs = std::filesystem;
 struct RoomViewResult {
     bool on;
     std::string message; // empty for a plain read
+    bool switched = false; // a calibration's passthrough job clicked the button
 };
 
 // What handle_knocks did with the sequence the detector just finished, for the debug view.
@@ -178,6 +179,15 @@ private:
     std::optional<Calibrator> calibrator_;
     // The detector's numbers and the saved ones when calibration started, so unsaved tuning outlasts it.
     DetectorConfig live_before_calibration_, saved_before_calibration_;
+    // A Tap on headset calibration turned passthrough on, so its end turns it back off.
+    bool calibration_passthrough_ = false;
+    // Set passthrough to this once no Room View job runs. The job reads the real state first, so a switch
+    // the user made meanwhile stands.
+    std::optional<bool> passthrough_target_;
+    std::optional<bool> room_view_job_target_; // the running job sets passthrough to this for calibration
+    // Start found passthrough off, but from a reading that may be old. If the turn-on job finds it on, the
+    // calibration did not turn it on, and its end leaves it.
+    bool check_passthrough_ = false;
     std::optional<CalibrationView> calibration_;
     std::optional<TourView> tour_;
 
@@ -527,6 +537,8 @@ void App::toggle_blocked_app() {
 void App::factory_reset() {
     calibrator_.reset();
     calibration_.reset();
+    calibration_passthrough_ = false;
+    check_passthrough_ = false;
     try {
         reset_user_settings();
         reload(false);
@@ -635,6 +647,14 @@ void App::start_calibration(KnockKind kind, double t) {
     calibration_->kind = kind;
     calibration_->wanted = Calibrator::kWanted;
     calibration_->started_t = t;
+    // Passthrough shows where to set the controllers down. Unknown or on: left alone. A switch back from
+    // the last calibration, pending or running, means it was off, so this one turns it on again.
+    const bool restoring = passthrough_target_ == false || room_view_job_target_ == false;
+    if (kind == KnockKind::Hand && (state_.room_view == false || restoring)) {
+        passthrough_target_ = true;
+        calibration_passthrough_ = true;
+        check_passthrough_ = !restoring;
+    }
     show(std::string("Calibrating ") + to_string(kind) + ": knock " + std::to_string(Calibrator::kWanted)
         + " times, about 1 s apart");
 }
@@ -808,8 +828,13 @@ void App::collect_jobs(double t) {
         room_view_ms_ = (clock_.now() - room_view_started_) * 1000;
         const bool toggled = room_view_job_toggles_;
         room_view_job_toggles_ = false;
+        const bool for_calibration = room_view_job_target_.has_value();
+        const bool turn_on = room_view_job_target_ == true;
+        room_view_job_target_.reset();
         try {
             const auto result = room_view_job_.get();
+            if (turn_on && check_passthrough_ && !result.switched) calibration_passthrough_ = false;
+            if (turn_on) check_passthrough_ = false;
             if (state_.room_view != result.on && panel_) panel_->invalidate();
             state_.room_view = result.on;
             state_.room_view_error.clear();
@@ -829,6 +854,8 @@ void App::collect_jobs(double t) {
             if (toggled) {
                 show("Passthrough not changed: Room View button not found", true);
                 haptics_.buzz(3, t);
+            } else if (for_calibration) {
+                show("Passthrough not changed: Room View button not found", true);
             }
         } catch (const std::exception& error) {
             room_view_failed_ = true;
@@ -840,10 +867,27 @@ void App::collect_jobs(double t) {
             if (toggled) {
                 show("Passthrough not changed: " + reason, true);
                 haptics_.buzz(3, t);
+            } else if (for_calibration) {
+                show("Passthrough not changed: " + reason, true);
             } else if (state_.message != reason) {
                 show(reason, true);
             }
         }
+    }
+    // Quiet, so the Saved banner and a time-out message stay. Steam clicks when it switches.
+    if (passthrough_target_ && !room_view_job_.valid()) {
+        const bool on = *passthrough_target_;
+        passthrough_target_.reset();
+        log(std::string("Passthrough ") + (on ? "on for" : "back off after")
+            + " calibration, unless it already is");
+        const RoomView room_view(config_.debug_port);
+        room_view_job_toggles_ = false;
+        room_view_job_target_ = on;
+        room_view_started_ = clock_.now();
+        room_view_job_ = std::async(std::launch::async, [room_view, on] {
+            if (room_view.active() == on) return RoomViewResult{on, ""};
+            return RoomViewResult{room_view.toggle(), "", true};
+        });
     }
 
     if (ready(check_job_)) {
@@ -909,7 +953,7 @@ void App::collect_jobs(double t) {
 
 void App::draw_panel(double t) {
     if (!panel_) return;
-    state_.busy = room_view_job_.valid() && room_view_job_toggles_;
+    state_.busy = room_view_job_.valid() && (room_view_job_toggles_ || room_view_job_target_);
     state_.paused = config_.paused;
     state_.sounds = config_.sounds;
     state_.knock_actions = config_.knock_actions;
@@ -1255,7 +1299,7 @@ void App::read_opaque() {
 }
 
 bool App::toggle_room_view(const std::string& why) {
-    if (room_view_job_.valid() && room_view_job_toggles_) {
+    if (room_view_job_.valid() && (room_view_job_toggles_ || room_view_job_target_)) {
         log("Ignored" + why + ": passthrough is still switching");
         return false;
     }
@@ -1357,6 +1401,9 @@ void App::restart_failed(const std::string& version) {
 void App::end_calibration() {
     calibrator_.reset();
     calibration_.reset();
+    if (calibration_passthrough_) passthrough_target_ = false;
+    calibration_passthrough_ = false;
+    check_passthrough_ = false;
     auto next = config_.detector;
     keep_tuning(next, live_before_calibration_, saved_before_calibration_);
     detector_ = KnockDetector(next);

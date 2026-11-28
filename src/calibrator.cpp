@@ -43,10 +43,13 @@ void Calibrator::finish_burst() {
     const bool deliberate = burst_quiet_ && still && (hand || best.approach_speed >= kMinApproach);
     // The same clock as the pacing ring: from the start, then from the last counted knock.
     const double first = burst_.front().t;
-    const bool early = first < start_ + get_ready(kind_) || first - last_counted_ < kPace;
+    const bool ring = first < start_ + get_ready(kind_);
+    const bool early = ring || first - last_counted_ < kPace;
     last_heard_ = burst_.back().t;
     burst_.clear();
     const auto judge = [&] {
+        // Setting the controllers down for a hand calibration is no mistake, so the ring stays quiet.
+        if (ring && hand) return Heard::Ignored;
         if (early) return Heard::TooSoon;
         if (best.kind != kind_) return Heard::OtherKind;
         if (best.peak < floor(kind_)) return Heard::TooLight;

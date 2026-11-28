@@ -36,8 +36,10 @@ A hand knock is heard from the headset's own motion, so it has no controller app
 - The headset must be nearly still beforehand, under 0.6 m/s, like a surface knock. Nothing else happened in the 0.6 s before it.
 - The bars, labeled "Rotation", show each knock's rotation instead of approach speed.
 - Each knock records its spike and its rotation, the headset's angular acceleration in rad/s². The controllers can sit on a table, so a counted knock plays the click as well as the buzz.
-- The spike threshold is 60 percent of your weakest spike, at least 25 m/s² and at most 150. The rotation threshold is 60 percent of your weakest rotation, at least 250 rad/s². The approach threshold is 0.
+- The spike threshold is 60 percent of your weakest spike, at least 15 m/s² and at most 150. The rotation threshold is 60 percent of your weakest rotation, at least 150 rad/s². The approach threshold is 0.
 - Hold both controllers in one hand if you'd rather not set them down.
+- If passthrough is off when you press Start, it turns on so you can see where to set the controllers down. It turns off again when you save, cancel, or run out of time, unless you turned it off yourself meanwhile.
+- Knocks during the 5 s get-ready ring are ignored without a "Too soon" warning, because setting the controllers down jolts the headset. After the ring, "Too soon" still shows for a knock within 1 s of the last counted one.
 
 ## Why approach speed matters
 

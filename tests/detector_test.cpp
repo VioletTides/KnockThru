@@ -677,11 +677,44 @@ void calibrated_replay_tests() {
     check(replay_events("straps", config).empty(), "soft calibration: no actions in straps");
 }
 
+// The get-ready ring: a hand calibration ignores knocks in it quietly, other kinds call them Too soon.
+void get_ready_test() {
+    const auto judge = [](KnockKind kind, std::vector<double> times) {
+        Calibrator calibrator(kind, DetectorConfig{}, 0);
+        std::vector<Calibrator::Heard> heard;
+        for (const double t : times) {
+            while (const auto result = calibrator.next(t)) heard.push_back(result->heard);
+            Knock knock{t, kind, 0, {0, 0, 0}, 80, 0.1, 1.0};
+            knock.spin = 900;
+            calibrator.hear(knock);
+        }
+        while (const auto result = calibrator.next(100)) heard.push_back(result->heard);
+        return heard;
+    };
+    using Heard = Calibrator::Heard;
+    const auto hand = judge(KnockKind::Hand, {1.0, 3.0, 4.2, 6.0, 6.8, 8.0});
+    check(hand.size() == 6, "hand: six bursts judged");
+    if (hand.size() != 6) return;
+    check(hand[0] == Heard::Ignored && hand[1] == Heard::Ignored && hand[2] == Heard::Ignored,
+        "hand: knocks during the ring are ignored, not Too soon");
+    check(hand[3] == Heard::Counted, "hand: a knock after the ring counts");
+    check(hand[4] == Heard::TooSoon, "hand: a knock within 1 s of a counted one is Too soon");
+    check(hand[5] == Heard::Counted, "hand: the next paced knock counts");
+    // A thump at 4.7 s still makes the knock at 5.1 s fail the 0.6 s quiet rule.
+    const auto thump = judge(KnockKind::Hand, {4.7, 5.1});
+    check(thump.size() == 2 && thump[0] == Heard::Ignored && thump[1] == Heard::Ignored,
+        "hand: a knock right after a ring thump is not counted");
+    const auto surface = judge(KnockKind::Surface, {1.0, 4.0});
+    check(surface.size() == 2 && surface[0] == Heard::TooSoon && surface[1] == Heard::Counted,
+        "surface: knocks during the ring are still Too soon");
+}
+
 // Calibration lowers the thresholds, so waving the controllers must not count.
 // The knock recordings are doubles, so one knock of each pair counts.
 void calibration_tests() {
     std::cout << "calibration\n";
     logged_calibration_test();
+    get_ready_test();
     int noise = 0;
     for (const auto* name : {"play", "noise"})
         for (const auto kind : kKnockKinds) noise += calibration_count(name, kind);

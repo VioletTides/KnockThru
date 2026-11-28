@@ -175,7 +175,8 @@ void Panel::learn_screen(const PanelState& state) {
     std::vector<std::string> lines{kKindOnce[k], "Hold still while the ring fills",
         "Do it 10 times, one buzz per knock", "Knock as hard as you would to switch passthrough"};
     if (learn_kind_ == KnockKind::Hand)
-        lines.insert(lines.begin() + 1, "Or hold both controllers in one hand");
+        lines.insert(lines.begin() + 1,
+            {"Or hold both controllers in one hand", "Passthrough turns on while you calibrate"});
     for (const auto& line : lines) {
         y = paragraph(regular_, line, x, y, 28, 40, w, 2, kDim);
         y += 14;
