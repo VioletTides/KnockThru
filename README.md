@@ -95,6 +95,8 @@ You also hear a click. Steam clicks when passthrough turns on or off, and KnockT
 
 Three buzzes mean something went wrong. See [Something not working?](#something-not-working) below.
 
+A [Tap on headset](#tap-on-headset) knock never buzzes, because the controllers may be on the table. You still hear Steam's click when passthrough switches, and KnockThru's click for the style or the performance graph unless **Sounds** is off. The dashboard tab shows any error.
+
 ### Tap on headset
 
 You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a hand knock. It's off by default, because KnockThru has to read the headset every 2 ms to hear it, which costs some battery. To turn it on, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
@@ -121,8 +123,8 @@ If soft knocks get missed, calibrate that knock kind. Open **Settings** in the K
 
 1. Pick the knock kind to calibrate.
 2. Read how to knock it, then press **Start**.
-3. Wait for the ring, then knock once. Do it 10 times. One buzz means a knock counted. For hand knocks, you also hear a click, and you get 5 s after **Start** to set the controllers down.
-4. Knock twice to try the new calibration. If it works, press **Save**.
+3. Wait for the ring, then knock once. Do it 10 times. One buzz means a knock counted. For Tap on headset, you hear Steam's confirmation sound instead of a buzz, and you get 5 s after **Start** to set the controllers down.
+4. Knock twice to try the new calibration. If it works, press **Save**. For Tap on headset, a passing try plays the confirmation sound, a failed one a lower sound, and saving plays a fanfare. With **Sounds** off, or if the sounds can't play, it buzzes instead.
 
 ## Updates
 

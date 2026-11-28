@@ -7,6 +7,7 @@ Each note starts with "- " and must fit in two lines. ctest checks the fit.
 - Tap on headset: tap the side of the headset with a finger. Off by default
 - Tap on headset reads the headset more often, which uses some battery
 - Tap on headset calibration turns passthrough on
+- Tap on headset calibration plays sounds, and taps no longer buzz
 
 ## 1.3.0
 - A full disk or a broken file can no longer reset your settings

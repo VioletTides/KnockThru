@@ -172,8 +172,11 @@ void Panel::learn_screen(const PanelState& state) {
     const float x = box.x + box.w + 48, w = kWidth - kMargin - x;
     canvas_.text(bold_, "Wait for the ring, then knock once", x, 190, 36, kText);
     float y = 250;
+    // A Tap on headset calibration plays a sound for each counted knock instead of buzzing.
+    const bool sound = learn_kind_ == KnockKind::Hand && state.sounds;
     std::vector<std::string> lines{kKindOnce[k], "Hold still while the ring fills",
-        "Do it 10 times, one buzz per knock", "Knock as hard as you would to switch passthrough"};
+        sound ? "Do it 10 times, one sound per knock" : "Do it 10 times, one buzz per knock",
+        "Knock as hard as you would to switch passthrough"};
     if (learn_kind_ == KnockKind::Hand)
         lines.insert(lines.begin() + 1,
             {"Or hold both controllers in one hand", "Passthrough turns on while you calibrate"});
