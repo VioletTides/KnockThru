@@ -42,7 +42,7 @@ A hand knock has no second device to back it up, so KnockThru checks the headset
 
 Knocking with the hand that holds a controller jolts the controller, so that counts as a headset knock. Hand knocks follow the same rules for sets as headset knocks do, including the 105 ms gap.
 
-Hand knocks are off by default, because KnockThru has to read the headset every 2 ms for them, which costs battery. To turn them on, use **Tap on headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
+Hand knocks are off by default, because KnockThru has to read the headset every 2 ms for them. On a Frame in standby that is 555 wakeups a second and 1.13% of one CPU core, against 30 and 0.10% with them off. To turn them on, use **Tap on headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
 
 ## From knocks to a double or a triple
 

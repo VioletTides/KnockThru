@@ -39,7 +39,7 @@ With **Tap on headset** on, the same replay also runs the tap recordings:
 
 With taps on, `play`, `noise`, `straps`, and every controller recording keep the results above, and no tap counts in any of them. A tap is judged by whether it changes how the head is moving, not by how fast the head goes, so tapping while you walk or turn your head still works: in the sway recording the head moved at up to 0.72 m/s and 29 of about 30 taps were heard.
 
-In standby, KnockThru 1.2.0 uses 0.12% of one CPU core and wakes 30 times a second, measured on a Frame with `scripts/measure.sh 60`. That is with taps off. With **Tap on headset** on, KnockThru reads the headset every 2 ms and never idles down to 30, so it uses more than this. It hasn't been measured on a Frame yet.
+In standby, KnockThru 1.4.0 uses 0.10% of one CPU core and wakes 30 times a second, measured on a Frame with `scripts/measure.sh 60`. With **Tap on headset** on, it has to read the headset every 2 ms, and the same measurement gives 1.13% of a core and 555 wakeups a second. A single 60 s pair of runs showed the battery drawing 77 mW more on average, but the gauge swung by more than a watt inside each run, so that figure isn't firm.
 
 ## Install
 
