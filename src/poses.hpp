@@ -108,7 +108,7 @@ public:
         samples.swap(samples_);
     }
 
-    // Hand knocks need the headset read every 2 ms even with the controllers still or off. The app turns
+    // Hand knocks need the headset read every 3 ms even with the controllers still or off. The app turns
     // this off while the headset is idle or KnockThru is paused, unless calibration or the tour needs it.
     void set_hand(bool on) { hand_ = on; }
 

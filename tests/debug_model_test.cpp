@@ -139,6 +139,10 @@ void feed_tests() {
     check(model.feed().back().verdict == "Too light", "BelowPeak reads Too light");
     check(model.feed().back().detail == "45 m/s² (min 60)", "BelowPeak detail has the peak and the minimum");
     check(!model.feed().back().good, "a near miss is not good");
+    auto light_tap = spike(Verdict::BelowPeak, 3.6);
+    light_tap.threshold = 4;
+    model.add_candidate(light_tap);
+    check(model.feed().back().detail == "3.6 m/s² (min 4.0)", "a hand threshold shows one decimal");
 
     model.add_candidate(spike(Verdict::FastBefore, 80, static_cast<int>(Device::Left)));
     check(model.feed().back().title == "Left controller" && model.feed().back().verdict == "Came in too fast",

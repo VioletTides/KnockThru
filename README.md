@@ -32,14 +32,14 @@ With **Tap on headset** on, the same replay also runs the tap recordings:
 | Recording | Result |
 | --- | --- |
 | `hand`: 21 doubles tapped on the side of the headset, controllers on the table | 21 doubles, nothing else |
-| `hand-soft`: about 23 doubles of the softest taps that should count | 21 doubles, nothing else |
+| `hand-soft`: about 23 doubles of the softest taps that should count | 20 doubles, nothing else |
 | `hand-mixed`: 12 doubles and 12 triples of taps | all 24 sets, in order |
 | `hand-sway`: about 30 doubles while walking and turning | 29 doubles, nothing else |
 | `hand-noise` and `hand-handling`: 120 s of looking around, nodding, shaking the head, and fitting or pushing the headset | 0 actions |
 
 With taps on, `play`, `noise`, `straps`, and every controller recording keep the results above, and no tap counts in any of them. A tap is judged by whether it changes how the head is moving, not by how fast the head goes, so tapping while you walk or turn your head still works: in the sway recording the head moved at up to 0.72 m/s and 29 of about 30 taps were heard.
 
-In standby, KnockThru 1.4.0 uses 0.10% of one CPU core and wakes 30 times a second, measured on a Frame with `scripts/measure.sh 60`. With **Tap on headset** on, it reads the headset every 2 ms while you wear it: 0.73% of a core and 514 wakeups a second. As soon as you take the headset off, the Frame's proximity sensor tells SteamVR, and KnockThru goes back to 0.10% and 30 wakeups a second, the same as with taps off.
+In standby, KnockThru 1.4.0 uses 0.10% of one CPU core and wakes 30 times a second, measured on a Frame with `scripts/measure.sh 60`. With **Tap on headset** on, it reads the headset every 3 ms while you wear it. When it read every 2 ms, that was 0.73% of a core and 514 wakeups a second. As soon as you take the headset off, the Frame's proximity sensor tells SteamVR, and KnockThru goes back to 0.10% and 30 wakeups a second, the same as with taps off.
 
 ## Install
 
@@ -111,7 +111,7 @@ A [Tap on headset](#tap-on-headset) knock never buzzes, because the controllers 
 
 ### Tap on headset
 
-You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a hand knock. It's off by default, because KnockThru has to read the headset every 2 ms to hear it, which costs some battery. To turn it on, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
+You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a hand knock. It's off by default, because KnockThru has to read the headset every 3 ms to hear it, which costs some battery. To turn it on, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
 
 If Tap on headset misses your taps or hears taps you didn't make, please [report it](#report-a-problem).
 

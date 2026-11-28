@@ -51,14 +51,16 @@ struct DetectorConfig {
     double fast_gap_s = 0.105; // closer together or headset knocks are rebounds
     double max_gap_s = 0.35; // a sequence ends after this long without a knock
     double quiet_before_s = 0.8; // a sequence must start this long after the previous one ended
-    // The hand numbers come from the hand recordings, read every 2 ms as the app does: hand knocks peaked
-    // from 5.8 to 37 m/s^2 and 78 to 515 rad/s^2. A tap is a jolt that leaves the head moving as it already
-    // was, so the test is how far the velocity strays from the head's own trend, not how fast the head goes:
-    // walking and turning while tapping moved the head at up to 0.55 m/s, but taps stayed under 0.09 m/s off
-    // the trend. Touching the headset strays 0.04 to 0.16, and the one stray touch that gets by does not pair
-    // with a second spike, so 0.1 is what keeps handling from making a double. 0.13 lets that pair through.
-    double hand_peak = 6; // m/s^2, headset spike for a hand knock, which no controller shares
-    double hand_spin = 70; // rad/s^2, the headset's rotation jolt that confirms a hand knock
+    // The hand numbers come from the hand recordings, read every 3 ms as the app does: hand knocks peaked
+    // from 4.2 to 22 m/s^2 and 57 to 450 rad/s^2. A spike is the velocity change over the time between reads,
+    // so slower reads measure lower; at 2 ms these were 6 and 70. A tap is a jolt that leaves the head moving
+    // as it already was, so the test is how far the velocity strays from the head's own trend, not how fast
+    // the head goes: walking and turning while tapping moved the head at up to 0.55 m/s, but taps stayed
+    // under 0.09 m/s off the trend. Touching the headset strays 0.04 to 0.16, and the one stray touch that
+    // gets by does not pair with a second spike, so 0.1 is what keeps handling from making a double. 0.12
+    // lets that pair through.
+    double hand_peak = 4; // m/s^2, headset spike for a hand knock, which no controller shares
+    double hand_spin = 55; // rad/s^2, the headset's rotation jolt that confirms a hand knock
     double hand_jolt = 0.1; // m/s, how far a knock's velocity may stray from the head's trend across it
     double hand_controller_quiet = 20; // m/s^2, a controller spike this big makes it a controller knock
     // m/s, the slowest approach that counts, per KnockKind. Calibration sets these.

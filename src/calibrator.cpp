@@ -12,8 +12,8 @@ Calibrator::Calibrator(KnockKind kind, const DetectorConfig& base, double start)
     config_.confirmed_peak = std::min(config_.confirmed_peak, 12.0);
     config_.headset_knock_peak = std::min(config_.headset_knock_peak, 12.0);
     config_.partner_peak = std::min(config_.partner_peak, 8.0);
-    config_.hand_peak = std::min(config_.hand_peak, 4.0);
-    config_.hand_spin = std::min(config_.hand_spin, 50.0);
+    config_.hand_peak = std::min(config_.hand_peak, 3.0);
+    config_.hand_spin = std::min(config_.hand_spin, 40.0);
     config_.enabled.fill(true);
 }
 
@@ -73,7 +73,7 @@ double Calibrator::floor(KnockKind kind) {
     case KnockKind::Surface: return 50;
     case KnockKind::Together: return 30;
     case KnockKind::Headset: break;
-    case KnockKind::Hand: return 6; // the default. Lower lets touching the headset through (hand-handling)
+    case KnockKind::Hand: return 4; // the default. Lower lets touching the headset through (hand-handling)
     }
     return 20;
 }

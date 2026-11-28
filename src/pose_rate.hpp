@@ -22,7 +22,7 @@ public:
     // A hand knock needs no controller, so with hand knocks on, even a still or absent controller reads
     // at `hand_fast`.
     bool hand = false;
-    std::chrono::milliseconds hand_fast{2};
+    std::chrono::milliseconds hand_fast{3};
 
     // `controllers` is how many controllers returned a valid pose, and
     // `fastest` is the speed of the fastest one, in m/s.

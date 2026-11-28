@@ -26,7 +26,7 @@ public:
     static constexpr double kQuietBefore = 0.6; // s without another knock before a burst
     static constexpr double kMinApproach = 0.25; // m/s
     static constexpr double kStillSpeed = 0.6;  // m/s, mean speed before a surface swing
-    static constexpr double kSpinFloor = 70; // rad/s^2, the lowest hand_spin calibration sets, the default
+    static constexpr double kSpinFloor = 55; // rad/s^2, the lowest hand_spin calibration sets, the default
 
     // TooSoon: before get_ready(), or within kPace of the last counted knock. A hand calibration
     // ignores knocks before get_ready() instead, while the controllers get set down.

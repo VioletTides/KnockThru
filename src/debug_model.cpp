@@ -80,7 +80,10 @@ std::string set_title(const Sequence& sequence) {
 
 std::string spike_detail(const Candidate& c) {
     switch (c.verdict) {
-    case Verdict::BelowPeak: return number(c.knock.peak, 0) + " m/s² (min " + number(c.threshold, 0) + ")";
+    case Verdict::BelowPeak: {
+        const int decimals = c.threshold < 10 ? 1 : 0; // hand thresholds are single digits
+        return number(c.knock.peak, decimals) + " m/s² (min " + number(c.threshold, decimals) + ")";
+    }
     case Verdict::FastBefore:
         return number(c.speed_30ms_before, 2) + " m/s before (max " + number(c.before_limit, 2) + ")";
     case Verdict::MovingAfter:

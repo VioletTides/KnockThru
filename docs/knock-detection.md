@@ -35,16 +35,16 @@ The fourth kind, a **hand** knock (**Tap on headset** in the app), is a tap on t
 
 A hand knock has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a hand knock only when:
 
-1. The spike is at least 6 m/s², and it's the biggest among the few updates around it. A tap is light: in the hand recordings, read every 2 ms as the app does, taps peaked from 5.8 to 37 m/s².
+1. The spike is at least 4 m/s², and it's the biggest among the few updates around it. A tap is light: in the hand recordings, read every 3 ms as the app does, taps peaked from 4.2 to 22 m/s². A spike is the change in speed divided by the time between reads, so the same tap measures lower the slower KnockThru reads.
 2. No controller spiked by 20 m/s² or more (or the headset knock strength, if that's set lower) within 40 ms of it. If one did, it's a controller knock, and the controller rules decide.
 3. The tap didn't change how the head was moving. A tap is a short jolt that leaves the head going the way it already was, so KnockThru compares the headset's velocity 40 ms after the spike with where its own trend over the 80 ms before says it should be. That has to stay under 0.1 m/s. What matters is the change, not the speed: tapping while you walk or turn is fine, even though the head is moving at up to 0.55 m/s, because the head keeps its course through the tap. Lifting, reseating, or pushing the headset changes that course.
-4. The headset also jolted in rotation, by at least 70 rad/s² within 10 ms of the spike (taps: 78 to 515 rad/s²). A hand knock has no second device, so this rotation jolt backs it up.
+4. The headset also jolted in rotation, by at least 55 rad/s² within 10 ms of the spike (taps: 57 to 450 rad/s²). A hand knock has no second device, so this rotation jolt backs it up.
 
 Knocking with the hand that holds a controller jolts the controller, so that counts as a headset knock. Hand knocks follow the same rules for sets as headset knocks do, including the 105 ms gap.
 
 A spike measured across a gap of more than 8 ms between two headset reads never counts, and the debug view says it wasn't tracked. Tap reads leave gaps under 7 ms in every recording, while an idle headset reads only every 10 or 50 ms, and a spike across such a gap is a head movement.
 
-Hand knocks are off by default, because KnockThru has to read the headset every 2 ms for them while the headset is in use. On a Frame that is 514 wakeups a second and 0.73% of one CPU core while you wear it, against 30 and 0.10% with them off. With the headset taken off, it reads slowly again and costs the same as with them off (see [How the app works](how-the-app-works.md)). To turn them on, use **Tap on headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
+Hand knocks are off by default, because KnockThru has to read the headset every 3 ms for them while the headset is in use. Read every 2 ms, a Frame measured 514 wakeups a second and 0.73% of one CPU core while worn, against 30 and 0.10% with them off. With the headset taken off, it reads slowly again and costs the same as with them off (see [How the app works](how-the-app-works.md)). To turn them on, use **Tap on headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
 
 ## From knocks to a double or a triple
 

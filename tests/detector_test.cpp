@@ -139,9 +139,15 @@ void synthetic_tests() {
         "synthetic: two hand knocks are a hand double");
     check(synthetic_hand({1.0, 1.25}, false, true, false).empty(), "synthetic: hand knocks off do nothing");
     std::deque<Candidate> candidates;
-    check(synthetic_hand({1.0, 1.25}, false, false, true, &candidates).empty() && !candidates.empty()
+    // The 1 mm/s jitter reaches the explain floor, half of hand_peak, so it shows up too. Anything that
+    // reaches hand_peak must be turned down for its rotation.
+    check(synthetic_hand({1.0, 1.25}, false, false, true, &candidates).empty()
+            && std::any_of(candidates.begin(), candidates.end(),
+                [](const Candidate& c) { return c.verdict == Verdict::NoSpin; })
             && std::all_of(candidates.begin(), candidates.end(),
-                [](const Candidate& c) { return c.verdict == Verdict::NoSpin; }),
+                [](const Candidate& c) {
+                    return c.verdict == Verdict::NoSpin || c.knock.peak < DetectorConfig{}.hand_peak;
+                }),
         "synthetic: no rotation jolt is not a hand knock");
     candidates.clear();
     check(synthetic_hand({1.0, 1.25}, false, true, true, &candidates, true).empty()
@@ -391,15 +397,18 @@ void pose_rate_tests() {
     check(rate.next(0, 0, 0) == rate.idle && rate.next(1, 1, 0) == rate.still,
         "with hand knocks off, the headset alone reads idle and a still controller reads still");
     rate.hand = true;
-    check(rate.next(2, 0, 0) == std::chrono::milliseconds(2)
-            && rate.next(3, 1, 0) == std::chrono::milliseconds(2),
-        "with hand knocks on, the headset alone and a still controller read every 2 ms");
+    check(rate.next(2, 0, 0) == std::chrono::milliseconds(3)
+            && rate.next(3, 1, 0) == std::chrono::milliseconds(3),
+        "with hand knocks on, the headset alone and a still controller read every 3 ms");
     check(rate.next(4, 1, 1) == rate.fast, "with hand knocks on, a moving controller still reads fast");
 
     const auto hand_read = as_read(rows, nullptr, true);
-    check(reads_between(hand_read, 0, 1) >= 490, "with hand knocks on, the headset alone reads at 500 Hz");
-    check(reads_between(hand_read, 1.05, 1.4) >= 170,
-        "with hand knocks on, a still controller reads at 500 Hz");
+    check(reads_between(hand_read, 0, 1) >= 325 && reads_between(hand_read, 0, 1) <= 340,
+        "with hand knocks on, the headset alone reads at 333 Hz: "
+            + std::to_string(reads_between(hand_read, 0, 1)));
+    check(reads_between(hand_read, 1.05, 1.4) >= 110 && reads_between(hand_read, 1.05, 1.4) <= 120,
+        "with hand knocks on, a still controller reads at 333 Hz: "
+            + std::to_string(reads_between(hand_read, 1.05, 1.4)));
 }
 
 // KNOCKTHRU_TEST_SET="controller_peak=60,max_speed_after=0.4" overrides
@@ -559,7 +568,7 @@ void mixed_test() {
 }
 
 // The hand recordings: hand knocks with a finger or knuckles on the side of the headset, controllers on the
-// table, read every 2 ms as the app does with hand knocks on. hand-noise and hand-handling have none.
+// table, read every 3 ms as the app does with hand knocks on. hand-noise and hand-handling have none.
 void hand_replay_tests() {
     std::cout << "hand knocks\n";
     auto config = test_config();
@@ -576,7 +585,7 @@ void hand_replay_tests() {
             && std::all_of(alone.begin(), alone.end(),
                 [](const KnockEvent& event) { return event.kind == KnockKind::Hand && event.count == 2; }),
         "hand without controllers: at least 19 hand doubles, nothing else");
-    // About 23 doubles, the softest that should still count. 21 found, 20 at KNOCKTHRU_TEST_DECIMATE=2.
+    // About 23 doubles, the softest that should still count. 20 found; 21 when read every 2 ms.
     auto soft = replay("hand-soft", config);
     check(soft["handx2"] >= 18 && total(soft) == soft["handx2"],
         "hand-soft: at least 18 hand doubles, nothing else");

@@ -43,15 +43,15 @@ The first three allow a few doubles of the wrong kind, since those still switch 
 
 ## The hand recordings
 
-The hand recordings were made on the Frame with **Tap on headset** on and **KnockThru On** off, the controllers on a table. With hand knocks on, the tests read them every 2 ms, as the app does. `hand` must also give its doubles with the controller rows taken out, as with the controllers off. With hand knocks on, `play`, `noise`, `straps`, `hand-noise`, and `hand-handling` must give no actions, `together`, `surface`, `headset`, `fast`, `leg`, and `leg-doubles` must keep their bars with no hand actions, and `mixed` must give no wrong ones. Calibration runs on `hand` and `hand-soft` too.
+The hand recordings were made on the Frame with **Tap on headset** on and **KnockThru On** off, the controllers on a table. With hand knocks on, the tests read them every 3 ms, as the app does. `hand` must also give its doubles with the controller rows taken out, as with the controllers off. With hand knocks on, `play`, `noise`, `straps`, `hand-noise`, and `hand-handling` must give no actions, `together`, `surface`, `headset`, `fast`, `leg`, and `leg-doubles` must keep their bars with no hand actions, and `mixed` must give no wrong ones. Calibration runs on `hand` and `hand-soft` too.
 
 To list a recording's headset spikes, with their size, rotation jolt, the head speed around them, and how far the head's velocity strays from its own trend:
 
 ```sh
-python3 -I scripts/headset_spikes.py tests/data/hand.csv.gz --every 2 --min 4
+python3 -I scripts/headset_spikes.py tests/data/hand.csv.gz --every 3 --min 3
 ```
 
-`--every 2` reads every 2 ms, like the app, and `--min 4` lists spikes from 4 m/s², because hand knocks are light. The summary at the end shows what `hand_peak`, `hand_spin`, and `hand_jolt` can be.
+`--every 3` reads every 3 ms, like the app, and `--min 3` lists spikes from 3 m/s², because hand knocks are light. The summary at the end shows what `hand_peak`, `hand_spin`, and `hand_jolt` can be.
 
 ## Running the tests
 
