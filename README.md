@@ -19,7 +19,7 @@ KnockThru runs on the Frame itself. It watches how your controllers and headset 
 
 ## How well it works
 
-The tests replay 10 recordings from a Frame, 512 s of motion in all. With the default thresholds, `ctest` prints these results:
+The tests replay 16 recordings from a Frame, 842 s of motion in all. Six of them are taps on the headset. `ctest` prints these results:
 
 | Recording | Result |
 | --- | --- |
@@ -27,7 +27,19 @@ The tests replay 10 recordings from a Frame, 512 s of motion in all. With the de
 | `mixed`: 24 sets, twice and thrice with each kind of knock | 23 right, 0 wrong |
 | `together`, `surface`, and `headset`: about 20 doubles each | 20, 18, and 22 doubles of the right kind |
 
-In standby, KnockThru 1.2.0 uses 0.12% of one CPU core and wakes 30 times a second, measured on a Frame with `scripts/measure.sh 60`.
+With **Tap on headset** on, the same replay also runs the tap recordings:
+
+| Recording | Result |
+| --- | --- |
+| `hand`: 21 doubles tapped on the side of the headset, controllers on the table | 21 doubles, nothing else |
+| `hand-soft`: about 23 doubles of the softest taps that should count | 21 doubles, nothing else |
+| `hand-mixed`: 12 doubles and 12 triples of taps | all 24 sets, in order |
+| `hand-sway`: about 30 doubles while walking and turning | 29 doubles, nothing else |
+| `hand-noise` and `hand-handling`: 120 s of looking around, nodding, shaking the head, and fitting or pushing the headset | 0 actions |
+
+With taps on, `play`, `noise`, `straps`, and every controller recording keep the results above, and no tap counts in any of them. A tap is judged by whether it changes how the head is moving, not by how fast the head goes, so tapping while you walk or turn your head still works: in the sway recording the head moved at up to 0.72 m/s and 29 of about 30 taps were heard.
+
+In standby, KnockThru 1.2.0 uses 0.12% of one CPU core and wakes 30 times a second, measured on a Frame with `scripts/measure.sh 60`. That is with taps off. With **Tap on headset** on, KnockThru reads the headset every 2 ms and never idles down to 30, so it uses more than this. It hasn't been measured on a Frame yet.
 
 ## Install
 
