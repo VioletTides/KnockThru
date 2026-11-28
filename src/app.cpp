@@ -151,9 +151,9 @@ private:
     void reload(bool keep = true);
     void play_click();
     void prepare_click();
-    // A Tap on headset calibration plays `sound`, because the controllers lie on the table. Anything else,
-    // or Sounds off, or the sound missing, buzzes `buzzes` times instead.
-    void calibration_feedback(KnockKind kind, Sound sound, int buzzes, double t);
+    // A Tap on headset calibration plays `sound`, or nothing when it is empty, because the controllers lie on
+    // the table. Anything else, or Sounds off, or the sound missing, buzzes `buzzes` times instead.
+    void calibration_feedback(KnockKind kind, std::optional<Sound> sound, int buzzes, double t);
     void start_tour();
     void read_room_view();
     void read_opaque();
@@ -765,8 +765,9 @@ Handled App::handle_knocks(
             // Straight on to the try step, which judges knocks at the new thresholds.
             calibration_->phase = Phase::Trying;
             detector_ = KnockDetector(calibrator_->trial_config(config_.detector));
-            // The buzzes wait 0.3 s to stand apart from the last knock's. Sounds queue one after another.
-            calibration_feedback(calibrator_->kind(), Sound::Positive, 2, t + 0.3);
+            // The buzzes wait 0.3 s to stand apart from the last knock's. The last knock's sound already
+            // played, so no second one.
+            calibration_feedback(calibrator_->kind(), std::nullopt, 2, t + 0.3);
             log(heard_summary(*calibrator_)
                 + ". Trying thresholds: " + thresholds_text(calibrator_->result()));
         } else if (calibrator_->seconds_left(t) <= 0) {
@@ -1276,8 +1277,11 @@ void App::play_click() {
     if (config_.sounds) knockthru::play_click();
 }
 
-void App::calibration_feedback(KnockKind kind, Sound sound, int buzzes, double t) {
-    if (kind == KnockKind::Hand && config_.sounds && play_sound(sound)) return;
+void App::calibration_feedback(KnockKind kind, std::optional<Sound> sound, int buzzes, double t) {
+    if (kind == KnockKind::Hand && config_.sounds && sound_available(sound.value_or(Sound::Positive))) {
+        if (sound) play_sound(*sound);
+        return;
+    }
     haptics_.buzz(buzzes, t);
 }
 
