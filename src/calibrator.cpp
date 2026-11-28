@@ -12,8 +12,8 @@ Calibrator::Calibrator(KnockKind kind, const DetectorConfig& base, double start)
     config_.confirmed_peak = std::min(config_.confirmed_peak, 12.0);
     config_.headset_knock_peak = std::min(config_.headset_knock_peak, 12.0);
     config_.partner_peak = std::min(config_.partner_peak, 8.0);
-    config_.hand_peak = std::min(config_.hand_peak, 12.0);
-    config_.hand_spin = std::min(config_.hand_spin, 150.0);
+    config_.hand_peak = std::min(config_.hand_peak, 4.0);
+    config_.hand_spin = std::min(config_.hand_spin, 50.0);
     config_.enabled.fill(true);
 }
 
@@ -52,7 +52,8 @@ void Calibrator::finish_burst() {
         if (ring && hand) return Heard::Ignored;
         if (early) return Heard::TooSoon;
         if (best.kind != kind_) return Heard::OtherKind;
-        if (best.peak < floor(kind_)) return Heard::TooLight;
+        // A hand knock under the spin floor could never trigger, because calibration never sets less.
+        if (best.peak < floor(kind_) || (hand && best.spin < kSpinFloor)) return Heard::TooLight;
         return Heard::Counted;
     };
     const Heard heard = deliberate && !done() ? judge() : Heard::Ignored;
@@ -72,7 +73,7 @@ double Calibrator::floor(KnockKind kind) {
     case KnockKind::Surface: return 50;
     case KnockKind::Together: return 30;
     case KnockKind::Headset: break;
-    case KnockKind::Hand: return 15;
+    case KnockKind::Hand: return 6; // the default. Lower lets touching the headset through (hand-handling)
     }
     return 20;
 }

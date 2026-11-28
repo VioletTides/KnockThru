@@ -26,11 +26,11 @@ public:
     static constexpr double kQuietBefore = 0.6; // s without another knock before a burst
     static constexpr double kMinApproach = 0.25; // m/s
     static constexpr double kStillSpeed = 0.6;  // m/s, mean speed before a surface swing
-    static constexpr double kSpinFloor = 150;   // rad/s^2, the lowest hand_spin calibration sets
+    static constexpr double kSpinFloor = 70; // rad/s^2, the lowest hand_spin calibration sets, the default
 
     // TooSoon: before get_ready(), or within kPace of the last counted knock. A hand calibration
     // ignores knocks before get_ready() instead, while the controllers get set down.
-    // TooLight: the right kind, but its spike is under floor().
+    // TooLight: the right kind, but its spike is under floor(), or a hand knock's spin under kSpinFloor.
     enum class Heard { Counted, OtherKind, TooSoon, TooLight, Ignored };
     static constexpr int kHeardKinds = 5;
     struct Result {

@@ -1,6 +1,6 @@
 # The test recordings
 
-`tests/data/` holds 10 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
+`tests/data/` holds 15 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
 
 ## What's in each recording
 
@@ -16,6 +16,11 @@
 | `noise` | 45 s | Clapping and waving, trying to fool the detector |
 | `straps` | 21 s | Fitting the controller straps, which bumps them together 19 times |
 | `mixed` | 60 s | 4 doubles of each kind, then 4 triples of each kind, 24 sets in all |
+| `hand` | 45 s | 21 doubles of Tap on headset, a finger or knuckles on the side of the headset, controllers on the table |
+| `hand-soft` | 45 s | About 23 doubles of the softest taps that should still count |
+| `hand-mixed` | 60 s | 12 doubles and 12 triples of Tap on headset, alternating |
+| `hand-noise` | 60 s | No taps: looking around fast, nodding, shaking the head, leaning, turning, standing up and sitting down, talking |
+| `hand-handling` | 60 s | No taps: adjusting the strap and head pad, touching and pushing the headset, lifting and reseating it |
 
 ## What the tests check
 
@@ -28,24 +33,23 @@ Each test sets a minimum, a little under what the detector finds now:
 | `leg`, `leg-doubles` | At least 14 and 23 surface actions, and nothing else |
 | `play`, `noise`, `straps` | No actions at all |
 | `mixed` | At least 20 of the 24 sets right, and none wrong |
+| `hand`, `hand-soft` | With hand knocks on, at least 19 and 18 hand doubles, and nothing else |
+| `hand-mixed` | With hand knocks on, every set found in order, doubles and triples alternating, at least 20 sets |
+| `hand-noise`, `hand-handling` | No actions, with hand knocks on or off |
 
 The first three allow a few doubles of the wrong kind, since those still switch passthrough. The same tests also run calibration on the recordings.
 
-## The hand proxy
+## The hand recordings
 
-Nobody has recorded real hand knocks yet. In their place, the tests use a **hand proxy**: the `headset` recording with every controller row removed. What's left is the headset's own motion during about 20 knocks of a controller on the headset. With hand knocks on, the tests need at least 15 hand doubles from the proxy, and nothing else. With hand knocks on, `play`, `noise`, `straps`, and `headset` must give no hand actions, and `mixed` must give no wrong ones. Calibration runs on the proxy too.
+The hand recordings were made on the Frame with **Tap on headset** on and **KnockThru On** off, the controllers on a table. With hand knocks on, the tests read them every 2 ms, as the app does. `hand` must also give its doubles with the controller rows taken out, as with the controllers off. With hand knocks on, `play`, `noise`, and `straps` must give no actions, `together`, `surface`, `headset`, `fast`, `leg`, and `leg-doubles` must keep their bars with no hand actions, and `mixed` must give no wrong ones. Calibration runs on `hand` and `hand-soft` too.
 
-The proxy is a stand-in. A controller is heavier than a knuckle, so it jolts the headset harder than real hand knocks do, and the thresholds are only checked against that. Soft hand knocks may be missed until there are real recordings to tune against.
-
-To make one, record 60 s of knocking twice on the side of the headset with your knuckles, with the controllers set down. Then list the headset's spikes:
+To list a recording's headset spikes, with their size, rotation jolt, and the head speed around them:
 
 ```sh
-<install folder>/knockthru --detect --save hand.csv --seconds 60
-gzip hand.csv
-python3 -I scripts/headset_spikes.py hand.csv.gz --no-controllers
+python3 -I scripts/headset_spikes.py tests/data/hand.csv.gz --every 2 --min 4
 ```
 
-Each line shows a spike's size, its rotation jolt, and the headset speed around it. The summary at the end shows what `hand_peak`, `hand_spin`, and `hand_speed` can be. Also record a minute of head movement with no knocks, to see what must not count.
+`--every 2` reads every 2 ms, like the app, and `--min 4` lists spikes from 4 m/s², because hand knocks are light. The summary at the end shows what `hand_peak`, `hand_spin`, and `hand_speed` can be.
 
 ## Running the tests
 
@@ -57,7 +61,7 @@ cmake --build build
 ctest --test-dir build
 ```
 
-To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. The hand knock names are `hand_peak`, `hand_spin`, `hand_speed`, and `hand_controller_quiet`. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
+To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. The hand knock names are `hand_peak`, `hand_spin`, `hand_speed`, and `hand_controller_quiet`, and `hand=1` turns hand knocks on, which replaying a Tap on headset recording needs. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
 
 ```sh
 KNOCKTHRU_TEST_SET="confirmed_peak=30" build/bin/detector_test
@@ -71,7 +75,7 @@ When knocks go wrong, the bug report has a **Record knocks** button. It records 
 build/bin/detector_test knockthru-knocks.csv.gz
 ```
 
-The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, headset knocks use `headset_knock_peak` and `min_approach_headset`, and hand knocks use `hand_peak` and `hand_spin`.
+The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, headset knocks use `headset_knock_peak` and `min_approach_headset`, and hand knocks use `hand_peak` and `hand_spin`, with `hand=1`.
 
 ## Making a new recording
 

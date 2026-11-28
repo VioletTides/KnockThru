@@ -101,7 +101,7 @@ A [Tap on headset](#tap-on-headset) knock never buzzes, because the controllers 
 
 You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a hand knock. It's off by default, because KnockThru has to read the headset every 2 ms to hear it, which costs some battery. To turn it on, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
 
-Hand knocks are tested only against a stand-in so far, not real recordings. If they miss your knocks, please [report it](#report-a-problem).
+If Tap on headset misses your taps or hears taps you didn't make, please [report it](#report-a-problem).
 
 ## The dashboard tab
 

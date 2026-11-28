@@ -35,10 +35,10 @@ The fourth kind, a **hand** knock (**Tap on headset** in the app), is a tap on t
 
 A hand knock has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a hand knock only when:
 
-1. The spike is at least 20 m/s², and it's the biggest among the few updates around it.
+1. The spike is at least 6 m/s², and it's the biggest among the few updates around it. A tap is light: in the hand recordings, read every 2 ms as the app does, taps peaked from 5.8 to 25 m/s².
 2. No controller spiked by 20 m/s² or more (or the headset knock strength, if that's set lower) within 40 ms of it. If one did, it's a controller knock, and the controller rules decide.
-3. The headset was moving under 0.5 m/s, both 30 ms before and 30 ms after. A jump landing comes in fast.
-4. The headset also jolted in rotation, by at least 200 rad/s² within 10 ms of the spike. A hand knock has no second device, so this rotation jolt backs it up.
+3. The headset was moving under 0.1 m/s, both 30 ms before and 30 ms after. Taps came with the head under 0.03 m/s. Turning your head and touching or adjusting the headset come in faster.
+4. The headset also jolted in rotation, by at least 70 rad/s² within 10 ms of the spike (taps: 78 to 373 rad/s²). A hand knock has no second device, so this rotation jolt backs it up.
 
 Knocking with the hand that holds a controller jolts the controller, so that counts as a headset knock. Hand knocks follow the same rules for sets as headset knocks do, including the 105 ms gap.
 

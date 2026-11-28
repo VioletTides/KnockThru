@@ -376,6 +376,11 @@ DetectorConfig test_config() {
     std::string item;
     while (std::getline(list, item, ',')) {
         const auto eq = item.find('=');
+        // hand=1 turns on hand knocks, which are off by default, to replay Tap on headset recordings.
+        if (item.substr(0, eq) == "hand" && eq != std::string::npos) {
+            config.enabled[static_cast<int>(KnockKind::Hand)] = std::stod(item.substr(eq + 1)) != 0;
+            continue;
+        }
         double* const field = field_of(item.substr(0, eq));
         if (eq == std::string::npos || !field) {
             std::cerr << "Unknown setting in KNOCKTHRU_TEST_SET: " << item << "\n";
@@ -391,18 +396,12 @@ std::string recording_path(const std::string& name) {
     return path ? name : std::string(KNOCKTHRU_TEST_DATA) + "/" + name + ".csv.gz";
 }
 
-// The hand proxy: a recording of controller knocks with the controllers taken out, leaving the headset's real
-// motion during them.
+// A recording with its controller rows taken out, as with the controllers switched off.
 std::vector<Row> without_controllers(std::vector<Row> rows) {
     rows.erase(
         std::remove_if(rows.begin(), rows.end(), [](const Row& row) { return row.device != Device::Hmd; }),
         rows.end());
     return rows;
-}
-
-// The hand proxy as the pose thread reads it with hand knocks on.
-std::vector<Row> hand_proxy_rows() {
-    return as_read(without_controllers(load(recording_path("headset"))), nullptr, true);
 }
 
 // The rows the pose thread would push for a recording: a name in tests/data, or a path
@@ -516,29 +515,61 @@ void mixed_test() {
     check(right >= 20, "mixed: at least 20 of 24 right");
 }
 
-// With hand knocks on, nothing but the hand proxy may act. The proxy is the headset recording without its
-// controllers, so its controller knocks show only as headset motion, about 20 doubles. The real knuckle
-// knocks are softer, so this checks the thresholds against the controller-weight jolts only.
+// The hand recordings: hand knocks with a finger or knuckles on the side of the headset, controllers on the
+// table, read every 2 ms as the app does with hand knocks on. hand-noise and hand-handling have none.
 void hand_replay_tests() {
     std::cout << "hand knocks\n";
     auto config = test_config();
     config.enabled[static_cast<int>(KnockKind::Hand)] = true;
-    const auto rows = hand_proxy_rows();
-    std::map<std::string, int> proxy;
-    for (const auto& event : replay_rows(rows, config))
-        ++proxy[std::string(to_string(event.kind)) + "x" + std::to_string(event.count)];
-    std::cout << "  hand proxy (" << rows.size() << " samples):";
-    for (const auto& [key, value] : proxy) std::cout << " " << key << "=" << value;
-    std::cout << "\n";
-    constexpr int kProxyDoubles = 15; // 17 found, and still 17 with KNOCKTHRU_TEST_DECIMATE=2
-    check(proxy["handx2"] >= kProxyDoubles && total(proxy) == proxy["handx2"] + proxy["handx3"],
-        "hand proxy: at least " + std::to_string(kProxyDoubles) + " hand doubles");
+    auto off = config;
+    off.enabled[static_cast<int>(KnockKind::Hand)] = false;
+    // 21 doubles, normal strength, left side then right.
+    auto hand = replay("hand", config);
+    check(hand["handx2"] >= 19 && total(hand) == hand["handx2"],
+        "hand: at least 19 hand doubles, nothing else");
+    const auto alone =
+        replay_rows(as_read(without_controllers(load(recording_path("hand"))), nullptr, true), config);
+    check(alone.size() >= 19
+            && std::all_of(alone.begin(), alone.end(),
+                [](const KnockEvent& event) { return event.kind == KnockKind::Hand && event.count == 2; }),
+        "hand without controllers: at least 19 hand doubles, nothing else");
+    // About 23 doubles, the softest that should still count. 21 found, 20 at KNOCKTHRU_TEST_DECIMATE=2.
+    auto soft = replay("hand-soft", config);
+    check(soft["handx2"] >= 18 && total(soft) == soft["handx2"],
+        "hand-soft: at least 18 hand doubles, nothing else");
+    // 12 doubles and 12 triples, alternating, so a miscounted set breaks the pattern.
+    const auto sets = replay_events("hand-mixed", config);
+    bool alternating = sets.size() >= 20;
+    for (std::size_t i = 0; i < sets.size(); ++i)
+        alternating = alternating && sets[i].kind == KnockKind::Hand && sets[i].count == (i % 2 ? 3 : 2);
+    check(alternating, "hand-mixed: every set found in order, doubles and triples alternating, at least 20");
+    for (const auto* name : {"hand-noise", "hand-handling"}) {
+        check(total(replay(name, config)) == 0, std::string(name) + ": no actions with hand on");
+        check(total(replay(name, off)) == 0, std::string(name) + ": no actions with hand off");
+    }
     check(total(replay("play", config)) == 0, "play: no hand actions with hand on");
     check(total(replay("noise", config)) == 0, "noise: no hand actions with hand on");
     check(total(replay("straps", config)) == 0, "straps: no hand actions with hand on");
+    // A stray hand knock next to a controller knock would spoil its set, so the controller recordings keep
+    // their bars with hand on.
     auto headset = replay("headset", config);
     check(headset["handx2"] + headset["handx3"] == 0, "headset: no hand actions with hand on");
     check(headset["headsetx2"] >= 15, "headset: headset doubles survive with hand on");
+    auto together = replay("together", config);
+    check(together["togetherx2"] >= 18 && together["handx2"] + together["handx3"] == 0,
+        "together: at least 18 together doubles and no hand actions with hand on");
+    auto surface = replay("surface", config);
+    check(surface["surfacex2"] >= 16 && surface["handx2"] + surface["handx3"] == 0,
+        "surface: at least 16 surface doubles and no hand actions with hand on");
+    auto fast = replay("fast", config);
+    check(fast["togetherx2"] >= 12 && total(fast) == fast["togetherx2"],
+        "fast: at least 12 together doubles, nothing else, with hand on");
+    auto leg = replay("leg", config);
+    check(leg["surfacex2"] + leg["surfacex3"] >= 14 && total(leg) == leg["surfacex2"] + leg["surfacex3"],
+        "leg: at least 14 surface actions, nothing else, with hand on");
+    auto leg_doubles = replay("leg-doubles", config);
+    check(leg_doubles["surfacex2"] >= 23 && total(leg_doubles) == leg_doubles["surfacex2"],
+        "leg-doubles: at least 23 surface doubles, nothing else, with hand on");
     const auto [right, wrong] = mixed_score(config, true);
     check(wrong == 0, "mixed: no wrong actions with hand on");
     check(right >= 20, "mixed: at least 20 right actions with hand on");
@@ -592,9 +623,7 @@ Calibrator calibrate(const std::vector<Row>& rows, KnockKind kind) {
 
 // Counts the knocks a calibration of `kind` would take from a recording.
 int calibration_count(const std::string& name, KnockKind kind) {
-    const auto rows = name == "hand proxy"
-        ? hand_proxy_rows()
-        : read_recording(name, nullptr, true); // the app reads at the hand rate
+    const auto rows = read_recording(name, nullptr, true); // the app reads at the hand rate
     const int counted = calibrate(rows, kind).count();
     std::cout << "  calibrating " << to_string(kind) << " on " << name << ": " << counted << " counted\n";
     return counted;
@@ -629,16 +658,14 @@ void calibrated_replay_tests() {
     std::cout << "calibrated detection\n";
     for (const auto kind : kKnockKinds) {
         const bool hand = kind == KnockKind::Hand;
-        // The hand proxy is the headset recording without its controllers.
-        const auto name = hand ? std::string("headset") : std::string(to_string(kind));
+        const auto name = std::string(to_string(kind));
         Calibration calibration;
-        calibration[kind] =
-            calibrate(hand ? hand_proxy_rows() : read_recording(name, nullptr, true), kind).result();
+        calibration[kind] = calibrate(read_recording(name, nullptr, true), kind).result();
         DetectorConfig config;
         apply_calibration(calibration, config);
         config.enabled[static_cast<int>(kind)] = true;
         int doubles = 0;
-        for (const auto& event : hand ? replay_rows(hand_proxy_rows(), config) : replay_events(name, config))
+        for (const auto& event : replay_events(name, config))
             doubles += event.kind == kind && event.count == 2;
         const auto false_actions =
             replay_events("play", config).size() + replay_events("noise", config).size();
@@ -653,6 +680,9 @@ void calibrated_replay_tests() {
         check(doubles >= least, label + " calibrated: at least " + std::to_string(least) + " doubles");
         if (hand) {
             check(replay_events("straps", config).empty(), "hand calibrated: no actions in straps");
+            for (const auto* name : {"hand-noise", "hand-handling"})
+                check(replay_events(name, config).empty(),
+                    std::string("hand calibrated: no actions in ") + name);
             const auto events = replay_events("headset", config);
             check(std::none_of(events.begin(), events.end(),
                       [](const KnockEvent& event) { return event.kind == KnockKind::Hand; }),
@@ -670,10 +700,12 @@ void calibrated_replay_tests() {
     check(config.confirmed_peak == Calibrator::floor(KnockKind::Together),
         "soft calibration: together floor applies");
     Calibration soft_hand;
-    soft_hand.hand = KindCalibration{10, 0, {}, {}, 100, {}};
+    soft_hand.hand = KindCalibration{3, 0, {}, {}, 40, {}};
     DetectorConfig hand_config;
     apply_calibration(soft_hand, hand_config);
-    check(hand_config.hand_peak == 15 && hand_config.hand_spin == 150, "soft hand calibration: floors apply");
+    check(hand_config.hand_peak == Calibrator::floor(KnockKind::Hand)
+            && hand_config.hand_spin == Calibrator::kSpinFloor,
+        "soft hand calibration: floors apply");
     check(replay_events("straps", config).empty(), "soft calibration: no actions in straps");
 }
 
@@ -704,6 +736,13 @@ void get_ready_test() {
     const auto thump = judge(KnockKind::Hand, {4.7, 5.1});
     check(thump.size() == 2 && thump[0] == Heard::Ignored && thump[1] == Heard::Ignored,
         "hand: a knock right after a ring thump is not counted");
+    // A hand knock with less rotation than the spin floor could never trigger, so it is too light.
+    Calibrator weak(KnockKind::Hand, DetectorConfig{}, 0);
+    Knock low{6.0, KnockKind::Hand, 0, {0, 0, 0}, 80, 0.1, 0};
+    low.spin = Calibrator::kSpinFloor - 10;
+    weak.hear(low);
+    const auto result = weak.next(7);
+    check(result && result->heard == Heard::TooLight, "hand: a knock under the spin floor is too light");
     const auto surface = judge(KnockKind::Surface, {1.0, 4.0});
     check(surface.size() == 2 && surface[0] == Heard::TooSoon && surface[1] == Heard::Counted,
         "surface: knocks during the ring are still Too soon");
@@ -722,7 +761,8 @@ void calibration_tests() {
     check(calibration_count("together", KnockKind::Together) >= 10, "together: 10 knocks counted");
     check(calibration_count("surface", KnockKind::Surface) >= 10, "surface: 10 knocks counted");
     check(calibration_count("headset", KnockKind::Headset) >= 10, "headset: 10 knocks counted");
-    check(calibration_count("hand proxy", KnockKind::Hand) >= 10, "hand proxy: 10 knocks counted");
+    check(calibration_count("hand", KnockKind::Hand) >= 10, "hand: 10 knocks counted");
+    check(calibration_count("hand-soft", KnockKind::Hand) >= 10, "hand-soft: 10 knocks counted");
 }
 
 } // namespace

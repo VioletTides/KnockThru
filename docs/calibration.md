@@ -17,7 +17,7 @@ You can also calibrate from a terminal on the Frame with `knockthru --calibrate 
 
 ## How it hears soft knocks
 
-While it records, calibration lowers the spike thresholds a long way: surface knocks need 30 m/s² instead of 60, together and headset knocks need 12 instead of 40, and hand knocks need 12 instead of 20, with a rotation of 150 rad/s² instead of 200. That low, almost any movement looks like a knock, so calibration is much pickier about which spikes it counts.
+While it records, calibration lowers the spike thresholds a long way: surface knocks need 30 m/s² instead of 60, together and headset knocks need 12 instead of 40, and hand knocks need 4 instead of 6, with a rotation of 50 rad/s² instead of 70. That low, almost any movement looks like a knock, so calibration is much pickier about which spikes it counts.
 
 Spikes less than 0.25 s apart are treated as one burst, and KnockThru judges the burst by its fastest knock. A burst counts when:
 
@@ -36,7 +36,7 @@ A hand knock is heard from the headset's own motion, so it has no controller app
 - The headset must be nearly still beforehand, under 0.6 m/s, like a surface knock. Nothing else happened in the 0.6 s before it.
 - The bars, labeled "Rotation", show each knock's rotation instead of approach speed.
 - Each knock records its spike and its rotation, the headset's angular acceleration in rad/s². The controllers can sit on a table, so Steam sounds replace the buzzes: `confirmation_positive.wav` for a counted knock (the 10th plays it once) and for a passing try, `confirmation_negative.wav` for a failed try, and `deck_ui_achievement_toast.wav` when you save. They come from Steam's own sound folder, like the click. With **Sounds** off, if a file is missing, or if there is no sound server, it buzzes instead.
-- The spike threshold is 60 percent of your weakest spike, at least 15 m/s² and at most 150. The rotation threshold is 60 percent of your weakest rotation, at least 150 rad/s². The approach threshold is 0.
+- The spike threshold is 60 percent of your weakest spike, at least 6 m/s² and at most 150. The rotation threshold is 60 percent of your weakest rotation, at least 70 rad/s². The approach threshold is 0.
 - Hold both controllers in one hand if you'd rather not set them down.
 - If passthrough is off when you press Start, it turns on so you can see where to set the controllers down. It turns off again when you save, cancel, or run out of time, unless you turned it off yourself meanwhile.
 - Knocks during the 5 s get-ready ring are ignored without a "Too soon" warning, because setting the controllers down jolts the headset. After the ring, "Too soon" still shows for a knock within 1 s of the last counted one.
@@ -59,7 +59,7 @@ The floors stop calibration from setting a threshold so low that everyday moveme
 | Surface | 50 m/s² | Real surface doubles split apart |
 | Together | 30 m/s² | Fitting the controller straps can bump them together into a double |
 | Headset | 20 m/s² | Soft rebounds count as an extra knock and turn doubles into triples |
-| Hand | 15 m/s², and 150 rad/s² of rotation | Not measured yet. The hand proxy (see [the test recordings](test-recordings.md)) is the only data behind these floors, so real hand knocks may move them |
+| Hand | 6 m/s², and 70 rad/s² of rotation | The defaults. Two light touches on the headset in `hand-handling` peak at 5.9 and 6.7 m/s², just like a soft double tap, so calibration never goes under the defaults. A knock with less rotation than 70 rad/s² is "too light" too |
 
 If a saved threshold is below its floor, KnockThru uses the floor.
 

@@ -213,8 +213,8 @@ void hand_calibration(const std::filesystem::path& out, const PanelState& idle) 
     state.message.clear();
     CalibrationView view;
     view.kind = KnockKind::Hand;
-    view.peaks = {77, 49, 70, 139};
-    view.spins = {990, 740, 1036, 2071};
+    view.peaks = {14, 9, 12, 25};
+    view.spins = {180, 110, 260, 373};
     view.counted_t = 50;
     view.knocked_t = 49.7;
     view.seconds_left = 74;
