@@ -17,7 +17,7 @@ You can also calibrate from a terminal on the Frame with `knockthru --calibrate 
 
 ## How it hears soft knocks
 
-While it records, calibration lowers the spike thresholds a long way: surface knocks need 30 m/s² instead of 60, together and headset knocks need 12 instead of 40, and hand knocks need 12 instead of 30, with a rotation of 150 rad/s² instead of 300. That low, almost any movement looks like a knock, so calibration is much pickier about which spikes it counts.
+While it records, calibration lowers the spike thresholds a long way: surface knocks need 30 m/s² instead of 60, together and headset knocks need 12 instead of 40, and hand knocks need 12 instead of 20, with a rotation of 150 rad/s² instead of 200. That low, almost any movement looks like a knock, so calibration is much pickier about which spikes it counts.
 
 Spikes less than 0.25 s apart are treated as one burst, and KnockThru judges the burst by its fastest knock. A burst counts when:
 
@@ -57,7 +57,7 @@ The floors stop calibration from setting a threshold so low that everyday moveme
 | Surface | 50 m/s² | Real surface doubles split apart |
 | Together | 30 m/s² | Fitting the controller straps can bump them together into a double |
 | Headset | 20 m/s² | Soft rebounds count as an extra knock and turn doubles into triples |
-| Hand | 25 m/s², and 250 rad/s² of rotation | Not measured yet. The hand proxy (see [the test recordings](test-recordings.md)) is the only data behind these floors, so real hand knocks may move them |
+| Hand | 15 m/s², and 150 rad/s² of rotation | Not measured yet. The hand proxy (see [the test recordings](test-recordings.md)) is the only data behind these floors, so real hand knocks may move them |
 
 If a saved threshold is below its floor, KnockThru uses the floor.
 

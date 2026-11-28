@@ -673,7 +673,7 @@ void calibrated_replay_tests() {
     soft_hand.hand = KindCalibration{10, 0, {}, {}, 100, {}};
     DetectorConfig hand_config;
     apply_calibration(soft_hand, hand_config);
-    check(hand_config.hand_peak == 25 && hand_config.hand_spin == 250, "soft hand calibration: floors apply");
+    check(hand_config.hand_peak == 15 && hand_config.hand_spin == 150, "soft hand calibration: floors apply");
     check(replay_events("straps", config).empty(), "soft calibration: no actions in straps");
 }
 

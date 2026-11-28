@@ -51,8 +51,8 @@ struct DetectorConfig {
     double fast_gap_s = 0.105; // closer together or headset knocks are rebounds
     double max_gap_s = 0.35; // a sequence ends after this long without a knock
     double quiet_before_s = 0.8; // a sequence must start this long after the previous one ended
-    double hand_peak = 30; // m/s^2, headset spike for a hand knock, which no controller shares
-    double hand_spin = 300; // rad/s^2, the headset's rotation jolt that confirms a hand knock
+    double hand_peak = 20; // m/s^2, headset spike for a hand knock, which no controller shares
+    double hand_spin = 200; // rad/s^2, the headset's rotation jolt that confirms a hand knock
     double hand_speed = 0.5; // m/s, headset speed 30 ms before and after a hand knock
     double hand_controller_quiet = 20; // m/s^2, a controller spike this big makes it a controller knock
     // m/s, the slowest approach that counts, per KnockKind. Calibration sets these.

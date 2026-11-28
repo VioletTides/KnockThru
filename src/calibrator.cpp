@@ -69,7 +69,7 @@ double Calibrator::floor(KnockKind kind) {
     case KnockKind::Surface: return 50;
     case KnockKind::Together: return 30;
     case KnockKind::Headset: break;
-    case KnockKind::Hand: return 25;
+    case KnockKind::Hand: return 15;
     }
     return 20;
 }
