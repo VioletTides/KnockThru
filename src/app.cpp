@@ -379,7 +379,9 @@ void App::run() {
         // reads going.
         const bool guided = calibrator_ || recording_ || (tour_ && panel_ && panel_->visible());
         const bool taps = detector_.config().enabled[static_cast<int>(KnockKind::Finger)];
-        const bool finger = taps && (guided || (!config_.paused && !idle));
+        // A blocked game ignores every knock, so it needs no fast reads either.
+        const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
+        const bool finger = taps && (guided || (!config_.paused && !idle && !blocked));
         poses_.set_asleep(idle && !guided);
         poses_.set_finger(finger);
         poses_.take(samples_);

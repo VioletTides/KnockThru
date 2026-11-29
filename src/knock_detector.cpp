@@ -48,7 +48,7 @@ const char* to_string(Verdict verdict) {
     case Verdict::Bounce: return "bounce";
     case Verdict::Rebound: return "rebound";
     case Verdict::NoSpin: return "no rotation jolt";
-    case Verdict::MovingHead: return "head kept its course";
+    case Verdict::MovingHead: return "head changed course";
     }
     return "unknown";
 }

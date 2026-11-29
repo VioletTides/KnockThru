@@ -636,11 +636,6 @@ int main(int argc, char** argv) {
     calibration(out, idle);
     finger_calibration(out, idle);
 
-    PanelState with_finger = idle;
-    with_finger.enabled = {true, true, true, true};
-    Panel finger_panel(KNOCKTHRU_FONTS);
-    finger_panel.render(with_finger).write_png(out / "panel-finger-on.png");
-
     PanelState none = idle;
     none.enabled = {false, false, false};
     Panel back_panel(KNOCKTHRU_FONTS);

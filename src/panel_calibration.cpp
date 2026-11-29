@@ -208,7 +208,7 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
 
     // One bar per knock above its dot, by how fast the controller moved into it, or for finger taps
     // by how hard the headset rotated. A full bar is 2 m/s, a little faster than the hardest recorded
-    // knocks, or 500 rad/s^2, above the hardest recorded finger tap's 373.
+    // knocks, or 500 rad/s^2, above the hardest recorded finger tap's 353.
     const bool finger = view.kind == KnockKind::Finger;
     const auto& strengths = finger ? view.spins : view.speeds;
     const double full = finger ? 500 : 2.0;

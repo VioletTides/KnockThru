@@ -109,8 +109,8 @@ public:
     }
 
     // Finger taps need the headset read every 3 ms even with the controllers still or off. The app turns
-    // this off while the headset is idle or KnockThru is paused, unless calibration, a report recording or
-    // the tour needs it.
+    // this off while the headset is idle, KnockThru is paused, or the game is blocked, unless calibration, a
+    // report recording or the tour needs it.
     void set_finger(bool on) { finger_ = on; }
     // While the headset is off, nothing reads poses: the thread only wakes every 100 ms to see whether it
     // is back.

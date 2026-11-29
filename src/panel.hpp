@@ -75,7 +75,7 @@ struct PanelState {
     bool busy = false; // a Room View change is in progress
     bool paused = false;
     bool sounds = true;
-    std::array<bool, kKindCount> enabled{true, true, true, false}; // per KnockKind
+    std::array<bool, kKindCount> enabled{true, true, true, true}; // per KnockKind
     KnockActions knock_actions;
     std::string app_key, app_name; // the running game, empty when none
     // The name of the app in front, or its key when SteamVR gives no name.

@@ -21,7 +21,6 @@ struct KnockRecording {
 };
 
 // Writes the recording as ~/knockthru-knocks.csv.gz and its summary as knocks.txt.
-// The angular velocity columns are zero, because the detector does not read them.
 void write_recording(const KnockRecording& recording);
 
 // The "Registered with SteamVR", "Starts with SteamVR", and "Running" lines. With

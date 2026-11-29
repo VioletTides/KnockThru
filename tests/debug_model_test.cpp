@@ -153,7 +153,7 @@ void feed_tests() {
         "MovingAfter on both controllers");
     check(model.feed().back().detail == "0.83 m/s after (max 0.55)", "MovingAfter detail");
     model.add_candidate(spike(Verdict::MovingHead));
-    check(model.feed().back().verdict == "Head kept moving", "MovingHead reads Head kept moving");
+    check(model.feed().back().verdict == "Head changed course", "MovingHead reads Head changed course");
     check(model.feed().back().detail == "0.21 m/s off course (max 0.10)", "MovingHead detail");
     model.add_candidate(spike(Verdict::Untracked));
     check(model.feed().back().verdict == "Not tracked" && model.feed().back().detail.empty(),

@@ -28,7 +28,7 @@ const char* verdict_word(Verdict verdict) {
     case Verdict::MovingAfter: return "Kept moving";
     case Verdict::Untracked: return "Not tracked";
     case Verdict::NoSpin: return "No rotation jolt";
-    case Verdict::MovingHead: return "Head kept moving";
+    case Verdict::MovingHead: return "Head changed course";
     case Verdict::Counted:
     case Verdict::Bounce:
     case Verdict::Rebound: break;
