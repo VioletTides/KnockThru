@@ -19,7 +19,7 @@ KnockThru runs on the Frame itself. It watches how your controllers and headset 
 
 ## How well it works
 
-The tests replay 16 recordings from a Frame, 842 s of motion in all. Six of them are taps on the headset. `ctest` prints these results:
+The tests replay 20 recordings from a Frame, 1052 s of motion in all. Ten of them are for Tap on headset: taps, and head movement or touching that must not count as one. `ctest` prints these results:
 
 | Recording | Result |
 | --- | --- |
@@ -32,10 +32,11 @@ With **Tap on headset** on, the same replay also runs the tap recordings:
 | Recording | Result |
 | --- | --- |
 | `hand`: 21 doubles tapped on the side of the headset, controllers on the table | 21 doubles, nothing else |
-| `hand-soft`: about 23 doubles of the softest taps that should count | 20 doubles, nothing else |
+| `hand-soft`: about 23 doubles of the softest taps that should count | 22 doubles, nothing else |
+| `hand-soft2` and `hand-soft3`: about 20 soft doubles each, recorded after the thresholds were set | 19 and 19 doubles, nothing else |
 | `hand-mixed`: 12 doubles and 12 triples of taps | all 24 sets, in order |
 | `hand-sway`: about 30 doubles while walking and turning | 29 doubles, nothing else |
-| `hand-noise` and `hand-handling`: 120 s of looking around, nodding, shaking the head, and fitting or pushing the headset | 0 actions |
+| `hand-noise`, `hand-handling`, `hand-handling2` and `hand-idle`: 240 s of looking around, nodding, shaking the head, fitting or pushing the headset, and sitting still | 0 actions |
 
 With taps on, `play`, `noise`, `straps`, and every controller recording keep the results above, and no tap counts in any of them. A tap is judged by whether it changes how the head is moving, not by how fast the head goes, so tapping while you walk or turn your head still works: in the sway recording the head moved at up to 0.72 m/s and 29 of about 30 taps were heard.
 

@@ -12,7 +12,7 @@ Calibrator::Calibrator(KnockKind kind, const DetectorConfig& base, double start)
     config_.confirmed_peak = std::min(config_.confirmed_peak, 12.0);
     config_.headset_knock_peak = std::min(config_.headset_knock_peak, 12.0);
     config_.partner_peak = std::min(config_.partner_peak, 8.0);
-    config_.hand_peak = std::min(config_.hand_peak, 3.0);
+    config_.hand_peak = std::min(config_.hand_peak, 2.5);
     config_.hand_spin = std::min(config_.hand_spin, 40.0);
     config_.enabled.fill(true);
 }
@@ -73,7 +73,7 @@ double Calibrator::floor(KnockKind kind) {
     case KnockKind::Surface: return 50;
     case KnockKind::Together: return 30;
     case KnockKind::Headset: break;
-    case KnockKind::Hand: return 4; // the default. Lower lets touching the headset through (hand-handling)
+    case KnockKind::Hand: return 3.3; // the default. Lower lets touching the headset through (hand-handling)
     }
     return 20;
 }
@@ -129,8 +129,8 @@ KindCalibration Calibrator::save() const {
 std::string thresholds_text(const KindCalibration& calibration) {
     char line[128];
     if (calibration.spin > 0)
-        std::snprintf(
-            line, sizeof line, "spike %.0f m/s^2, rotation %.0f rad/s^2", calibration.peak, calibration.spin);
+        std::snprintf( // hand spikes are single digits, so 3.3 would read 3
+            line, sizeof line, "spike %.1f m/s^2, rotation %.0f rad/s^2", calibration.peak, calibration.spin);
     else
         std::snprintf(
             line, sizeof line, "spike %.0f m/s^2, approach %.2f m/s", calibration.peak, calibration.approach);

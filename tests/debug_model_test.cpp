@@ -195,11 +195,16 @@ void feed_tests() {
     const std::pair<SequenceVerdict, const char*> words[] = {{SequenceVerdict::NotQuiet, "Too soon"},
         {SequenceVerdict::MixedKinds, "Mixed kinds"}, {SequenceVerdict::MixedSources, "Mixed hands"},
         {SequenceVerdict::MixedSpots, "Moved between knocks"}, {SequenceVerdict::TooSlow, "Too slow"},
-        {SequenceVerdict::KindOff, "Kind is off"}};
+        {SequenceVerdict::KindOff, "Kind is off"}, {SequenceVerdict::Uneven, "Uneven knocks"}};
     for (const auto& [verdict, word] : words) {
         model.add_set(set(verdict, 2), SetOutcome::NoAction, KnockAction::None);
         check(model.feed().back().verdict == word, std::string("sequence verdict reads ") + word);
     }
+    auto uneven = set(SequenceVerdict::Uneven, 2, KnockKind::Hand);
+    uneven.knocks.back().peak = 20;
+    model.add_set(uneven, SetOutcome::NoAction, KnockAction::None);
+    check(model.feed().back().detail == "weakest knock 25% of the strongest", "Uneven detail");
+    model.add_set(set(SequenceVerdict::KindOff, 2), SetOutcome::NoAction, KnockAction::None);
     check(model.feed().back().detail.empty(), "KindOff has no detail");
     model.add_set(set(SequenceVerdict::TooSlow, 2), SetOutcome::NoAction, KnockAction::None);
     check(model.feed().back().detail == "0.21 m/s approach (min 0.30)", "TooSlow detail");

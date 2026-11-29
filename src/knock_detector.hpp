@@ -52,17 +52,23 @@ struct DetectorConfig {
     double max_gap_s = 0.35; // a sequence ends after this long without a knock
     double quiet_before_s = 0.8; // a sequence must start this long after the previous one ended
     // The hand numbers come from the hand recordings, read every 3 ms as the app does: hand knocks peaked
-    // from 4.2 to 22 m/s^2 and 57 to 450 rad/s^2. A spike is the velocity change over the time between reads,
-    // so slower reads measure lower; at 2 ms these were 6 and 70. A tap is a jolt that leaves the head moving
-    // as it already was, so the test is how far the velocity strays from the head's own trend, not how fast
-    // the head goes: walking and turning while tapping moved the head at up to 0.55 m/s, but taps stayed
+    // from 3.45 to 22 m/s^2 and 56 to 353 rad/s^2. A spike is the velocity change over the time between
+    // reads, so slower reads measure lower; at 2 ms these were 6 and 70. A tap is a jolt that leaves the head
+    // moving as it already was, so the test is how far the velocity strays from the head's own trend, not how
+    // fast the head goes: walking and turning while tapping moved the head at up to 0.55 m/s, but taps stayed
     // under 0.09 m/s off the trend. Touching the headset strays 0.04 to 0.16, and the one stray touch that
     // gets by does not pair with a second spike, so 0.1 is what keeps handling from making a double. 0.12
     // lets that pair through.
-    double hand_peak = 4; // m/s^2, headset spike for a hand knock, which no controller shares
+    // Pushing the headset gives a strong spike and then, as it settles, a weak one; a real double is two
+    // similar taps. In the tap recordings (122 doubles, 12 triples) a set's weakest knock was never under
+    // 0.45 of its strongest, and the two handling doubles that pass every other check were 0.22 and 0.35.
+    // So the margin is about 0.05 either side, and triples rest on one recording. That rule is what lets
+    // hand_peak sit as low as 3.3, where the soft taps in hand-soft3 count.
+    double hand_peak = 3.3; // m/s^2, headset spike for a hand knock, which no controller shares
     double hand_spin = 55; // rad/s^2, the headset's rotation jolt that confirms a hand knock
     double hand_jolt = 0.1; // m/s, how far a knock's velocity may stray from the head's trend across it
     double hand_controller_quiet = 20; // m/s^2, a controller spike this big makes it a controller knock
+    double hand_even = 0.4; // a hand set's weakest knock must reach this share of its strongest
     // m/s, the slowest approach that counts, per KnockKind. Calibration sets these.
     std::array<double, kKindCount> min_approach{};
     std::array<bool, kKindCount> enabled{true, true, true, false}; // indexed by KnockKind
@@ -123,6 +129,7 @@ enum class SequenceVerdict {
     MixedSpots, // surface knocks further apart than same_spot
     TooSlow, // no knock approached at min_approach
     KindOff,
+    Uneven, // a hand set whose weakest knock is under hand_even of its strongest
 };
 const char* to_string(SequenceVerdict verdict);
 

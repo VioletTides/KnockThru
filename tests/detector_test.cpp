@@ -55,11 +55,12 @@ std::vector<KnockEvent> synthetic(const std::vector<double>& knock_times, Detect
 // time the headset's velocity jumps 0.12 m/s for 1 ms (120 m/s^2), and with `spin` its angular velocity
 // jumps 1.5 rad/s (1500 rad/s^2). With `controller_spike` each controller also jumps 0.08 m/s. With
 // `moving_before` the headset moves at 0.8 m/s from 60 to 10 ms before each knock, and with
-// `moving_head` it moves at a steady 0.5 m/s throughout. Fills `candidates` with every spike the
+// `moving_head` it moves at a steady 0.5 m/s throughout. With `weak_last` the last knock jumps only
+// 0.02 m/s (20 m/s^2), as when the headset settles after a push. Fills `candidates` with every spike the
 // detector judged when given.
 std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, bool controller_spike = false,
     bool spin = true, bool on = true, std::deque<Candidate>* candidates = nullptr, bool moving_before = false,
-    bool moving_head = false) {
+    bool moving_head = false, bool weak_last = false) {
     DetectorConfig config;
     config.enabled[static_cast<int>(KnockKind::Hand)] = on;
     KnockDetector detector(config);
@@ -69,15 +70,17 @@ std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, b
         const double t = ms / 1000.0;
         bool knock = false;
         bool moving = false;
+        double size = 0.12;
         for (const double k : knock_times) {
             const long at = std::lround(k * 1000);
             knock |= ms == at;
+            if (ms == at && weak_last && k == knock_times.back()) size = 0.02;
             moving |= moving_before && ms >= at - 60 && ms <= at - 10;
         }
         const double jitter = 0.001 * (ms % 2 ? 1 : -1);
         const double steady = moving_head ? 0.5 : 0;
         detector.push(Device::Hmd, t, {0, 1.6, 0},
-            {knock ? steady + 0.12 : (moving ? 0.8 : steady), jitter, 0}, {knock && spin ? 1.5 : 0, 0, 0});
+            {knock ? steady + size : (moving ? 0.8 : steady), jitter, 0}, {knock && spin ? 1.5 : 0, 0, 0});
         const double jump = knock && controller_spike ? 0.08 : 0;
         detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {jump, jitter, 0});
         detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {jump, jitter, 0});
@@ -159,6 +162,13 @@ void synthetic_tests() {
     events = synthetic_hand({1.0, 1.25}, false, true, true, nullptr, false, true);
     check(events.size() == 1 && events[0].kind == KnockKind::Hand && events[0].count == 2,
         "synthetic: taps count with the head moving steadily");
+    // Both knocks count as knocks, so it's the set rule that turns the pair down.
+    candidates.clear();
+    check(synthetic_hand({1.0, 1.25}, false, true, true, &candidates, false, false, true).empty()
+            && std::count_if(candidates.begin(), candidates.end(),
+                   [](const Candidate& c) { return c.verdict == Verdict::Counted; })
+                == 2,
+        "synthetic: a strong tap then a weak one, as a headset settling after a push, is no hand double");
     events = synthetic_hand({1.0, 1.25}, true);
     check(std::none_of(events.begin(), events.end(),
               [](const KnockEvent& event) { return event.kind == KnockKind::Hand; }),
@@ -475,7 +485,9 @@ std::vector<KnockEvent> replay_rows(
         if (verbose) {
             for (const auto& knock : detector.take_knocks())
                 std::cout << "    knock " << knock.t << " " << to_string(knock.kind) << " source "
-                          << knock.source << " peak " << knock.peak << "\n";
+                          << knock.source << " peak " << knock.peak
+                          << (knock.kind == KnockKind::Hand ? " spin " + std::to_string(knock.spin) : "")
+                          << "\n";
             for (const auto& c : detector.take_candidates())
                 std::cout << "    spike " << c.knock.t << " " << to_string(c.knock.kind) << " source "
                           << c.knock.source << " peak " << c.knock.peak << " of " << c.threshold << ": "
@@ -585,10 +597,13 @@ void hand_replay_tests() {
             && std::all_of(alone.begin(), alone.end(),
                 [](const KnockEvent& event) { return event.kind == KnockKind::Hand && event.count == 2; }),
         "hand without controllers: at least 19 hand doubles, nothing else");
-    // About 23 doubles, the softest that should still count. 20 found; 21 when read every 2 ms.
-    auto soft = replay("hand-soft", config);
-    check(soft["handx2"] >= 18 && total(soft) == soft["handx2"],
-        "hand-soft: at least 18 hand doubles, nothing else");
+    // About 23 doubles, the softest that should still count, and two more soft runs made later, which the
+    // thresholds were not tuned on. hand-soft3's taps are the lightest, from 3.45 m/s^2.
+    for (const auto& [name, least] : {std::pair{"hand-soft", 20}, {"hand-soft2", 17}, {"hand-soft3", 17}}) {
+        auto soft = replay(name, config);
+        check(soft["handx2"] >= least && total(soft) == soft["handx2"],
+            std::string(name) + ": at least " + std::to_string(least) + " hand doubles, nothing else");
+    }
     // 30 doubles while walking and turning, so the head is moving at up to 0.55 m/s as each tap lands.
     auto sway = replay("hand-sway", config);
     check(sway["handx2"] >= 27 && total(sway) == sway["handx2"],
@@ -599,7 +614,7 @@ void hand_replay_tests() {
     for (std::size_t i = 0; i < sets.size(); ++i)
         alternating = alternating && sets[i].kind == KnockKind::Hand && sets[i].count == (i % 2 ? 3 : 2);
     check(alternating, "hand-mixed: every set found in order, doubles and triples alternating, at least 20");
-    for (const auto* name : {"hand-noise", "hand-handling"}) {
+    for (const auto* name : {"hand-noise", "hand-handling", "hand-handling2", "hand-idle"}) {
         check(total(replay(name, config)) == 0, std::string(name) + ": no actions with hand on");
         check(total(replay(name, off)) == 0, std::string(name) + ": no actions with hand off");
     }
@@ -736,7 +751,7 @@ void calibrated_replay_tests() {
         check(doubles >= least, label + " calibrated: at least " + std::to_string(least) + " doubles");
         if (hand) {
             check(replay_events("straps", config).empty(), "hand calibrated: no actions in straps");
-            for (const auto* name : {"hand-noise", "hand-handling"})
+            for (const auto* name : {"hand-noise", "hand-handling", "hand-handling2", "hand-idle"})
                 check(replay_events(name, config).empty(),
                     std::string("hand calibrated: no actions in ") + name);
             const auto events = replay_events("headset", config);

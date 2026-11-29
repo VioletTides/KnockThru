@@ -56,6 +56,7 @@ const char* verdict_word(SequenceVerdict verdict) {
     case SequenceVerdict::MixedSpots: return "Moved between knocks";
     case SequenceVerdict::TooSlow: return "Too slow";
     case SequenceVerdict::KindOff: return "Kind is off";
+    case SequenceVerdict::Uneven: return "Uneven knocks";
     }
     return "";
 }
@@ -148,6 +149,14 @@ void DebugModel::add_set(const Sequence& s, SetOutcome outcome, KnockAction acti
     } else if (s.verdict == SequenceVerdict::TooSlow) {
         entry.detail =
             number(s.fastest_approach, 2) + " m/s approach (min " + number(s.needed_approach, 2) + ")";
+    } else if (s.verdict == SequenceVerdict::Uneven) {
+        double strongest = 0, weakest = 1e9;
+        for (const auto& knock : s.knocks) {
+            strongest = std::max(strongest, knock.peak);
+            weakest = std::min(weakest, knock.peak);
+        }
+        entry.detail =
+            "weakest knock " + number(std::floor(100 * weakest / strongest), 0) + "% of the strongest";
     }
     add_feed(std::move(entry));
 }

@@ -63,6 +63,7 @@ const char* to_string(SequenceVerdict verdict) {
     case SequenceVerdict::MixedSpots: return "mixed spots";
     case SequenceVerdict::TooSlow: return "approach too slow";
     case SequenceVerdict::KindOff: return "kind off";
+    case SequenceVerdict::Uneven: return "uneven knocks";
     }
     return "unknown";
 }
@@ -284,8 +285,12 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
     // slow. Slow knocks still join their sequence, so they keep clapping runs
     // and busy bursts from reading as actions. Dropping them sooner would let two
     // leftover spikes in the play and noise recordings form false doubles.
-    double fastest = 0;
-    for (const auto& knock : sequence_) fastest = std::max(fastest, knock.approach_speed);
+    double fastest = 0, strongest = 0, weakest = 1e9;
+    for (const auto& knock : sequence_) {
+        fastest = std::max(fastest, knock.approach_speed);
+        strongest = std::max(strongest, knock.peak);
+        weakest = std::min(weakest, knock.peak);
+    }
     const double needed = config_.min_approach[index(last.kind)];
     burst_end_t_ = last.t;
     auto verdict = SequenceVerdict::Action;
@@ -293,6 +298,8 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
         verdict = SequenceVerdict::WrongCount;
     else if (mixed_ != SequenceVerdict::Action)
         verdict = mixed_;
+    else if (last.kind == KnockKind::Hand && weakest < config_.hand_even * strongest)
+        verdict = SequenceVerdict::Uneven;
     else if (fastest < needed)
         verdict = SequenceVerdict::TooSlow;
     else if (!config_.enabled[index(last.kind)])

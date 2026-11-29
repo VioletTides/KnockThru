@@ -1,6 +1,6 @@
 # The test recordings
 
-`tests/data/` holds 16 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
+`tests/data/` holds 20 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
 
 ## What's in each recording
 
@@ -18,10 +18,14 @@
 | `mixed` | 60 s | 4 doubles of each kind, then 4 triples of each kind, 24 sets in all |
 | `hand` | 45 s | 21 doubles of Tap on headset, a finger or knuckles on the side of the headset, controllers on the table |
 | `hand-soft` | 45 s | About 23 doubles of the softest taps that should still count |
+| `hand-soft2` | 45 s | About 20 soft doubles, recorded after the thresholds were set, half on each side |
+| `hand-soft3` | 45 s | About 20 soft doubles on another day, the lightest taps of all, from 3.45 m/s² |
 | `hand-mixed` | 60 s | 12 doubles and 12 triples of Tap on headset, alternating |
 | `hand-sway` | 60 s | Walking and turning while tapping, about 30 doubles, right side of the headset then left |
 | `hand-noise` | 60 s | No taps: looking around fast, nodding, shaking the head, leaning, turning, standing up and sitting down, talking |
 | `hand-handling` | 60 s | No taps: adjusting the strap and head pad, touching and pushing the headset, lifting and reseating it |
+| `hand-handling2` | 60 s | No taps: strap, head pad, pushing the front, reseating it once, resting a hand on it |
+| `hand-idle` | 60 s | No taps: worn, sitting still, looking straight ahead |
 
 ## What the tests check
 
@@ -34,16 +38,17 @@ Each test sets a minimum, a little under what the detector finds now:
 | `leg`, `leg-doubles` | At least 14 and 23 surface actions, and nothing else |
 | `play`, `noise`, `straps` | No actions at all |
 | `mixed` | At least 20 of the 24 sets right, and none wrong |
-| `hand`, `hand-soft` | With hand knocks on, at least 19 and 18 hand doubles, and nothing else |
+| `hand` | With hand knocks on, at least 19 hand doubles, and nothing else |
+| `hand-soft`, `hand-soft2`, `hand-soft3` | With hand knocks on, at least 20, 17, and 17 hand doubles, and nothing else |
 | `hand-mixed` | With hand knocks on, every set found in order, doubles and triples alternating, at least 20 sets |
 | `hand-sway` | With hand knocks on, at least 27 hand doubles, and nothing else |
-| `hand-noise`, `hand-handling` | No actions, with hand knocks on or off |
+| `hand-noise`, `hand-handling`, `hand-handling2`, `hand-idle` | No actions, with hand knocks on or off |
 
 The first three allow a few doubles of the wrong kind, since those still switch passthrough. The same tests also run calibration on the recordings.
 
 ## The hand recordings
 
-The hand recordings were made on the Frame with **Tap on headset** on and **KnockThru On** off, the controllers on a table. With hand knocks on, the tests read them every 3 ms, as the app does. `hand` must also give its doubles with the controller rows taken out, as with the controllers off. With hand knocks on, `play`, `noise`, `straps`, `hand-noise`, and `hand-handling` must give no actions, `together`, `surface`, `headset`, `fast`, `leg`, and `leg-doubles` must keep their bars with no hand actions, and `mixed` must give no wrong ones. Calibration runs on `hand` and `hand-soft` too.
+The hand recordings were made on the Frame with **Tap on headset** on and **KnockThru On** off, the controllers on a table. With hand knocks on, the tests read them every 3 ms, as the app does. `hand` must also give its doubles with the controller rows taken out, as with the controllers off. With hand knocks on, `play`, `noise`, `straps`, `hand-noise`, `hand-handling`, `hand-handling2`, and `hand-idle` must give no actions, `together`, `surface`, `headset`, `fast`, `leg`, and `leg-doubles` must keep their bars with no hand actions, and `mixed` must give no wrong ones. Calibration runs on `hand` and `hand-soft` too.
 
 To list a recording's headset spikes, with their size, rotation jolt, the head speed around them, and how far the head's velocity strays from its own trend:
 
@@ -63,7 +68,7 @@ cmake --build build
 ctest --test-dir build
 ```
 
-To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. The hand knock names are `hand_peak`, `hand_spin`, `hand_jolt`, and `hand_controller_quiet`, and `hand=1` turns hand knocks on, which replaying a Tap on headset recording needs. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
+To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. The hand knock names are `hand_peak`, `hand_spin`, `hand_jolt`, `hand_even`, and `hand_controller_quiet`, and `hand=1` turns hand knocks on, which replaying a Tap on headset recording needs. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
 
 ```sh
 KNOCKTHRU_TEST_SET="confirmed_peak=30" build/bin/detector_test
