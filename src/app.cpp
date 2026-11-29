@@ -194,9 +194,9 @@ private:
     bool check_passthrough_ = false;
     std::optional<CalibrationView> calibration_;
     std::optional<TourView> tour_;
-    // Whether the headset was idle when last checked, while hand knocks are on. Empty while they're off,
-    // so turning them on logs the state.
+    // Whether the headset was idle when last checked. Empty at start, so the first check logs the state.
     std::optional<bool> headset_idle_;
+    double next_activity_check_ = 0;
 
     Clock clock_;
     PoseThread poses_{clock_};
@@ -358,26 +358,29 @@ void App::run() {
             }
         }
 
-        // Nobody taps a headset SteamVR doesn't count as in use (on the Frame, taken off), so it reads
-        // at the rates it uses with hand knocks off until it moves or is worn again. In use is openvr.h's
+        // Nobody knocks for passthrough with the headset off, so while SteamVR doesn't count it as in use
+        // (on the Frame, taken off) nothing reads poses or looks for knocks. In use is openvr.h's
         // definition, and an unknown level counts as in use.
-        const bool taps = detector_.config().enabled[static_cast<int>(KnockKind::Hand)];
-        bool idle = false;
-        if (taps) {
+        // Asked about every 100 ms: the loop runs every 5 ms or faster while the panel shows. 90 ms, so a
+        // 100 ms step that wakes a little early still asks.
+        if (!headset_idle_ || t >= next_activity_check_) {
             const auto activity =
                 vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
-            idle = activity != vr::k_EDeviceActivityLevel_Unknown
+            const bool now_idle = activity != vr::k_EDeviceActivityLevel_Unknown
                 && activity != vr::k_EDeviceActivityLevel_UserInteraction
                 && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
-            if (headset_idle_ != idle) log(idle ? "Headset idle" : "Headset in use");
-            headset_idle_ = idle;
-        } else {
-            headset_idle_.reset();
+            if (headset_idle_ != now_idle) log(now_idle ? "Headset idle: knocks off" : "Headset in use");
+            headset_idle_ = now_idle;
+            next_activity_check_ = t + 0.09;
         }
-        // Calibration and the tour's practice act while paused, and keep reading fast while idle. Only a
-        // tour the panel shows, as practice needs, so one left open doesn't keep fast reads going.
-        const bool guided = calibrator_ || (tour_ && panel_ && panel_->visible());
+        const bool idle = *headset_idle_;
+        // Calibration, a knock recording for a report, and the tour's practice act while paused, and keep
+        // reading while idle. Only a tour the panel shows, as practice needs, so one left open doesn't keep
+        // reads going.
+        const bool guided = calibrator_ || recording_ || (tour_ && panel_ && panel_->visible());
+        const bool taps = detector_.config().enabled[static_cast<int>(KnockKind::Hand)];
         const bool hand = taps && (guided || (!config_.paused && !idle));
+        poses_.set_asleep(idle && !guided);
         poses_.set_hand(hand);
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
@@ -406,9 +409,10 @@ void App::run() {
         // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
         // pulse spacing.
         // A view transition gets 1 ms, so each frame lands close to the display's.
-        // With no controller tracked, as in standby, only a hand knock can start, and the pose thread
-        // keeps reading meanwhile, so 100 ms is enough until a knock opens a sequence. Then 20 ms: the next
-        // tap comes about 250 ms later, and the action waits 350 ms after the last one.
+        // With no controller tracked, as in standby, only a hand knock can start, and the pose thread keeps
+        // reading meanwhile, so 100 ms is enough until a knock opens a sequence. With the headset off it
+        // reads nothing, and 100 ms is how soon the loop notices the headset is back.
+        // Then 20 ms: the next tap comes about 250 ms later, and the action waits 350 ms after the last one.
         const bool busy = (panel_ && panel_->visible()) || haptics_.pending();
         int step = busy ? 5 : (controllers || !detector_.sequence().empty()) ? 20 : 100;
         if (panel_ && panel_->transitioning()) step = 1;

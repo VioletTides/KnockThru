@@ -236,6 +236,44 @@ void slow_read_hand_test() {
     }
 }
 
+// While the headset is off, the app reads no poses at all but keeps polling the detector. A double tapped
+// just before it comes off must finish then, not when it goes back on, nothing may come of the gap, and
+// a hand double and a surface double after it must count. This covers the detector only; the app's
+// switch to asleep (App::run, PoseThread) needs OpenVR and is checked on the Frame.
+void asleep_gap_test() {
+    DetectorConfig config;
+    config.enabled[static_cast<int>(KnockKind::Hand)] = true;
+    KnockDetector detector(config);
+    std::vector<std::pair<double, KnockEvent>> events; // poll time, event
+    int reads = 0;
+    const auto poll = [&](double t) {
+        if (const auto event = detector.poll(t)) events.push_back({t, *event});
+    };
+    const auto awake = [&](int from_ms, int to_ms, std::initializer_list<int> taps,
+                           std::initializer_list<int> surface) {
+        for (int ms = from_ms; ms < to_ms; ++ms) {
+            const double t = ms / 1000.0;
+            const double jitter = 0.001 * (reads++ % 2 ? 1 : -1);
+            const bool tap = std::find(taps.begin(), taps.end(), ms) != taps.end();
+            bool swing = false;
+            for (const int k : surface) swing |= ms > k - 60 && ms <= k;
+            detector.push(Device::Hmd, t, {0, 1.6, 0}, {tap ? 0.12 : 0, jitter, 0}, {tap ? 1.5 : 0, 0, 0});
+            detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {0, jitter, 0});
+            detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {jitter, swing ? -0.8 : 0, 0});
+            poll(t);
+        }
+    };
+    awake(0, 800, {500, 750}, {}); // the headset comes off at 0.8 s
+    for (int ms = 900; ms < 3000; ms += 100) poll(ms / 1000.0); // asleep: no reads, a poll every 100 ms
+    const auto asleep = events.size();
+    awake(3000, 7000, {4000, 4250}, {5500, 5750});
+    check(asleep == 1 && events[0].second.kind == KnockKind::Hand && events[0].first < 1.3,
+        "asleep: a double tapped just before the headset came off finishes while it is off");
+    check(events.size() == 3 && events[1].second.kind == KnockKind::Hand && events[1].second.t > 4
+            && events[2].second.kind == KnockKind::Surface && events[2].second.count == 2,
+        "asleep: nothing comes of the gap, and a hand and a surface double after it count");
+}
+
 struct Row {
     double t;
     Device device;
@@ -851,6 +889,7 @@ int main(int argc, char** argv) {
     csv_round_trip_test();
     moving_after_test();
     slow_read_hand_test();
+    asleep_gap_test();
     pose_rate_tests();
     replay_tests();
     calibration_tests();

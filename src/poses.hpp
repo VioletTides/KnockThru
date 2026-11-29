@@ -87,10 +87,10 @@ private:
     std::chrono::steady_clock::time_point next_ = start_;
 };
 
-// Samples poses every millisecond on its own thread, or slower at the rates
-// PoseRate picks while the controllers are still or off, unless hand knocks read fast. Knock strength is
-// the velocity change between samples over the time between them, so a main loop busy drawing the
-// panel would stretch those gaps and garble the strength.
+// Samples poses every millisecond on its own thread, or slower at the rates PoseRate picks while the
+// controllers are still or off, unless hand knocks read fast. While asleep, with the headset off, it
+// reads nothing. Knock strength is the velocity change between samples over the time between them, so a
+// main loop busy drawing the panel would stretch those gaps and garble the strength.
 class PoseThread {
 public:
     explicit PoseThread(const Clock& clock) : thread_([this, &clock] { loop(clock); }) {}
@@ -109,8 +109,12 @@ public:
     }
 
     // Hand knocks need the headset read every 3 ms even with the controllers still or off. The app turns
-    // this off while the headset is idle or KnockThru is paused, unless calibration or the tour needs it.
+    // this off while the headset is idle or KnockThru is paused, unless calibration, a report recording or
+    // the tour needs it.
     void set_hand(bool on) { hand_ = on; }
+    // While the headset is off, nothing reads poses: the thread only wakes every 100 ms to see whether it
+    // is back.
+    void set_asleep(bool on) { asleep_ = on; }
 
 private:
     void loop(const Clock& clock) {
@@ -119,6 +123,10 @@ private:
         Clock ticker;
         while (!stop_) {
             const auto now = std::chrono::steady_clock::now();
+            if (asleep_) {
+                ticker.tick(std::chrono::milliseconds(100), now);
+                continue;
+            }
             const double t = clock.seconds_at(now);
             std::array<PoseSample, 3> read;
             std::size_t count = 0;
@@ -147,6 +155,7 @@ private:
     std::vector<PoseSample> samples_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> hand_{false};
+    std::atomic<bool> asleep_{false};
     std::thread thread_; // last, so it starts after the members it uses
 };
 
