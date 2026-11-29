@@ -4,7 +4,7 @@ The What's new screen in the headset reads this file. Newest version first.
 Each note starts with "- " and must fit in two lines. ctest checks the fit.
 
 ## 1.4.0
-- Tap on headset: tap the side of the headset with a finger. Off by default
+- Tap on headset: tap the side of the headset with a finger
 - Tap on headset reads the headset more often, which uses some battery
 - Tap on headset calibration turns passthrough on
 - Tap on headset calibration plays sounds, and taps no longer buzz

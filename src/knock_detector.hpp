@@ -71,7 +71,7 @@ struct DetectorConfig {
     double finger_even = 0.4; // a finger set's weakest knock must reach this share of its strongest
     // m/s, the slowest approach that counts, per KnockKind. Calibration sets these.
     std::array<double, kKindCount> min_approach{};
-    std::array<bool, kKindCount> enabled{true, true, true, false}; // indexed by KnockKind
+    std::array<bool, kKindCount> enabled{true, true, true, true}; // indexed by KnockKind
 };
 
 struct Knock {

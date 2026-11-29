@@ -86,7 +86,7 @@ To pause knocks, turn off the **KnockThru On** switch at the top of the [dashboa
 
 ## How to knock
 
-Any of these four knocks works. Use the same kind for every knock in a set. The fourth, **Tap on headset**, is a tap on the side of the headset with a finger or your knuckles, and it's [off by default](#tap-on-headset).
+Any of these four knocks works. Use the same kind for every knock in a set. The fourth, **Tap on headset**, is a tap on the side of the headset with a finger or your knuckles, and it's on by default like the others ([more](#tap-on-headset)).
 
 ![Four ways to knock: knock the controllers together, knock one controller on a table, knock on the headset with a controller, or tap the headset with a finger. Each one knocks twice, then thrice](images/knock-kinds.gif)
 
@@ -112,7 +112,7 @@ A [Tap on headset](#tap-on-headset) knock never buzzes, because the controllers 
 
 ### Tap on headset
 
-You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a finger tap. It's off by default, because KnockThru has to read the headset every 3 ms to hear it, which costs some battery. To turn it on, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or add `finger` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
+You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a finger tap. It's on by default. KnockThru has to read the headset every 3 ms to hear it, which costs some battery while you wear the headset. To turn it off, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or leave `finger` out of `knock_types` in the [settings file](docs/settings.md). To use it, [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
 
 If Tap on headset misses your taps or hears taps you didn't make, please [report it](#report-a-problem).
 

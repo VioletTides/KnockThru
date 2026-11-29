@@ -61,9 +61,10 @@ int main() {
     check(defaults.is_default() && defaults.get(KnockKind::Headset, 2) == KnockAction::Passthrough
             && defaults.get(KnockKind::Headset, 3) == KnockAction::Style,
         "twice switches passthrough and thrice switches the style by default");
-    // Finger taps: off by default, on only when knock_types lists them, and an old calibration.json loads.
-    check(!load_config(install).detector.enabled[static_cast<int>(KnockKind::Finger)],
-        "finger taps are off by default");
+    // Finger taps: on by default like every kind, off when knock_types leaves them out, and an old
+    // calibration.json loads.
+    check(load_config(install).detector.enabled[static_cast<int>(KnockKind::Finger)],
+        "finger taps are on by default");
     std::ofstream(user / "config.json") << R"({"knock_types": ["finger"]})";
     const auto finger_only = load_config(install).detector.enabled;
     check(finger_only[static_cast<int>(KnockKind::Finger)]

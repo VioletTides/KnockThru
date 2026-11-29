@@ -477,7 +477,7 @@ DetectorConfig test_config() {
     std::string item;
     while (std::getline(list, item, ',')) {
         const auto eq = item.find('=');
-        // finger=1 turns on finger taps, which are off by default, to replay Tap on headset recordings.
+        // finger=0 turns off finger taps, which are on by default.
         if (item.substr(0, eq) == "finger" && eq != std::string::npos) {
             config.enabled[static_cast<int>(KnockKind::Finger)] = std::stod(item.substr(eq + 1)) != 0;
             continue;

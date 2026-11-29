@@ -29,7 +29,7 @@ KnockThru tells the kinds apart by what the other devices did at the same moment
 
 A together or headset knock has a second device backing it up, so its spike only needs to reach 40 m/s². A surface knock has nothing to confirm it, so it needs 60 m/s². Shaking your head doesn't jolt the headset enough to count.
 
-The fourth kind, a **finger** tap (**Tap on headset** in the app), is a tap on the side of the headset with a finger or your knuckles, with no controller at all. It's off by default. See [Finger taps](#finger-taps).
+The fourth kind, a **finger** tap (**Tap on headset** in the app), is a tap on the side of the headset with a finger or your knuckles, with no controller at all. It's on by default, like the other kinds. See [Finger taps](#finger-taps).
 
 ### Finger taps
 
@@ -44,7 +44,7 @@ Knocking with the hand that holds a controller jolts the controller, so that cou
 
 A spike measured across a gap of more than 8 ms between two headset reads never counts, and the debug view says it wasn't tracked. Tap reads leave gaps under 7 ms in every recording, while KnockThru reads only every 10 or 50 ms when taps aren't being read fast, such as while paused, and a spike across such a gap is a head movement.
 
-Finger taps are off by default, because KnockThru has to read the headset every 3 ms for them while the headset is in use. Read every 3 ms, a Frame measured 346 wakeups a second and 0.60% of one CPU core while worn, against 20 and 0.05% with them off. With the headset taken off, KnockThru looks for no knocks at all, so they cost nothing then (see [How the app works](how-the-app-works.md)). To turn them on, use **Tap on headset** on the dashboard tab, or add `finger` to `knock_types` in [Settings](settings.md).
+Finger taps are on by default, and KnockThru has to read the headset every 3 ms for them while the headset is in use. Read every 3 ms, a Frame measured 346 wakeups a second and 0.60% of one CPU core while worn, against 20 and 0.05% with them off. With the headset taken off, KnockThru looks for no knocks at all, so they cost nothing then (see [How the app works](how-the-app-works.md)). To turn them off, use **Tap on headset** on the dashboard tab, or leave `finger` out of `knock_types` in [Settings](settings.md).
 
 ## From knocks to a double or a triple
 

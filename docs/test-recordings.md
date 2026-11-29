@@ -68,7 +68,7 @@ cmake --build build
 ctest --test-dir build
 ```
 
-To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. The finger tap names are `finger_peak`, `finger_spin`, `finger_jolt`, `finger_even`, and `finger_controller_quiet`, and `finger=1` turns finger taps on, which replaying a Tap on headset recording needs. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
+To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. The finger tap names are `finger_peak`, `finger_spin`, `finger_jolt`, `finger_even`, and `finger_controller_quiet`, and `finger=0` turns finger taps off. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
 
 ```sh
 KNOCKTHRU_TEST_SET="confirmed_peak=30" build/bin/detector_test
@@ -82,7 +82,7 @@ When knocks go wrong, the bug report has a **Record knocks** button. It records 
 build/bin/detector_test knockthru-knocks.csv.gz
 ```
 
-The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, headset knocks use `headset_knock_peak` and `min_approach_headset`, and finger taps use `finger_peak` and `finger_spin`, with `finger=1`.
+The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, headset knocks use `headset_knock_peak` and `min_approach_headset`, and finger taps use `finger_peak` and `finger_spin`. If their `knock_types` leaves out `finger`, add `finger=0`.
 
 ## Making a new recording
 
