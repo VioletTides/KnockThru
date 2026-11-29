@@ -34,6 +34,17 @@ namespace {
 
 void stop(int) { stopping = 1; }
 
+// How hard a knock was, for the terminal. Finger taps are single digits, so they get a decimal, and their
+// rotation, which calibration also sets a threshold for.
+std::string strength(const Knock& knock) {
+    char text[64];
+    if (knock.kind == KnockKind::Finger)
+        std::snprintf(text, sizeof text, "%.1f m/s², %.0f rad/s²", knock.peak, knock.spin);
+    else
+        std::snprintf(text, sizeof text, "%.0f m/s²", knock.peak);
+    return text;
+}
+
 // One 1 ms poll of every device. `due` says whether the app's pose thread, at PoseRate's pace, would
 // have read it too. A finger tap's spike is the velocity change between reads, so judging every 1 ms poll
 // measures taps stronger than the app does, and calibration would set thresholds the app's taps miss.
@@ -87,7 +98,7 @@ int detect(double seconds, const std::string& save_path) {
         }
         const auto event = detector.poll(t);
         for (const auto& knock : detector.take_knocks())
-            std::printf("%8.3f  knock    %-8s peak %5.0f m/s²\n", knock.t, to_string(knock.kind), knock.peak);
+            std::printf("%8.3f  knock    %-8s %s\n", knock.t, to_string(knock.kind), strength(knock).c_str());
         if (event)
             std::printf("%8.3f  ACTION   %-8s x%d  (reported %.0f ms after the last knock)\n", event->t,
                 to_string(event->kind), event->count, (t - event->t) * 1000);
@@ -127,9 +138,11 @@ int calibrate(const std::string& kind_name) {
             const auto& knock = result->knock;
             if (result->heard == Calibrator::Heard::OtherKind)
                 std::cout << "  heard a " << to_string(knock.kind) << " knock, ignored" << std::endl;
+            if (result->heard == Calibrator::Heard::TooLight)
+                std::cout << "  too light, not counted: " << strength(knock) << std::endl;
             if (result->heard != Calibrator::Heard::Counted) continue;
             std::cout << "  knock " << calibrator.count() << " of " << Calibrator::kWanted << ": "
-                      << static_cast<int>(knock.peak) << " m/s²" << std::endl;
+                      << strength(knock) << std::endl;
             haptics.buzz(1, t);
         }
         haptics.update(t);
