@@ -656,6 +656,23 @@ void finger_replay_tests() {
         check(total(replay(name, config)) == 0, std::string(name) + ": no actions with finger on");
         check(total(replay(name, off)) == 0, std::string(name) + ": no actions with finger off");
     }
+    // The pose thread reads every 1 ms for 0.5 s after a controller moves, finger taps on or not, so a
+    // finger tap must judge the same at 1 ms as at 3 ms. Every 1 ms poll of each recording, as recorded:
+    const auto every_poll = [&](const char* name) {
+        std::map<std::string, int> counts;
+        for (const auto& event : replay_rows(load(recording_path(name)), config))
+            ++counts[std::string(to_string(event.kind)) + "x" + std::to_string(event.count)];
+        return counts;
+    };
+    for (const auto& [name, least] : {std::pair{"finger", 19}, {"finger-soft", 20}, {"finger-soft2", 17},
+             {"finger-soft3", 17}, {"finger-sway", 27}}) {
+        auto taps = every_poll(name);
+        check(taps["fingerx2"] >= least && total(taps) == taps["fingerx2"],
+            std::string(name) + " read every 1 ms: at least " + std::to_string(least)
+                + " finger doubles, nothing else: " + std::to_string(taps["fingerx2"]));
+    }
+    for (const auto* name : {"finger-noise", "finger-handling", "finger-handling2", "finger-idle"})
+        check(total(every_poll(name)) == 0, std::string(name) + " read every 1 ms: no actions");
     check(total(replay("play", config)) == 0, "play: no finger actions with finger on");
     check(total(replay("noise", config)) == 0, "noise: no finger actions with finger on");
     check(total(replay("straps", config)) == 0, "straps: no finger actions with finger on");

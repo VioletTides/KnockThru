@@ -53,7 +53,10 @@ struct DetectorConfig {
     double quiet_before_s = 0.8; // a sequence must start this long after the previous one ended
     // The finger numbers come from the finger recordings, read every 3 ms as the app does: finger taps peaked
     // from 3.45 to 22 m/s^2 and 56 to 353 rad/s^2. A spike is the velocity change over the time between
-    // reads, so slower reads measure lower; at 2 ms these were 6 and 70. A tap is a jolt that leaves the head
+    // reads, so slower reads measure lower; at 2 ms these were 6 and 70. A tap is therefore measured over at
+    // least kTapSpan, so the 1 ms reads that follow a moving controller give about what 3 ms reads do: in the
+    // tap recordings the median tap is 12% stronger, against 68% when measured from the previous read, and
+    // handling the headset makes no double at either rate. A tap is a jolt that leaves the head
     // moving as it already was, so the test is how far the velocity strays from the head's own trend, not how
     // fast the head goes: walking and turning while tapping moved the head at up to 0.55 m/s, but taps stayed
     // under 0.09 m/s off the trend. Touching the headset strays 0.04 to 0.16, and the one stray touch that
@@ -174,11 +177,16 @@ private:
         Vec3 velocity;
         Vec3 angular;
         double accel; // m/s^2 since the previous changed sample
-        double spin; // rad/s^2, |Δangular| / Δt since the previous changed sample
+        // Headset only, for finger taps: m/s^2 and rad/s^2 since the newest changed sample at least
+        // kTapSpan older, so a tap measures the same whether the pose thread reads every 1 ms or 3 ms.
+        double tap_accel, spin;
     };
     using History = std::deque<Sample>;
 
     static constexpr double kJudgeDelay = 0.05;
+    // s. Just under the 3 ms finger tap read, whose gaps are never shorter than 2.5 ms, so at that rate a
+    // tap is measured against the previous sample, as when the finger numbers were set.
+    static constexpr double kTapSpan = 0.0024;
     static constexpr double kKeep = 0.8; // covers speed_before
 
     DetectorConfig config_;

@@ -76,13 +76,19 @@ void KnockDetector::push(
     // SteamVR repeats the last pose between controller updates. Only a changed
     // velocity is a new measurement.
     if (!history.empty() && (history.back().velocity == velocity || t <= history.back().t)) return;
-    double accel = 0, spin = 0;
+    double accel = 0, tap_accel = 0, spin = 0;
     if (!history.empty()) {
         const auto& last = history.back();
         accel = acceleration(last.velocity, velocity, t - last.t);
-        spin = acceleration(last.angular, angular, t - last.t);
     }
-    history.push_back({t, position, velocity, angular, accel, spin});
+    if (device == Device::Hmd)
+        for (auto it = history.rbegin(); it != history.rend(); ++it)
+            if (t - it->t >= kTapSpan) {
+                tap_accel = acceleration(it->velocity, velocity, t - it->t);
+                spin = acceleration(it->angular, angular, t - it->t);
+                break;
+            }
+    history.push_back({t, position, velocity, angular, accel, tap_accel, spin});
     while (!history.empty() && history.front().t < t - kKeep) history.pop_front();
 }
 
@@ -210,9 +216,10 @@ std::optional<Candidate> KnockDetector::judge(Device device, std::size_t i) cons
 std::optional<Candidate> KnockDetector::judge_finger(std::size_t i) const {
     const auto& history = history_[index(Device::Hmd)];
     const auto& sample = history[i];
-    if (sample.accel < (explain_ ? config_.finger_peak / 2 : config_.finger_peak)) return std::nullopt;
-    for (std::size_t k = i > 3 ? i - 3 : 0; k < std::min(history.size(), i + 4); ++k)
-        if (history[k].accel > sample.accel) return std::nullopt;
+    if (sample.tap_accel < (explain_ ? config_.finger_peak / 2 : config_.finger_peak)) return std::nullopt;
+    // Neighbours within 9 ms, three reads at the finger rate.
+    for (auto k = first_from(history, sample.t - 0.009); k != history.end() && k->t <= sample.t + 0.009; ++k)
+        if (k->tap_accel > sample.tap_accel) return std::nullopt;
     // The controller pass owns a moment a controller spiked in. Leaving it to
     // merge_s would let whichever candidate sorts first win.
     // A lowered Headset strength must not leave a gap where both passes accept.
@@ -222,7 +229,7 @@ std::optional<Candidate> KnockDetector::judge_finger(std::size_t i) const {
         if (spike >= quiet) return std::nullopt;
     }
 
-    Knock knock{sample.t, KnockKind::Finger, index(Device::Hmd), sample.position, sample.accel,
+    Knock knock{sample.t, KnockKind::Finger, index(Device::Hmd), sample.position, sample.tap_accel,
         mean_speed(history, sample.t - 0.6, sample.t - 0.15), 0,
         spin_in(history, sample.t - 0.01, sample.t + 0.01)};
     Candidate candidate{knock, Verdict::Counted, config_.finger_peak};
@@ -233,7 +240,7 @@ std::optional<Candidate> KnockDetector::judge_finger(std::size_t i) const {
     // tap reads leave gaps under 7 ms in every recording. Raise it if finger_fast in pose_rate.hpp slows.
     constexpr double kFingerGap = 0.008; // s
     const bool slow_read = i > 0 && sample.t - history[i - 1].t > kFingerGap;
-    if (sample.accel < config_.finger_peak)
+    if (sample.tap_accel < config_.finger_peak)
         candidate.verdict = Verdict::BelowPeak;
     else if (!jolt || slow_read)
         candidate.verdict = Verdict::Untracked;
