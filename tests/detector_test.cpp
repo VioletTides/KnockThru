@@ -374,14 +374,11 @@ std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, boo
     if (rate) rate->finger = finger;
     std::array<std::optional<Row>, 3> latest;
     std::vector<Row> out;
-    double next = -1e9;
     int count = 0;
     for (std::size_t i = 0; i < rows.size();) {
         const double t = rows[i].t;
         for (; i < rows.size() && rows[i].t == t; ++i) latest[static_cast<int>(rows[i].device)] = rows[i];
-        // Reads land about 1 ms apart, a little early or late. Half a fast step
-        // of slack keeps the fast rate reading every row.
-        if (rate && t < next - 0.0005) continue;
+        if (rate && !rate->due(t)) continue;
         int controllers = 0;
         double fastest = 0;
         for (const auto& row : latest) {
@@ -392,7 +389,7 @@ std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, boo
             const auto& v = row->velocity;
             fastest = std::max(fastest, std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
         }
-        if (rate) next = t + std::chrono::duration<double>(rate->next(t, controllers, fastest)).count();
+        if (rate) rate->read(t, controllers, fastest);
         ++count;
     }
     if (reads) *reads = count;

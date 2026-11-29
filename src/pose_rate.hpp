@@ -33,8 +33,18 @@ public:
         return finger ? finger_fast : still;
     }
 
+    // For a loop that polls every 1 ms but must judge only the reads the pose thread would make, as
+    // --calibrate, --detect, and the host tests do: whether a poll at `t` is such a read. Polls land a
+    // little early or late, so half a fast step of slack keeps the fast rate reading every poll.
+    bool due(double t) const { return t >= next_read_ - 0.0005; }
+    // Counts the read at `t`, which sets when the next one is due.
+    void read(double t, int controllers, double fastest) {
+        next_read_ = t + std::chrono::duration<double>(next(t, controllers, fastest)).count();
+    }
+
 private:
     double moved_t_ = -1e9;
+    double next_read_ = -1e9;
 };
 
 } // namespace knockthru

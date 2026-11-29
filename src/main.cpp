@@ -5,6 +5,7 @@
 #include "haptics.hpp"
 #include "install.hpp"
 #include "knock_detector.hpp"
+#include "pose_rate.hpp"
 #include "poses.hpp"
 #include "report.hpp"
 #include "room_view.hpp"
@@ -13,6 +14,8 @@
 
 #include <openvr.h>
 
+#include <algorithm>
+#include <array>
 #include <csignal>
 #include <cstdio>
 #include <fstream>
@@ -31,6 +34,33 @@ namespace {
 
 void stop(int) { stopping = 1; }
 
+// One 1 ms poll of every device. `due` says whether the app's pose thread, at PoseRate's pace, would
+// have read it too. A finger tap's spike is the velocity change between reads, so judging every 1 ms poll
+// measures taps stronger than the app does, and calibration would set thresholds the app's taps miss.
+struct Poll {
+    std::array<PoseSample, 3> read;
+    std::size_t count = 0;
+    bool due = false;
+};
+
+Poll poll_poses(PoseSampler& sampler, PoseRate& rate, double t) {
+    Poll poll;
+    poll.due = rate.due(t);
+    sampler.sample([&](Device device, const vr::TrackedDevicePose_t& pose) {
+        poll.read[poll.count++] = {device, t, position_of(pose), velocity_of(pose), angular_of(pose)};
+    });
+    if (!poll.due) return poll;
+    int controllers = 0;
+    double fastest = 0;
+    for (std::size_t i = 0; i < poll.count; ++i) {
+        if (poll.read[i].device == Device::Hmd) continue;
+        ++controllers;
+        fastest = std::max(fastest, norm(poll.read[i].velocity));
+    }
+    rate.read(t, controllers, fastest);
+    return poll;
+}
+
 // Runs the detector live and prints every knock and action, without acting.
 int detect(double seconds, const std::string& save_path) {
     VrSession session(vr::VRApplication_Background);
@@ -42,15 +72,19 @@ int detect(double seconds, const std::string& save_path) {
         out << kCsvHeader;
     }
     PoseSampler sampler;
+    PoseRate rate;
+    rate.finger = detector.config().enabled[static_cast<int>(KnockKind::Finger)];
     Clock clock;
     std::cerr << "Detecting knocks. Press Ctrl+C to stop.\n";
     while (!stopping && (seconds <= 0 || clock.now() < seconds)) {
         const double t = clock.now();
-        sampler.sample([&](Device device, const vr::TrackedDevicePose_t& pose) {
-            if (out.is_open())
-                write_csv_row(out, t, device, position_of(pose), velocity_of(pose), angular_of(pose));
-            detector.push(device, t, position_of(pose), velocity_of(pose), angular_of(pose));
-        });
+        // --save keeps every 1 ms poll, which the host tests read at the app's pace themselves.
+        const auto poll = poll_poses(sampler, rate, t);
+        for (std::size_t i = 0; i < poll.count; ++i) {
+            const auto& s = poll.read[i];
+            if (out.is_open()) write_csv_row(out, t, s.device, s.position, s.velocity, s.angular);
+            if (poll.due) detector.push(s.device, t, s.position, s.velocity, s.angular);
+        }
         const auto event = detector.poll(t);
         for (const auto& knock : detector.take_knocks())
             std::printf("%8.3f  knock    %-8s peak %5.0f m/s²\n", knock.t, to_string(knock.kind), knock.peak);
@@ -72,6 +106,8 @@ int calibrate(const std::string& kind_name) {
     Calibrator calibrator(*kind, load_config(install_directory()).detector, clock.now());
     KnockDetector detector(calibrator.detector_config());
     PoseSampler sampler;
+    PoseRate rate;
+    rate.finger = calibrator.detector_config().enabled[static_cast<int>(KnockKind::Finger)];
     Haptics haptics;
 
     std::cout << "Knock " << Calibrator::kWanted << " times, kind \"" << kind_name
@@ -79,9 +115,12 @@ int calibrate(const std::string& kind_name) {
               << static_cast<int>(Calibrator::kSeconds) << " s." << std::endl;
     while (!stopping && !calibrator.done() && calibrator.seconds_left(clock.now()) > 0) {
         const double t = clock.now();
-        sampler.sample([&](Device device, const vr::TrackedDevicePose_t& pose) {
-            detector.push(device, t, position_of(pose), velocity_of(pose), angular_of(pose));
-        });
+        const auto poll = poll_poses(sampler, rate, t);
+        if (poll.due)
+            for (std::size_t i = 0; i < poll.count; ++i) {
+                const auto& s = poll.read[i];
+                detector.push(s.device, t, s.position, s.velocity, s.angular);
+            }
         detector.poll(t);
         for (const auto& knock : detector.take_knocks()) calibrator.hear(knock);
         while (const auto result = calibrator.next(t)) {
