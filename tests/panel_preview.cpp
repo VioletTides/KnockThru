@@ -145,9 +145,9 @@ void calibration(const std::filesystem::path& out, const PanelState& idle) {
     panel.click(460, 60); // Settings on the main screen
     panel.render(idle, std::nullopt, 10.2);
     panel.click(1050, 184); // Calibrate in Settings
-    shot(panel, idle, 10.6, out / "calibrate-1-pick.png", std::make_pair(600.0f, 400.0f));
+    shot(panel, idle, 10.6, out / "calibrate-1-pick.png", std::make_pair(457.0f, 400.0f));
     frames(panel, idle, out, "pick", 20.8, 2.6);
-    panel.click(600, 400); // the surface card
+    panel.click(457, 400); // the surface card
     shot(panel, idle, 30.6, out / "calibrate-2-learn.png");
     frames(panel, idle, out, "learn", 40, 2);
 
@@ -198,6 +198,35 @@ void calibration(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 82, out / "calibrate-saved-paused.png");
 }
 
+// The finger tap calibration's learn and record screens, which show rotation in place of approach speed.
+void finger_calibration(const std::filesystem::path& out, const PanelState& idle) {
+    Panel panel(KNOCKTHRU_FONTS);
+    panel.render(idle, std::nullopt, 10);
+    panel.click(460, 60); // Settings on the main screen
+    panel.render(idle, std::nullopt, 10.2);
+    panel.click(1050, 184); // Calibrate in Settings
+    panel.render(idle, std::nullopt, 10.6);
+    panel.click(1027, 400); // the finger card
+    shot(panel, idle, 30.6, out / "calibrate-finger-2-learn.png");
+
+    PanelState state = idle;
+    state.message.clear();
+    CalibrationView view;
+    view.kind = KnockKind::Finger;
+    view.peaks = {14, 9, 12, 25};
+    view.spins = {180, 110, 260, 373};
+    view.counted_t = 50;
+    view.knocked_t = 49.7;
+    view.seconds_left = 74;
+    state.calibration = view;
+    shot(panel, state, 50.6, out / "calibrate-finger-3-record.png");
+    // The five-second get-ready ring, 2 s in.
+    state.calibration->peaks.clear();
+    state.calibration->spins.clear();
+    state.calibration->started_t = 55;
+    shot(panel, state, 57, out / "calibrate-finger-3-record-ready.png");
+}
+
 // The tour's six steps, with the knock and calibrate steps before and after they finish.
 void tour(const std::filesystem::path& out, const PanelState& idle) {
     Panel panel(KNOCKTHRU_FONTS);
@@ -207,11 +236,11 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     state.tour = view;
     shot(panel, state, 10, out / "tour-1-welcome.png");
     state.tour->step = TourView::Step::Kinds;
-    state.enabled = {true, true, false};
+    state.enabled = {true, true, false, true};
     shot(panel, state, 20, out / "tour-2-kinds.png");
     state.tour->step = TourView::Step::Calibrate;
-    shot(panel, state, 30, out / "tour-3-calibrate.png", std::make_pair(600.0f, 400.0f));
-    panel.click(600, 400); // the surface card opens the Learn screen
+    shot(panel, state, 30, out / "tour-3-calibrate.png", std::make_pair(457.0f, 400.0f));
+    panel.click(457, 400); // the surface card opens the Learn screen
     shot(panel, state, 32, out / "tour-3-calibrate-learn.png");
     panel.click(100, 60); // Back returns to the tour
     state.tour->calibrated[static_cast<int>(KnockKind::Surface)] = true;
@@ -514,7 +543,7 @@ void bench_screen(Panel& panel, const PanelState& state, double start, const cha
     double render_s = 0, upload_s = 0, hash_s = 0;
     for (int i = 0; i < kFrames; ++i) {
         const auto t0 = Clock::now();
-        const auto& canvas = panel.render(state, std::make_pair(600.0f, 400.0f), start + i / 30.0);
+        const auto& canvas = panel.render(state, std::make_pair(457.0f, 400.0f), start + i / 30.0);
         const auto t1 = Clock::now();
         if (canvas.pixels() != uploaded) uploaded = canvas.pixels();
         const auto t2 = Clock::now();
@@ -605,6 +634,7 @@ int main(int argc, char** argv) {
     panel.render(broken).write_png(out / "panel-dashboard-changed.png");
 
     calibration(out, idle);
+    finger_calibration(out, idle);
 
     PanelState none = idle;
     none.enabled = {false, false, false};

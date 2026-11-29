@@ -4,10 +4,13 @@
 
 #include <dlfcn.h>
 
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -22,18 +25,22 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr const char* kClick = "deck_ui_misc_10.wav";
+// Indexed by Sound.
+constexpr const char* kFiles[] = {"deck_ui_misc_10.wav", "confirmation_positive.wav",
+    "confirmation_negative.wav", "deck_ui_achievement_toast.wav"};
+constexpr int kSounds = static_cast<int>(std::size(kFiles));
 constexpr float kGain = 0.25f;
 
-// SteamVR's copy of the click, or Steam's copy of the same file.
-fs::path click_file() {
+// SteamVR's copy of a sound, or Steam's copy of the same file.
+fs::path sound_file(Sound sound) {
+    const char* name = kFiles[static_cast<int>(sound)];
     std::vector<fs::path> candidates = {"/opt/steamvr/resources/webinterface/dashboard/sounds"};
     if (const auto home = home_directory(); !home.empty())
         for (const char* steam : {".local/share/Steam", ".steam/steam"})
             candidates.push_back(home / steam / "steamui" / "sounds");
     for (const auto& directory : candidates) {
         std::error_code error;
-        if (fs::is_regular_file(directory / kClick, error)) return directory / kClick;
+        if (fs::is_regular_file(directory / name, error)) return directory / name;
     }
     return {};
 }
@@ -129,11 +136,11 @@ public:
         wake_.notify_one();
     }
 
-    void play() {
+    void play(Sound sound) {
         {
             const std::lock_guard<std::mutex> lock(mutex_);
             wanted_ = true;
-            if (pending_ < 2) ++pending_; // a burst of presses plays at most twice more
+            if (pending_.size() < 3) pending_.push_back(sound); // a burst of presses plays at most 3 more
         }
         wake_.notify_one();
     }
@@ -143,48 +150,87 @@ private:
 
     void run() {
         PulseSimple pulse;
-        const auto clip = load_clip(click_file());
-        if (!clip || !pulse.load()) return;
-        const PulseSimple::SampleSpec spec{PulseSimple::kS16LE, clip->rate, clip->channels};
-        // A 20 ms target buffer keeps the click close to the press.
-        const uint32_t frame = 2u * clip->channels;
-        const PulseSimple::BufferAttr attr{~0u, clip->rate / 50 * frame, ~0u, ~0u, ~0u};
+        std::array<std::optional<Clip>, kSounds> clips;
+        for (int i = 0; i < kSounds; ++i) clips[i] = load_clip(sound_file(static_cast<Sound>(i)));
+        if (!pulse.load()) {
+            silent_ = true;
+            return;
+        }
+        const auto& click = clips[static_cast<int>(Sound::Click)];
+        // The stream opens for the first sound waiting, or for the click when it opens ahead. A sound in
+        // another format reopens it.
+        const Clip* format = nullptr;
         void* stream = nullptr;
+        const auto open = [&](const Clip& clip) {
+            const PulseSimple::SampleSpec spec{PulseSimple::kS16LE, clip.rate, clip.channels};
+            // A 20 ms target buffer keeps the click close to the press.
+            const PulseSimple::BufferAttr attr{~0u, clip.rate / 50 * 2u * clip.channels, ~0u, ~0u, ~0u};
+            format = &clip;
+            return pulse.open(nullptr, "KnockThru", PulseSimple::kPlayback, nullptr, "Click", &spec, nullptr,
+                &attr, nullptr);
+        };
         std::unique_lock<std::mutex> lock(mutex_);
         for (;;) {
             if (!stream) {
                 wake_.wait(lock, [this] { return wanted_; });
-                lock.unlock();
-                stream = pulse.open(nullptr, "KnockThru", PulseSimple::kPlayback, nullptr, "Click", &spec,
-                    nullptr, &attr, nullptr);
-                lock.lock();
                 wanted_ = false;
-                if (!stream) pending_ = 0; // no sound server. The next click tries again.
+                // A sound whose file is missing never opens a stream, so a renamed click costs no battery.
+                while (!pending_.empty() && !clips[static_cast<int>(pending_.front())]) pending_.pop_front();
+                const Clip* next = !pending_.empty() ? &*clips[static_cast<int>(pending_.front())]
+                    : click                          ? &*click
+                                                     : nullptr;
+                if (!next) continue;
+                lock.unlock();
+                stream = open(*next);
+                lock.lock();
+                silent_ = !stream;
+                if (!stream) pending_.clear(); // no sound server. The next sound tries again.
                 continue;
             }
-            if (!wake_.wait_for(lock, kIdleClose, [this] { return pending_ > 0 || wanted_; })) {
+            if (!wake_.wait_for(lock, kIdleClose, [this] { return !pending_.empty() || wanted_; })) {
                 pulse.close(stream);
                 stream = nullptr;
                 continue;
             }
             wanted_ = false;
-            if (pending_ == 0) continue;
-            --pending_;
+            if (pending_.empty()) continue;
+            const auto& clip = clips[static_cast<int>(pending_.front())];
+            if (!clip) {
+                pending_.pop_front();
+                continue;
+            }
+            if (clip->rate != format->rate || clip->channels != format->channels) {
+                lock.unlock();
+                pulse.close(stream);
+                stream = open(*clip);
+                lock.lock();
+                silent_ = !stream;
+                if (!stream) {
+                    pending_.clear();
+                    continue;
+                }
+            }
+            pending_.pop_front();
             lock.unlock();
             const bool written =
                 pulse.write(stream, clip->samples.data(), clip->samples.size(), nullptr) >= 0;
             if (!written) {
-                pulse.close(stream); // the server restarted. Reopen for the next click.
+                pulse.close(stream); // the server restarted. Reopen for the next sound.
                 stream = nullptr;
             }
             lock.lock();
+            if (!written) pending_.clear(); // sounds queued behind this one would play late
         }
     }
 
     std::mutex mutex_;
     std::condition_variable wake_;
     bool wanted_ = false; // a caller asked for an open stream
-    int pending_ = 0;
+    std::deque<Sound> pending_;
+
+public:
+    // No libpulse, or the last open failed, so sounds go unheard. Read by the main loop.
+    std::atomic<bool> silent_{false};
 };
 
 // Never destroyed, because its thread runs until the process exits.
@@ -196,6 +242,20 @@ Player& player() {
 } // namespace
 
 void prepare_click() { player().prepare(); }
-void play_click() { player().play(); }
+void play_click() { player().play(Sound::Click); }
+
+bool sound_available(Sound sound) {
+    // Checked once per sound, on the calling thread, which is always the main loop.
+    static std::array<std::optional<bool>, kSounds> found;
+    auto& known = found[static_cast<int>(sound)];
+    if (!known) known = load_clip(sound_file(sound)).has_value();
+    return *known && !player().silent_;
+}
+
+bool play_sound(Sound sound) {
+    if (!sound_available(sound)) return false;
+    player().play(sound);
+    return true;
+}
 
 } // namespace knockthru

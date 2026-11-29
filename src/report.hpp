@@ -1,5 +1,8 @@
 #pragma once
 
+#include "knock_detector.hpp"
+
+#include <ostream>
 #include <string>
 
 namespace knockthru {
@@ -20,5 +23,11 @@ std::string issue_url(const IssueFields& fields);
 // which GitHub caps at 65,536. Keeps the start, with the versions and
 // settings, and the end, with the newest log lines, and marks the cut.
 std::string fit_report(const std::string& report);
+
+constexpr const char* kCsvHeader = "t_s,device,valid,px,py,pz,vx,vy,vz,wx,wy,wz\n";
+
+// One row of the tests/data CSV format.
+void write_csv_row(
+    std::ostream& out, double t, Device device, const Vec3& p, const Vec3& v, const Vec3& angular = {});
 
 } // namespace knockthru

@@ -1,6 +1,6 @@
 # The test recordings
 
-`tests/data/` holds 10 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
+`tests/data/` holds 20 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
 
 ## What's in each recording
 
@@ -16,6 +16,16 @@
 | `noise` | 45 s | Clapping and waving, trying to fool the detector |
 | `straps` | 21 s | Fitting the controller straps, which bumps them together 19 times |
 | `mixed` | 60 s | 4 doubles of each kind, then 4 triples of each kind, 24 sets in all |
+| `finger` | 45 s | 21 doubles of Tap on headset, a finger or knuckles on the side of the headset, controllers on the table |
+| `finger-soft` | 45 s | About 23 doubles of the softest taps that should still count |
+| `finger-soft2` | 45 s | About 20 soft doubles, recorded after the thresholds were set, half on each side |
+| `finger-soft3` | 45 s | About 20 soft doubles on another day, the lightest taps of all, from 3.45 m/s² |
+| `finger-mixed` | 60 s | 12 doubles and 12 triples of Tap on headset, alternating |
+| `finger-sway` | 60 s | Walking and turning while tapping, about 30 doubles, right side of the headset then left |
+| `finger-noise` | 60 s | No taps: looking around fast, nodding, shaking the head, leaning, turning, standing up and sitting down, talking |
+| `finger-handling` | 60 s | No taps: adjusting the strap and head pad, touching and pushing the headset, lifting and reseating it |
+| `finger-handling2` | 60 s | No taps: strap, head pad, pushing the front, reseating it once, resting a hand on it |
+| `finger-idle` | 60 s | No taps: worn, sitting still, looking straight ahead |
 
 ## What the tests check
 
@@ -28,8 +38,25 @@ Each test sets a minimum, a little under what the detector finds now:
 | `leg`, `leg-doubles` | At least 14 and 23 surface actions, and nothing else |
 | `play`, `noise`, `straps` | No actions at all |
 | `mixed` | At least 20 of the 24 sets right, and none wrong |
+| `finger` | With finger taps on, at least 19 finger doubles, and nothing else |
+| `finger-soft`, `finger-soft2`, `finger-soft3` | With finger taps on, at least 20, 17, and 17 finger doubles, and nothing else |
+| `finger-mixed` | With finger taps on, every set found in order, doubles and triples alternating, at least 20 sets |
+| `finger-sway` | With finger taps on, at least 27 finger doubles, and nothing else |
+| `finger-noise`, `finger-handling`, `finger-handling2`, `finger-idle` | No actions, with finger taps on or off |
 
 The first three allow a few doubles of the wrong kind, since those still switch passthrough. The same tests also run calibration on the recordings.
+
+## The finger recordings
+
+The finger recordings were made on the Frame with **Tap on headset** on and **KnockThru On** off, the controllers on a table. With finger taps on, the tests read them every 3 ms, as the app does. `finger` must also give its doubles with the controller rows taken out, as with the controllers off. With finger taps on, `play`, `noise`, `straps`, `finger-noise`, `finger-handling`, `finger-handling2`, and `finger-idle` must give no actions, `together`, `surface`, `headset`, `fast`, `leg`, and `leg-doubles` must keep their bars with no finger actions, and `mixed` must give no wrong ones. Calibration runs on `finger` and `finger-soft` too.
+
+To list a recording's headset spikes, with their size, rotation jolt, the head speed around them, and how far the head's velocity strays from its own trend:
+
+```sh
+python3 -I scripts/headset_spikes.py tests/data/finger.csv.gz --every 3 --min 3
+```
+
+`--every 3` reads every 3 ms, like the app, and `--min 3` lists spikes from 3 m/s², because finger taps are light. The summary at the end shows what `finger_peak`, `finger_spin`, and `finger_jolt` can be.
 
 ## Running the tests
 
@@ -41,7 +68,7 @@ cmake --build build
 ctest --test-dir build
 ```
 
-To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
+To try a different threshold against every recording without changing any code, set it through `KNOCKTHRU_TEST_SET`. The finger tap names are `finger_peak`, `finger_spin`, `finger_jolt`, `finger_even`, and `finger_controller_quiet`, and `finger=0` turns finger taps off. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and action:
 
 ```sh
 KNOCKTHRU_TEST_SET="confirmed_peak=30" build/bin/detector_test
@@ -55,7 +82,7 @@ When knocks go wrong, the bug report has a **Record knocks** button. It records 
 build/bin/detector_test knockthru-knocks.csv.gz
 ```
 
-The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, and headset knocks use `headset_knock_peak` and `min_approach_headset`.
+The report also has the person's `calibration.json`. To replay with their thresholds, pass them through `KNOCKTHRU_TEST_SET`. Surface knocks use `controller_peak` and `min_approach_surface`, together knocks use `confirmed_peak` and `min_approach_together`, headset knocks use `headset_knock_peak` and `min_approach_headset`, and finger taps use `finger_peak` and `finger_spin`. If their `knock_types` leaves out `finger`, add `finger=0`.
 
 ## Making a new recording
 

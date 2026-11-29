@@ -33,6 +33,8 @@ Candidate spike(
     c.speed_30ms_after = 0.834;
     c.before_limit = 1.8;
     c.after_limit = 0.55;
+    c.jolt = 0.213;
+    c.jolt_limit = 0.1;
     return c;
 }
 
@@ -137,6 +139,10 @@ void feed_tests() {
     check(model.feed().back().verdict == "Too light", "BelowPeak reads Too light");
     check(model.feed().back().detail == "45 m/s² (min 60)", "BelowPeak detail has the peak and the minimum");
     check(!model.feed().back().good, "a near miss is not good");
+    auto light_tap = spike(Verdict::BelowPeak, 3.6);
+    light_tap.threshold = 4;
+    model.add_candidate(light_tap);
+    check(model.feed().back().detail == "3.6 m/s² (min 4.0)", "a finger threshold shows one decimal");
 
     model.add_candidate(spike(Verdict::FastBefore, 80, static_cast<int>(Device::Left)));
     check(model.feed().back().title == "Left controller" && model.feed().back().verdict == "Came in too fast",
@@ -146,6 +152,9 @@ void feed_tests() {
     check(model.feed().back().title == "Both controllers" && model.feed().back().verdict == "Kept moving",
         "MovingAfter on both controllers");
     check(model.feed().back().detail == "0.83 m/s after (max 0.55)", "MovingAfter detail");
+    model.add_candidate(spike(Verdict::MovingHead));
+    check(model.feed().back().verdict == "Head changed course", "MovingHead reads Head changed course");
+    check(model.feed().back().detail == "0.21 m/s off course (max 0.10)", "MovingHead detail");
     model.add_candidate(spike(Verdict::Untracked));
     check(model.feed().back().verdict == "Not tracked" && model.feed().back().detail.empty(),
         "Untracked has no detail");
@@ -186,11 +195,16 @@ void feed_tests() {
     const std::pair<SequenceVerdict, const char*> words[] = {{SequenceVerdict::NotQuiet, "Too soon"},
         {SequenceVerdict::MixedKinds, "Mixed kinds"}, {SequenceVerdict::MixedSources, "Mixed hands"},
         {SequenceVerdict::MixedSpots, "Moved between knocks"}, {SequenceVerdict::TooSlow, "Too slow"},
-        {SequenceVerdict::KindOff, "Kind is off"}};
+        {SequenceVerdict::KindOff, "Kind is off"}, {SequenceVerdict::Uneven, "Uneven knocks"}};
     for (const auto& [verdict, word] : words) {
         model.add_set(set(verdict, 2), SetOutcome::NoAction, KnockAction::None);
         check(model.feed().back().verdict == word, std::string("sequence verdict reads ") + word);
     }
+    auto uneven = set(SequenceVerdict::Uneven, 2, KnockKind::Finger);
+    uneven.knocks.back().peak = 20;
+    model.add_set(uneven, SetOutcome::NoAction, KnockAction::None);
+    check(model.feed().back().detail == "weakest knock 25% of the strongest", "Uneven detail");
+    model.add_set(set(SequenceVerdict::KindOff, 2), SetOutcome::NoAction, KnockAction::None);
     check(model.feed().back().detail.empty(), "KindOff has no detail");
     model.add_set(set(SequenceVerdict::TooSlow, 2), SetOutcome::NoAction, KnockAction::None);
     check(model.feed().back().detail == "0.21 m/s approach (min 0.30)", "TooSlow detail");

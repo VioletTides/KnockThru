@@ -1,6 +1,7 @@
 #include "panel.hpp"
 #include "panel_style.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace knockthru {
@@ -63,7 +64,7 @@ void Panel::style_control(Rect rect, const PanelState& state) {
 }
 
 void Panel::knocks_row(Rect rect, const PanelState& state) {
-    const bool any_kind = state.enabled[0] || state.enabled[1] || state.enabled[2];
+    const bool any_kind = std::any_of(state.enabled.begin(), state.enabled.end(), [](bool on) { return on; });
     const bool active = !state.paused && any_kind;
     const bool hover = hovered(rect);
     canvas_.rounded_rect(
@@ -101,9 +102,9 @@ void Panel::main_screen(const PanelState& state) {
     y += 112;
 
     y += 24;
-    for (int k = 0; k < 3; ++k, y += 120)
-        switch_row({x, y, w, 120}, PanelClick{PanelCommand::Kind, static_cast<KnockKind>(k)},
-            state.enabled[k], kKindTitles[k], "", !state.paused, false);
+    for (int k = 0; k < kKindCount; ++k, y += 90)
+        switch_row({x, y, w, 90}, PanelClick{PanelCommand::Kind, static_cast<KnockKind>(k)}, state.enabled[k],
+            kKindTitles[k], "", !state.paused, false);
     y += 8;
 
     if (state.app_key.empty()) {

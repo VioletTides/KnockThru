@@ -54,6 +54,7 @@ namespace fs = std::filesystem;
 struct RoomViewResult {
     bool on;
     std::string message; // empty for a plain read
+    bool switched = false; // a calibration's passthrough job clicked the button
 };
 
 // What handle_knocks did with the sequence the detector just finished, for the debug view.
@@ -150,10 +151,14 @@ private:
     void reload(bool keep = true);
     void play_click();
     void prepare_click();
+    // A Tap on headset calibration plays `sound`, or nothing when it is empty, because the controllers lie on
+    // the table. Anything else, or Sounds off, or the sound missing, buzzes `buzzes` times instead.
+    void calibration_feedback(KnockKind kind, std::optional<Sound> sound, int buzzes, double t);
     void start_tour();
     void read_room_view();
     void read_opaque();
-    bool toggle_room_view(const std::string& why);
+    // `buzz` false for a tap knock: the controllers may not be in hand, so its failure doesn't buzz.
+    bool toggle_room_view(const std::string& why, bool buzz = true);
     bool toggle_setting(KnockAction action, const std::string& why);
     bool run_action(KnockAction action, const KnockEvent& event, const std::string& why, double t);
     bool save(const std::function<void()>& write, bool keep = true);
@@ -178,8 +183,20 @@ private:
     std::optional<Calibrator> calibrator_;
     // The detector's numbers and the saved ones when calibration started, so unsaved tuning outlasts it.
     DetectorConfig live_before_calibration_, saved_before_calibration_;
+    // A Tap on headset calibration turned passthrough on, so its end turns it back off.
+    bool calibration_passthrough_ = false;
+    // Set passthrough to this once no Room View job runs. The job reads the real state first, so a switch
+    // the user made meanwhile stands.
+    std::optional<bool> passthrough_target_;
+    std::optional<bool> room_view_job_target_; // the running job sets passthrough to this for calibration
+    // Start found passthrough off, but from a reading that may be old. If the turn-on job finds it on, the
+    // calibration did not turn it on, and its end leaves it.
+    bool check_passthrough_ = false;
     std::optional<CalibrationView> calibration_;
     std::optional<TourView> tour_;
+    // Whether the headset was idle when last checked. Empty at start, so the first check logs the state.
+    std::optional<bool> headset_idle_;
+    double next_activity_check_ = 0;
 
     Clock clock_;
     PoseThread poses_{clock_};
@@ -189,6 +206,7 @@ private:
 
     std::future<RoomViewResult> room_view_job_;
     bool room_view_job_toggles_ = false;
+    bool room_view_job_buzz_ = true; // a failed toggle buzzes, unless a tap knock started it
     double room_view_started_ = 0; // clock time the job started
     std::optional<double> room_view_ms_; // how long the last job took
     bool room_view_failed_ = false;
@@ -340,6 +358,32 @@ void App::run() {
             }
         }
 
+        // Nobody knocks for passthrough with the headset off, so while SteamVR doesn't count it as in use
+        // (on the Frame, taken off) nothing reads poses or looks for knocks. In use is openvr.h's
+        // definition, and an unknown level counts as in use.
+        // Asked about every 100 ms: the loop runs every 5 ms or faster while the panel shows. 90 ms, so a
+        // 100 ms step that wakes a little early still asks.
+        if (!headset_idle_ || t >= next_activity_check_) {
+            const auto activity =
+                vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+            const bool now_idle = activity != vr::k_EDeviceActivityLevel_Unknown
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
+            if (headset_idle_ != now_idle) log(now_idle ? "Headset idle: knocks off" : "Headset in use");
+            headset_idle_ = now_idle;
+            next_activity_check_ = t + 0.09;
+        }
+        const bool idle = *headset_idle_;
+        // Calibration, a knock recording for a report, and the tour's practice act while paused, and keep
+        // reading while idle. Only a tour the panel shows, as practice needs, so one left open doesn't keep
+        // reads going.
+        const bool guided = calibrator_ || recording_ || (tour_ && panel_ && panel_->visible());
+        const bool taps = detector_.config().enabled[static_cast<int>(KnockKind::Finger)];
+        // A blocked game ignores every knock, so it needs no fast reads either.
+        const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
+        const bool finger = taps && (guided || (!config_.paused && !idle && !blocked));
+        poses_.set_asleep(idle && !guided);
+        poses_.set_finger(finger);
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);
@@ -347,7 +391,7 @@ void App::run() {
         bool controllers = false;
         for (const auto& sample : samples_) {
             controllers |= sample.device != Device::Hmd;
-            detector_.push(sample.device, sample.t, sample.position, sample.velocity);
+            detector_.push(sample.device, sample.t, sample.position, sample.velocity, sample.angular);
             if (debug_.open) debug_.model.push({sample.device, sample.t, sample.position, sample.velocity});
             if (recording_) recording_->samples.push_back(sample);
         }
@@ -367,9 +411,12 @@ void App::run() {
         // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
         // pulse spacing.
         // A view transition gets 1 ms, so each frame lands close to the display's.
-        // With no controller tracked, as in standby, no knock can start, so 100 ms is enough.
+        // With no controller tracked, as in standby, only a finger tap can start, and the pose thread keeps
+        // reading meanwhile, so 100 ms is enough until a knock opens a sequence. With the headset off it
+        // reads nothing, and 100 ms is how soon the loop notices the headset is back.
+        // Then 20 ms: the next tap comes about 250 ms later, and the action waits 350 ms after the last one.
         const bool busy = (panel_ && panel_->visible()) || haptics_.pending();
-        int step = busy ? 5 : controllers ? 20 : 100;
+        int step = busy ? 5 : (controllers || !detector_.sequence().empty()) ? 20 : 100;
         if (panel_ && panel_->transitioning()) step = 1;
         clock_.tick(std::chrono::milliseconds(step));
     }
@@ -523,6 +570,8 @@ void App::toggle_blocked_app() {
 void App::factory_reset() {
     calibrator_.reset();
     calibration_.reset();
+    calibration_passthrough_ = false;
+    check_passthrough_ = false;
     try {
         reset_user_settings();
         reload(false);
@@ -631,6 +680,18 @@ void App::start_calibration(KnockKind kind, double t) {
     calibration_->kind = kind;
     calibration_->wanted = Calibrator::kWanted;
     calibration_->started_t = t;
+    // Reads the sound files now, not in the middle of the recording.
+    if (kind == KnockKind::Finger && config_.sounds)
+        for (const auto sound : {Sound::Positive, Sound::Negative, Sound::Achievement})
+            sound_available(sound);
+    // Passthrough shows where to set the controllers down. Unknown or on: left alone. A switch back from
+    // the last calibration, pending or running, means it was off, so this one turns it on again.
+    const bool restoring = passthrough_target_ == false || room_view_job_target_ == false;
+    if (kind == KnockKind::Finger && (state_.room_view == false || restoring)) {
+        passthrough_target_ = true;
+        calibration_passthrough_ = true;
+        check_passthrough_ = !restoring;
+    }
     show(std::string("Calibrating ") + to_string(kind) + ": knock " + std::to_string(Calibrator::kWanted)
         + " times, about 1 s apart");
 }
@@ -670,7 +731,7 @@ void App::save_calibration(double t) {
         tour_->calibrated[static_cast<int>(kind)] = true;
     else
         state_.calibration_saved = kind;
-    haptics_.buzz(2, t);
+    calibration_feedback(kind, Sound::Achievement, 2, t);
 }
 
 // Saves the recording when its 20 s are up.
@@ -711,9 +772,10 @@ Handled App::handle_knocks(
             const auto& knock = result->knock;
             switch (result->heard) {
             case Calibrator::Heard::Counted:
-                haptics_.buzz(1, t);
+                calibration_feedback(calibrator_->kind(), Sound::Positive, 1, t);
                 calibration_->peaks = calibrator_->peaks();
                 calibration_->speeds = calibrator_->speeds();
+                calibration_->spins = calibrator_->spins();
                 calibration_->counted_t = t;
                 calibration_->knocked_t = knock.t;
                 break;
@@ -731,7 +793,9 @@ Handled App::handle_knocks(
             // Straight on to the try step, which judges knocks at the new thresholds.
             calibration_->phase = Phase::Trying;
             detector_ = KnockDetector(calibrator_->trial_config(config_.detector));
-            haptics_.buzz(2, t + 0.3);
+            // The buzzes wait 0.3 s to stand apart from the last knock's. The last knock's sound already
+            // played, so no second one.
+            calibration_feedback(calibrator_->kind(), std::nullopt, 2, t + 0.3);
             log(heard_summary(*calibrator_)
                 + ". Trying thresholds: " + thresholds_text(calibrator_->result()));
         } else if (calibrator_->seconds_left(t) <= 0) {
@@ -750,11 +814,14 @@ Handled App::handle_knocks(
         // The try step judges knocks at the new threshold and never switches passthrough.
         const bool passed = event->kind == calibrator_->kind() && event->count == 2;
         calibration_->trial_passed = passed;
-        calibration_->trial_heard =
-            std::string("a ") + to_string(event->kind) + " knock " + count_word(event->count);
+        const std::string name = event->kind == KnockKind::Finger
+            ? "a tap on the headset"
+            : std::string("a ") + to_string(event->kind) + " knock";
+        calibration_->trial_heard = name + " " + count_word(event->count);
         calibration_->trial_t = t;
         log("Try step heard " + calibration_->trial_heard + (passed ? ": passed" : ": missed"));
-        haptics_.buzz(passed ? 1 : 3, t);
+        calibration_feedback(
+            calibrator_->kind(), passed ? Sound::Positive : Sound::Negative, passed ? 1 : 3, t);
         return {};
     }
     if (calibrator_) return {};
@@ -799,8 +866,15 @@ void App::collect_jobs(double t) {
         room_view_ms_ = (clock_.now() - room_view_started_) * 1000;
         const bool toggled = room_view_job_toggles_;
         room_view_job_toggles_ = false;
+        const bool buzz = room_view_job_buzz_;
+        room_view_job_buzz_ = true;
+        const bool for_calibration = room_view_job_target_.has_value();
+        const bool turn_on = room_view_job_target_ == true;
+        room_view_job_target_.reset();
         try {
             const auto result = room_view_job_.get();
+            if (turn_on && check_passthrough_ && !result.switched) calibration_passthrough_ = false;
+            if (turn_on) check_passthrough_ = false;
             if (state_.room_view != result.on && panel_) panel_->invalidate();
             state_.room_view = result.on;
             state_.room_view_error.clear();
@@ -819,7 +893,9 @@ void App::collect_jobs(double t) {
                 "A Steam update moved the Room View button. Update KnockThru in Settings";
             if (toggled) {
                 show("Passthrough not changed: Room View button not found", true);
-                haptics_.buzz(3, t);
+                if (buzz) haptics_.buzz(3, t);
+            } else if (for_calibration) {
+                show("Passthrough not changed: Room View button not found", true);
             }
         } catch (const std::exception& error) {
             room_view_failed_ = true;
@@ -830,11 +906,28 @@ void App::collect_jobs(double t) {
                 : reason;
             if (toggled) {
                 show("Passthrough not changed: " + reason, true);
-                haptics_.buzz(3, t);
+                if (buzz) haptics_.buzz(3, t);
+            } else if (for_calibration) {
+                show("Passthrough not changed: " + reason, true);
             } else if (state_.message != reason) {
                 show(reason, true);
             }
         }
+    }
+    // Quiet, so the Saved banner and a time-out message stay. Steam clicks when it switches.
+    if (passthrough_target_ && !room_view_job_.valid()) {
+        const bool on = *passthrough_target_;
+        passthrough_target_.reset();
+        log(std::string("Passthrough ") + (on ? "on for" : "back off after")
+            + " calibration, unless it already is");
+        const RoomView room_view(config_.debug_port);
+        room_view_job_toggles_ = false;
+        room_view_job_target_ = on;
+        room_view_started_ = clock_.now();
+        room_view_job_ = std::async(std::launch::async, [room_view, on] {
+            if (room_view.active() == on) return RoomViewResult{on, ""};
+            return RoomViewResult{room_view.toggle(), "", true};
+        });
     }
 
     if (ready(check_job_)) {
@@ -900,7 +993,7 @@ void App::collect_jobs(double t) {
 
 void App::draw_panel(double t) {
     if (!panel_) return;
-    state_.busy = room_view_job_.valid() && room_view_job_toggles_;
+    state_.busy = room_view_job_.valid() && (room_view_job_toggles_ || room_view_job_target_);
     state_.paused = config_.paused;
     state_.sounds = config_.sounds;
     state_.knock_actions = config_.knock_actions;
@@ -1145,7 +1238,8 @@ void App::run_test_command(
                     : f[1] == "left"                ? Device::Left
                                                     : Device::Right;
                 replay_.push_back({device, at - from + t, {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
-                    {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])}});
+                    {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])},
+                    f.size() >= 12 ? Vec3{std::stod(f[9]), std::stod(f[10]), std::stod(f[11])} : Vec3{}});
             }
             pclose(pipe);
             log("Replaying " + std::to_string(replay_.size()) + " poses");
@@ -1211,6 +1305,14 @@ void App::play_click() {
     if (config_.sounds) knockthru::play_click();
 }
 
+void App::calibration_feedback(KnockKind kind, std::optional<Sound> sound, int buzzes, double t) {
+    if (kind == KnockKind::Finger && config_.sounds && sound_available(sound.value_or(Sound::Positive))) {
+        if (sound) play_sound(*sound);
+        return;
+    }
+    haptics_.buzz(buzzes, t);
+}
+
 void App::prepare_click() {
     if (config_.sounds) knockthru::prepare_click();
 }
@@ -1220,7 +1322,7 @@ void App::start_tour() {
     tour_.emplace();
     try {
         auto calibrated = load_calibration();
-        for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset})
+        for (const auto kind : kKnockKinds)
             tour_->calibrated[static_cast<int>(kind)] = calibrated[kind].has_value();
     } catch (const std::exception& error) {
         log(error.what());
@@ -1244,14 +1346,15 @@ void App::read_opaque() {
     }
 }
 
-bool App::toggle_room_view(const std::string& why) {
-    if (room_view_job_.valid() && room_view_job_toggles_) {
+bool App::toggle_room_view(const std::string& why, bool buzz) {
+    if (room_view_job_.valid() && (room_view_job_toggles_ || room_view_job_target_)) {
         log("Ignored" + why + ": passthrough is still switching");
         return false;
     }
     if (room_view_job_.valid()) room_view_job_.wait(); // a plain read, at most a few ms
     const RoomView room_view(config_.debug_port);
     room_view_job_toggles_ = true;
+    room_view_job_buzz_ = buzz;
     room_view_started_ = clock_.now();
     room_view_job_ = std::async(std::launch::async, [room_view, why] {
         const bool on = room_view.toggle();
@@ -1260,8 +1363,10 @@ bool App::toggle_room_view(const std::string& why) {
     return true;
 }
 
-// One buzz after a double, two after a triple, three on failure. Returns whether the action started.
+// One buzz after a double, two after a triple, three on failure. A tap knock never buzzes: the controllers
+// may be on the table, and Steam or KnockThru clicks for the change. Returns whether the action started.
 bool App::run_action(KnockAction action, const KnockEvent& event, const std::string& why, double t) {
+    const bool buzz = event.kind != KnockKind::Finger;
     const int buzzes = event.count - 1;
     const auto tick_tour = [&] {
         if (!tour_) return;
@@ -1270,9 +1375,9 @@ bool App::run_action(KnockAction action, const KnockEvent& event, const std::str
     };
     switch (action) {
     case KnockAction::Passthrough:
-        if (toggle_room_view(why)) {
+        if (toggle_room_view(why, buzz)) {
             // Buzz now, because the switch can take a second. A failure buzzes 3 times later.
-            haptics_.buzz(buzzes, t);
+            if (buzz) haptics_.buzz(buzzes, t);
             tick_tour();
             return true;
         }
@@ -1282,7 +1387,7 @@ bool App::run_action(KnockAction action, const KnockEvent& event, const std::str
         // Steam clicks when passthrough switches, so KnockThru clicks only for these.
         const bool changed = toggle_setting(action, why);
         if (changed) play_click();
-        haptics_.buzz(changed ? buzzes : 3, t);
+        if (buzz) haptics_.buzz(changed ? buzzes : 3, t);
         if (changed) tick_tour();
         return changed;
     }
@@ -1347,6 +1452,9 @@ void App::restart_failed(const std::string& version) {
 void App::end_calibration() {
     calibrator_.reset();
     calibration_.reset();
+    if (calibration_passthrough_) passthrough_target_ = false;
+    calibration_passthrough_ = false;
+    check_passthrough_ = false;
     auto next = config_.detector;
     keep_tuning(next, live_before_calibration_, saved_before_calibration_);
     detector_ = KnockDetector(next);

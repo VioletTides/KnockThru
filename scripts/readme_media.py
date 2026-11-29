@@ -112,7 +112,8 @@ def seconds(s):
     return round(s * FPS)
 
 
-# Controller and headset sprites, rendered from Valve's CAD by scripts/cad_sprites.py.
+# Controller and headset sprites, rendered from Valve's CAD by scripts/cad_sprites.py, and the tap hand,
+# made from images/cad/hand.svg by scripts/trace_hand.py.
 
 CAD = IMAGES / "cad"
 HEAD = (0.5, 0.29)  # controller head center, as a fraction of the sprite size
@@ -135,7 +136,7 @@ def solid(image):
 def sprite(name, height, angle=0.0):
     """Returns a sprite scaled to a height and rotated about its anchor, plus that anchor.
 
-    The anchor is the head center on a controller and the middle on the headset.
+    The anchor is the head center on a controller, the fingertip on the hand, and the middle on the headset.
     angle is in degrees, counterclockwise.
     """
     key = (name, height, round(angle, 1))
@@ -143,7 +144,11 @@ def sprite(name, height, angle=0.0):
         image = solid(Image.open(CAD / f"{name}.png").convert("RGBA"))
         scale = height / image.height
         image = image.resize((round(image.width * scale), height), Image.LANCZOS)
-        fx, fy = HEAD if name.startswith("controller") else (0.5, 0.5)
+        if name == "hand":  # anchored at the fingertip, on the right edge. See scripts/trace_hand.py
+            tip = np.nonzero(np.asarray(image)[:, -2:, 3].max(axis=1))[0]
+            fx, fy = 1.0, (tip.mean() + 0.5) / image.height
+        else:
+            fx, fy = HEAD if name.startswith("controller") else (0.5, 0.5)
         ax, ay = fx * image.width, fy * image.height
         # Pad to a square centered on the anchor so rotation keeps every corner.
         side = 2 * math.ceil(max(math.hypot(x - ax, y - ay) for x in (0, image.width) for y in (0, image.height)))
@@ -923,7 +928,7 @@ def report_gif(panel_dir):
     loop_fade(out)
     write_gif(out, IMAGES / "report.gif", step=2)
 
-# Knock kinds: three small loops side by side, on the shared timeline.
+# Knock kinds: four small loops side by side, on the shared timeline.
 
 def knock_kinds():
     cell, height, header = 340, 300, 56
@@ -932,15 +937,15 @@ def knock_kinds():
     frames = []
     for i in range(seconds(LOOP)):
         count, t, length = pass_at(i / FPS)
-        image = Image.new("RGB", (cell * 3, height + header), BACKGROUND)
+        image = Image.new("RGB", (cell * 4, height + header), BACKGROUND)
         draw = ImageDraw.Draw(image)
         shown = pass_fade(t, length)
         w = draw.textlength(titles[count], font=title)
-        draw.text(((cell * 3 - w) / 2, 14 + 6 * (1 - shown)), titles[count], font=title, fill=mix(TEXT, shown))
+        draw.text(((cell * 4 - w) / 2, 14 + 6 * (1 - shown)), titles[count], font=title, fill=mix(TEXT, shown))
 
-        cards = Image.new("RGB", (cell * 3, height), BACKGROUND)
+        cards = Image.new("RGB", (cell * 4, height), BACKGROUND)
         draw = ImageDraw.Draw(cards)
-        for c in range(3):
+        for c in range(4):
             draw.rounded_rectangle([c * cell + 10, 10, c * cell + cell - 10, height - 10], radius=18, fill=SURFACE)
         gap, played, shake = knock_motion(t, count), impact(t, count), buzz(t, action_time(count), count - 1)
 
@@ -963,7 +968,16 @@ def knock_kinds():
         place(cards, "controller-left", edge - head_radius(h) * 0.95 - 30 * gap + shake, cy, h,
               angle=round(-30 - 8 * gap))
 
-        for c, text in enumerate(("Controllers together", "Controller on a surface", "Knock on the headset")):
+        # A fingertip taps the same headset edge, with no controller, so no controller shakes.
+        cx = 3 * cell + cell // 2
+        hx = cx + 70
+        edge = hx - hw / 2
+        burst(cards, edge, cy, played)
+        place(cards, "headset-front", hx, cy, round(hw * 600 / 1110))
+        place(cards, "hand", edge - 30 * gap, cy, 80)
+
+        for c, text in enumerate(("Controllers together", "Controller on a surface", "Knock on the headset",
+                                  "Tap on headset")):
             w = draw.textlength(text, font=label)
             draw.text((c * cell + (cell - w) / 2, 248), text, font=label, fill=TEXT)
         image.paste(cards, (0, header))

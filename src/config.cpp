@@ -50,7 +50,10 @@ const std::pair<const char*, Member> kDetectorMembers[] = {
     {"confirmed_peak", &DetectorConfig::confirmed_peak}, {"partner_peak", &DetectorConfig::partner_peak},
     {"headset_peak", &DetectorConfig::headset_peak},
     {"headset_knock_peak", &DetectorConfig::headset_knock_peak},
-    {"max_speed_after", &DetectorConfig::max_speed_after},
+    {"finger_peak", &DetectorConfig::finger_peak}, {"finger_spin", &DetectorConfig::finger_spin},
+    {"finger_jolt", &DetectorConfig::finger_jolt},
+    {"finger_controller_quiet", &DetectorConfig::finger_controller_quiet},
+    {"finger_even", &DetectorConfig::finger_even}, {"max_speed_after", &DetectorConfig::max_speed_after},
     {"surface_speed_after", &DetectorConfig::surface_speed_after},
     {"max_speed_before", &DetectorConfig::max_speed_before},
     {"surface_speed_before", &DetectorConfig::surface_speed_before},
@@ -69,11 +72,18 @@ double DetectorConfig::* detector_member(std::string_view key) {
 
 namespace {
 
-// The kind whose calibration sets a detector key, if any.
-std::optional<KnockKind> calibrated_kind(const std::string& key) {
-    if (key == "controller_peak") return KnockKind::Surface;
-    if (key == "confirmed_peak") return KnockKind::Together;
-    if (key == "headset_knock_peak") return KnockKind::Headset;
+// The calibration number that sets a detector key, if any.
+struct CalibratedKey {
+    KnockKind kind;
+    double KindCalibration::* field;
+};
+
+std::optional<CalibratedKey> calibrated_key(const std::string& key) {
+    if (key == "controller_peak") return CalibratedKey{KnockKind::Surface, &KindCalibration::peak};
+    if (key == "confirmed_peak") return CalibratedKey{KnockKind::Together, &KindCalibration::peak};
+    if (key == "headset_knock_peak") return CalibratedKey{KnockKind::Headset, &KindCalibration::peak};
+    if (key == "finger_peak") return CalibratedKey{KnockKind::Finger, &KindCalibration::peak};
+    if (key == "finger_spin") return CalibratedKey{KnockKind::Finger, &KindCalibration::spin};
     return std::nullopt;
 }
 
@@ -86,10 +96,10 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
     for (const auto& [key, value] : file.items()) {
         if (key == "knock_types") {
             if (!value.is_array()) fail("knock_types must be a list");
-            config.detector.enabled = {false, false, false};
+            config.detector.enabled.fill(false);
             for (const auto& name : value) {
                 const auto kind = name.is_string() ? parse_knock_kind(name.get<std::string>()) : std::nullopt;
-                if (!kind) fail("knock_types accepts together, surface, and headset");
+                if (!kind) fail("knock_types accepts together, surface, headset, and finger");
                 config.detector.enabled[static_cast<int>(*kind)] = true;
             }
         } else if (key == "blocked_apps") {
@@ -106,8 +116,8 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             // {"surface": {"2": "passthrough", "3": "perf_graph"}}. Missing kinds and counts keep their
             // default.
             const auto bad = [&] {
-                fail("knock_actions maps together, surface, or headset to counts 2 and 3, each passthrough, "
-                     "style, perf_graph, or none");
+                fail("knock_actions maps together, surface, headset, or finger to counts 2 and 3, each "
+                     "passthrough, style, perf_graph, or none");
             };
             if (!value.is_object()) bad();
             config.knock_actions = {};
@@ -125,6 +135,15 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
                     config.knock_actions.set(*kind, count, *action);
                 }
             }
+            // Files written before finger taps list three kinds. Finger follows them when they agree.
+            if (!value.contains("finger"))
+                for (const int count : kKnockCounts) {
+                    const auto& actions = config.knock_actions;
+                    const auto action = actions.get(KnockKind::Together, count);
+                    if (actions.get(KnockKind::Surface, count) == action
+                        && actions.get(KnockKind::Headset, count) == action)
+                        config.knock_actions.set(KnockKind::Finger, count, action);
+                }
         } else if (key == "debug_port") {
             if (!value.is_number_integer() || value < 1 || value > 65535)
                 fail("debug_port must be a whole number from 1 to 65535");
@@ -221,10 +240,10 @@ void update_user_config(const std::string& key, const json& value) {
 
 void save_paused(bool paused) { update_user_config("paused", paused); }
 
-void save_knock_types(const std::array<bool, 3>& enabled) {
+void save_knock_types(const std::array<bool, kKindCount>& enabled) {
     json kinds = json::array();
-    for (int k = 0; k < 3; ++k)
-        if (enabled[k]) kinds.push_back(to_string(static_cast<KnockKind>(k)));
+    for (const auto kind : kKnockKinds)
+        if (enabled[static_cast<int>(kind)]) kinds.push_back(to_string(kind));
     update_user_config("knock_types", kinds);
 }
 
@@ -238,8 +257,7 @@ void save_knock_actions(const KnockActions& actions) {
         return;
     }
     json table = json::object();
-    for (int k = 0; k < 3; ++k) {
-        const auto kind = static_cast<KnockKind>(k);
+    for (const auto kind : kKnockKinds) {
         for (const int count : kKnockCounts)
             table[to_string(kind)][std::to_string(count)] = to_string(actions.get(kind, count));
     }
@@ -258,9 +276,9 @@ void save_detector(const DetectorConfig& tuned, const AppConfig& loaded) {
     for (const auto& [name, member] : kDetectorMembers) {
         const double value = tuned.*member;
         if (value == loaded.detector.*member) continue;
-        const auto kind = calibrated_kind(name);
-        if (kind && loaded.detector_sources.at(name) == Source::Calibration && calibration[*kind]) {
-            calibration[*kind]->peak = value;
+        const auto key = calibrated_key(name);
+        if (key && loaded.detector_sources.at(name) == Source::Calibration && calibration[key->kind]) {
+            (*calibration[key->kind]).*key->field = value;
             calibration_changed = true;
         } else {
             detector[name] = value;
@@ -328,7 +346,7 @@ Calibration load_calibration() {
     const auto path = user_directory() / "calibration.json";
     const auto file = read_json(path);
     Calibration calibration;
-    for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset}) {
+    for (const auto kind : kKnockKinds) {
         const char* key = to_string(kind);
         if (!file.contains(key)) continue;
         const auto fail = [&](const std::string& what) {
@@ -355,6 +373,8 @@ Calibration load_calibration() {
         number("approach", out.approach);
         numbers("peaks", out.peaks);
         numbers("speeds", out.speeds);
+        number("spin", out.spin);
+        numbers("spins", out.spins);
         calibration[kind] = out;
     }
     return calibration;
@@ -363,11 +383,13 @@ Calibration load_calibration() {
 void save_calibration(const Calibration& calibration) {
     json file = json::object();
     auto copy = calibration;
-    for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset}) {
+    for (const auto kind : kKnockKinds) {
         const auto& entry = copy[kind];
         if (!entry) continue;
-        file[to_string(kind)] = {{"peak", entry->peak}, {"approach", entry->approach},
+        auto& out = file[to_string(kind)] = {{"peak", entry->peak}, {"approach", entry->approach},
             {"peaks", entry->peaks}, {"speeds", entry->speeds}};
+        if (entry->spin != 0) out["spin"] = entry->spin;
+        if (!entry->spins.empty()) out["spins"] = entry->spins;
     }
     write_json(user_directory() / "calibration.json", file);
 }
@@ -379,7 +401,7 @@ void apply_calibration(
     };
     auto copy = calibration;
     // A file saved under an older, lower floor gets the current one.
-    for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset})
+    for (const auto kind : kKnockKinds)
         if (auto& entry = copy[kind]) entry->peak = std::max(entry->peak, Calibrator::floor(kind));
     const auto approach = [&](KnockKind kind, const KindCalibration& entry) {
         detector.min_approach[static_cast<int>(kind)] = entry.approach;
@@ -402,6 +424,13 @@ void apply_calibration(
         detector.headset_knock_peak = headset->peak;
         mark("headset_knock_peak");
         approach(KnockKind::Headset, *headset);
+    }
+    if (const auto& finger = copy[KnockKind::Finger]) {
+        detector.finger_peak = finger->peak;
+        mark("finger_peak");
+        detector.finger_spin = std::max(finger->spin, Calibrator::kSpinFloor);
+        mark("finger_spin");
+        detector.min_approach[static_cast<int>(KnockKind::Finger)] = 0; // finger taps have no approach check
     }
 }
 

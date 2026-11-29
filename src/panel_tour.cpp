@@ -1,6 +1,7 @@
 #include "panel.hpp"
 #include "panel_style.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace knockthru {
@@ -35,7 +36,7 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     const Rect box{kMargin, 128, 420, 500};
     // The scene shows each knock kind left on in turn, one per loop.
     std::vector<KnockKind> shown;
-    for (int k = 0; k < 3; ++k)
+    for (int k = 0; k < kKindCount; ++k)
         if (state.enabled[k]) shown.push_back(static_cast<KnockKind>(k));
     if (shown.empty()) shown = {KnockKind::Together, KnockKind::Surface, KnockKind::Headset};
     const double loop = 2.6;
@@ -49,10 +50,10 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     y = paragraph(bold_, title, x, y, 36, 48, w, 2, kText);
     y += 4;
     // Lists only the kinds left on, since the others do nothing.
-    static constexpr const char* kWays[3] = {
-        "controllers together", "a controller on a surface like your leg", "a controller on the headset"};
+    static constexpr const char* kWays[kKindCount] = {"controllers together",
+        "a controller on a surface like your leg", "a controller on the headset", "a finger on the headset"};
     std::vector<std::string> ways;
-    for (int k = 0; k < 3; ++k)
+    for (int k = 0; k < kKindCount; ++k)
         if (state.enabled[k]) ways.push_back(kWays[k]);
     // "a", "a or b", "a, b, or c"
     std::string list;
@@ -120,14 +121,15 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
     case Step::Kinds: {
         canvas_.text(bold_, "Pick your knocks", kMargin, 68, 38, kText);
         const float w = kWidth - 2 * kMargin;
-        canvas_.rounded_rect({kMargin, 128, w, 352}, kRadius, kSurface);
-        for (int k = 0; k < 3; ++k)
-            switch_row({kMargin, 136 + k * 112.0f, w, 112},
+        canvas_.rounded_rect({kMargin, 128, w, 400}, kRadius, kSurface);
+        for (int k = 0; k < kKindCount; ++k)
+            switch_row({kMargin, 136 + k * 96.0f, w, 96},
                 PanelClick{PanelCommand::Kind, static_cast<KnockKind>(k)}, state.enabled[k], kKindTitles[k],
                 k == 0 ? "" : kKindOnce[k], true, k > 0);
-        const bool any_kind = state.enabled[0] || state.enabled[1] || state.enabled[2];
+        const bool any_kind =
+            std::any_of(state.enabled.begin(), state.enabled.end(), [](bool on) { return on; });
         if (!any_kind)
-            canvas_.text(regular_, "Turn on at least one knock to continue", kMargin, 530, 28, kError);
+            canvas_.text(regular_, "Turn on at least one knock to continue", kMargin, 570, 28, kError);
         tour_buttons(false, false, any_kind);
         break;
     }
@@ -136,16 +138,16 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
         const float t = static_cast<float>(std::fmod(now_, 2.6));
         const float card_h = 500;
         bool complete = true; // every kind that is on has a calibration
-        for (int k = 0; k < 3; ++k) {
-            const Rect card{kMargin + k * 384.0f, 128, 352, card_h};
+        for (int k = 0; k < kKindCount; ++k) {
+            const Rect card{kMargin + k * 285.0f, 128, 265, card_h};
             // A kind turned off on the previous step has nothing to calibrate.
             const bool on = state.enabled[k];
             canvas_.rounded_rect(card, kRadius, on && hovered(card) ? kSurfaceHover : kSurface);
             knock_scene(
                 static_cast<KnockKind>(k), {card.x + 16, card.y + 16, card.w - 32, card_h - 100}, t, 2);
             if (!on) canvas_.rounded_rect(card, kRadius, faded(kBackground, 0.7f));
-            canvas_.text(bold_, kKindTitles[k], card.x + card.w / 2, card.y + card_h - 60, 28,
-                on ? kText : kFaint, Align::Center);
+            canvas_.text(bold_, canvas_.fit(bold_, kKindTitles[k], 24, card.w - 24), card.x + card.w / 2,
+                card.y + card_h - 60, 24, on ? kText : kFaint, Align::Center);
             if (on && !tour.calibrated[k]) complete = false;
             const std::string note = !on ? "Off" : tour.calibrated[k] ? "Calibrated" : "Select to calibrate";
             canvas_.text(regular_, note, card.x + card.w / 2, card.y + card_h - 24, 24,

@@ -25,6 +25,7 @@ const char* to_string(KnockKind kind) {
     case KnockKind::Together: return "together";
     case KnockKind::Surface: return "surface";
     case KnockKind::Headset: return "headset";
+    case KnockKind::Finger: return "finger";
     }
     return "unknown";
 }
@@ -33,6 +34,7 @@ std::optional<KnockKind> parse_knock_kind(const std::string& name) {
     if (name == "together") return KnockKind::Together;
     if (name == "surface") return KnockKind::Surface;
     if (name == "headset") return KnockKind::Headset;
+    if (name == "finger") return KnockKind::Finger;
     return std::nullopt;
 }
 
@@ -45,6 +47,8 @@ const char* to_string(Verdict verdict) {
     case Verdict::Untracked: return "untracked";
     case Verdict::Bounce: return "bounce";
     case Verdict::Rebound: return "rebound";
+    case Verdict::NoSpin: return "no rotation jolt";
+    case Verdict::MovingHead: return "head changed course";
     }
     return "unknown";
 }
@@ -59,23 +63,32 @@ const char* to_string(SequenceVerdict verdict) {
     case SequenceVerdict::MixedSpots: return "mixed spots";
     case SequenceVerdict::TooSlow: return "approach too slow";
     case SequenceVerdict::KindOff: return "kind off";
+    case SequenceVerdict::Uneven: return "uneven knocks";
     }
     return "unknown";
 }
 
 KnockDetector::KnockDetector(DetectorConfig config) : config_(config) {}
 
-void KnockDetector::push(Device device, double t, const Vec3& position, const Vec3& velocity) {
+void KnockDetector::push(
+    Device device, double t, const Vec3& position, const Vec3& velocity, const Vec3& angular) {
     auto& history = history_[index(device)];
     // SteamVR repeats the last pose between controller updates. Only a changed
     // velocity is a new measurement.
     if (!history.empty() && (history.back().velocity == velocity || t <= history.back().t)) return;
-    double accel = 0;
+    double accel = 0, tap_accel = 0, spin = 0;
     if (!history.empty()) {
         const auto& last = history.back();
         accel = acceleration(last.velocity, velocity, t - last.t);
     }
-    history.push_back({t, position, velocity, accel});
+    if (device == Device::Hmd)
+        for (auto it = history.rbegin(); it != history.rend(); ++it)
+            if (t - it->t >= kTapSpan) {
+                tap_accel = acceleration(it->velocity, velocity, t - it->t);
+                spin = acceleration(it->angular, angular, t - it->t);
+                break;
+            }
+    history.push_back({t, position, velocity, angular, accel, tap_accel, spin});
     while (!history.empty() && history.front().t < t - kKeep) history.pop_front();
 }
 
@@ -116,6 +129,33 @@ double KnockDetector::peak_in(const History& history, double from, double to) {
     double peak = 0;
     for (auto it = first_from(history, from); it != history.end() && it->t <= to; ++it)
         peak = std::max(peak, it->accel);
+    return peak;
+}
+
+// How far the head's velocity goes from where its own course 40 ms either side of
+// `t` says it should be, so a tap counts whether or not the head is already moving.
+// Nothing if the samples either side are missing.
+std::optional<double> KnockDetector::trend_jolt(const History& history, double t) {
+    constexpr double kStep = 0.04;
+    const auto* far = nearest(history, t - 3 * kStep);
+    const auto* near = nearest(history, t - kStep);
+    const auto* after = nearest(history, t + kStep);
+    // Dropped poses would make the near sample the same as far or after, or leave a gap too wide to trust.
+    if (!far || !near || !after || far->t >= near->t || near->t >= after->t || t - far->t > 0.25
+        || after->t - t > 0.1)
+        return std::nullopt;
+    const auto predicted = [&](std::size_t axis) {
+        return near->velocity[axis]
+            + (near->velocity[axis] - far->velocity[axis]) * (after->t - near->t) / (near->t - far->t);
+    };
+    return norm({after->velocity[0] - predicted(0), after->velocity[1] - predicted(1),
+        after->velocity[2] - predicted(2)});
+}
+
+double KnockDetector::spin_in(const History& history, double from, double to) {
+    double peak = 0;
+    for (auto it = first_from(history, from); it != history.end() && it->t <= to; ++it)
+        peak = std::max(peak, it->spin);
     return peak;
 }
 
@@ -170,6 +210,47 @@ std::optional<Candidate> KnockDetector::judge(Device device, std::size_t i) cons
     return candidate;
 }
 
+// Decides whether the headset sample at `i` is a finger tap: a local peak with
+// no controller spike beside it, a head that keeps its own course, and a
+// rotation jolt as the second witness. Returns nothing for any other sample.
+std::optional<Candidate> KnockDetector::judge_finger(std::size_t i) const {
+    const auto& history = history_[index(Device::Hmd)];
+    const auto& sample = history[i];
+    if (sample.tap_accel < (explain_ ? config_.finger_peak / 2 : config_.finger_peak)) return std::nullopt;
+    // Neighbours within 9 ms, three reads at the finger rate.
+    for (auto k = first_from(history, sample.t - 0.009); k != history.end() && k->t <= sample.t + 0.009; ++k)
+        if (k->tap_accel > sample.tap_accel) return std::nullopt;
+    // The controller pass owns a moment a controller spiked in. Leaving it to
+    // merge_s would let whichever candidate sorts first win.
+    // A lowered Headset strength must not leave a gap where both passes accept.
+    const double quiet = std::min(config_.finger_controller_quiet, config_.headset_knock_peak);
+    for (const auto device : {Device::Left, Device::Right}) {
+        const double spike = peak_in(history_[index(device)], sample.t - 0.04, sample.t + 0.04);
+        if (spike >= quiet) return std::nullopt;
+    }
+
+    Knock knock{sample.t, KnockKind::Finger, index(Device::Hmd), sample.position, sample.tap_accel,
+        mean_speed(history, sample.t - 0.6, sample.t - 0.15), 0,
+        spin_in(history, sample.t - 0.01, sample.t + 0.01)};
+    Candidate candidate{knock, Verdict::Counted, config_.finger_peak};
+    candidate.jolt_limit = config_.finger_jolt;
+    const auto jolt = trend_jolt(history, sample.t);
+    if (jolt) candidate.jolt = *jolt;
+    // An idle headset reads every 10 or 50 ms. A spike across such a gap is a head movement, not a tap:
+    // tap reads leave gaps under 7 ms in every recording. Raise it if finger_fast in pose_rate.hpp slows.
+    constexpr double kFingerGap = 0.008; // s
+    const bool slow_read = i > 0 && sample.t - history[i - 1].t > kFingerGap;
+    if (sample.tap_accel < config_.finger_peak)
+        candidate.verdict = Verdict::BelowPeak;
+    else if (!jolt || slow_read)
+        candidate.verdict = Verdict::Untracked;
+    else if (candidate.jolt >= config_.finger_jolt)
+        candidate.verdict = Verdict::MovingHead;
+    else if (knock.spin < config_.finger_spin)
+        candidate.verdict = Verdict::NoSpin;
+    return candidate;
+}
+
 void KnockDetector::mix(SequenceVerdict reason) {
     if (mixed_ == SequenceVerdict::Action) mixed_ = reason;
 }
@@ -211,8 +292,12 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
     // slow. Slow knocks still join their sequence, so they keep clapping runs
     // and busy bursts from reading as actions. Dropping them sooner would let two
     // leftover spikes in the play and noise recordings form false doubles.
-    double fastest = 0;
-    for (const auto& knock : sequence_) fastest = std::max(fastest, knock.approach_speed);
+    double fastest = 0, strongest = 0, weakest = 1e9;
+    for (const auto& knock : sequence_) {
+        fastest = std::max(fastest, knock.approach_speed);
+        strongest = std::max(strongest, knock.peak);
+        weakest = std::min(weakest, knock.peak);
+    }
     const double needed = config_.min_approach[index(last.kind)];
     burst_end_t_ = last.t;
     auto verdict = SequenceVerdict::Action;
@@ -220,6 +305,8 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
         verdict = SequenceVerdict::WrongCount;
     else if (mixed_ != SequenceVerdict::Action)
         verdict = mixed_;
+    else if (last.kind == KnockKind::Finger && weakest < config_.finger_even * strongest)
+        verdict = SequenceVerdict::Uneven;
     else if (fastest < needed)
         verdict = SequenceVerdict::TooSlow;
     else if (!config_.enabled[index(last.kind)])
@@ -234,15 +321,20 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
 std::optional<KnockEvent> KnockDetector::poll(double now) {
     const double horizon = now - kJudgeDelay;
     std::deque<Candidate> found;
-    for (const auto device : {Device::Left, Device::Right}) {
+    for (const auto device : {Device::Left, Device::Right, Device::Hmd}) {
         const auto& history = history_[index(device)];
         auto& judged = judged_until_[index(device)];
+        if (device == Device::Hmd && !config_.enabled[index(KnockKind::Finger)]) {
+            judged = horizon; // turning finger taps on must not judge old samples
+            continue;
+        }
         // Samples up to `judged` were judged by an earlier call.
         auto i = static_cast<std::size_t>(std::upper_bound(history.begin(), history.end(), judged,
                                               [](double t, const Sample& s) { return t < s.t; })
             - history.begin());
         for (; i < history.size() && history[i].t <= horizon; ++i) {
-            if (auto candidate = judge(device, i)) found.push_back(*candidate);
+            if (auto candidate = device == Device::Hmd ? judge_finger(i) : judge(device, i))
+                found.push_back(*candidate);
             judged = history[i].t;
         }
     }

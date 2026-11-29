@@ -24,7 +24,7 @@ CI runs the host build, `ctest`, and the Frame build on every pull request.
 - After any detector change, `ctest` must pass: no actions in `play`, `noise`, or `straps`, and no wrong actions in `mixed`. If you change a threshold, update the docs page that explains it.
 - Read poses in `vr::TrackingUniverseStanding`. Poses in the raw universe are wrong on the Frame.
 - `knockthru` and `knockthru-ctl` ship as byte-identical copies. SteamVR identifies apps by executable path, so management commands re-exec through `knockthru-ctl` to keep the resident app's identity.
-- Call every gesture a "knock" in code, docs, and UI text.
+- Call every gesture a "knock" in code, docs, and UI text. The one exception is the finger tap, which the app and user docs call "Tap on headset" and describe as a tap.
 
 ## Commits
 

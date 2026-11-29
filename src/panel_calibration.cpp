@@ -1,6 +1,7 @@
 #include "panel.hpp"
 #include "panel_style.hpp"
 #include "calibrator.hpp"
+#include "sprite_hand.hpp"
 #include "sprite_shapes.hpp"
 
 #include <algorithm>
@@ -13,7 +14,8 @@ using namespace panel_style;
 namespace {
 
 constexpr Color kTable{120, 92, 70};
-constexpr const char* kKindNames[3] = {"a together knock", "a surface knock", "a headset knock"};
+constexpr const char* kKindNames[4] = {
+    "a together knock", "a surface knock", "a headset knock", "a tap on the headset"};
 
 float head_radius(float height) { return 0.288f * height; } // measured on the controller sprites
 
@@ -89,8 +91,13 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks) {
         const float h = 130, cx = 170, cy = 120, hw = 160, hx = cx + 70, edge = hx - hw / 2;
         burst(canvas_, X(edge), Y(cy), played, s);
         draw_sprite(canvas_, sprites::kHeadset, X(hx), Y(cy), hw / sprites::kHeadset.aspect * s, 0);
-        draw_sprite(canvas_, sprites::kControllerLeft, X(edge - head_radius(h) * 0.95f - 30 * gap) + shake,
-            Y(cy), h * s, -30 - 8 * gap);
+        if (kind == KnockKind::Finger) {
+            // The fingertip taps the headset's edge, with no controller.
+            draw_sprite(canvas_, sprites::kHand, X(edge - 30 * gap), Y(cy), 80 * s, 0);
+        } else {
+            draw_sprite(canvas_, sprites::kControllerLeft,
+                X(edge - head_radius(h) * 0.95f - 30 * gap) + shake, Y(cy), h * s, -30 - 8 * gap);
+        }
     }
 }
 
@@ -111,7 +118,7 @@ void Panel::listening(Rect status) {
     canvas_.text(bold_, "Listening", status.x + 96, cy, 34, kText);
 }
 
-// Step 1: three cards, each knocking twice on a loop, as knocks work outside calibration.
+// Step 1: four cards, each knocking twice on a loop, as knocks work outside calibration.
 void Panel::pick_screen(const PanelState& state) {
     back_header("Calibrate", Screen::Settings);
     steps(1, 4);
@@ -126,12 +133,12 @@ void Panel::pick_screen(const PanelState& state) {
         : !state.enabled[saved]            ? std::string(kKindTitles[saved]) + " is off"
                                            : "KnockThru now listens for knocks like the ones you tried";
     const float card_h = banner ? 420 : 560;
-    for (int k = 0; k < 3; ++k) {
-        const Rect card{kMargin + k * 384.0f, 128, 352, card_h};
+    for (int k = 0; k < kKindCount; ++k) {
+        const Rect card{kMargin + k * 285.0f, 128, 265, card_h};
         canvas_.rounded_rect(card, kRadius, hovered(card) ? kSurfaceHover : kSurface);
         knock_scene(static_cast<KnockKind>(k), {card.x + 16, card.y + 16, card.w - 32, card_h - 100}, t, 2);
-        canvas_.text(
-            bold_, kKindTitles[k], card.x + card.w / 2, card.y + card_h - 44, 28, kText, Align::Center);
+        canvas_.text(bold_, canvas_.fit(bold_, kKindTitles[k], 24, card.w - 24), card.x + card.w / 2,
+            card.y + card_h - 44, 24, kText, Align::Center);
         targets_.push_back({card, std::nullopt, Screen::Learn, static_cast<KnockKind>(k)});
     }
     if (banner) {
@@ -165,9 +172,15 @@ void Panel::learn_screen(const PanelState& state) {
     const float x = box.x + box.w + 48, w = kWidth - kMargin - x;
     canvas_.text(bold_, "Wait for the ring, then knock once", x, 190, 36, kText);
     float y = 250;
-    for (const std::string& line : {std::string(kKindOnce[k]), std::string("Hold still while the ring fills"),
-             std::string("Do it 10 times, one buzz per knock"),
-             std::string("Knock as hard as you would to switch passthrough")}) {
+    // A Tap on headset calibration plays a sound for each counted knock instead of buzzing.
+    const bool sound = learn_kind_ == KnockKind::Finger && state.sounds;
+    std::vector<std::string> lines{kKindOnce[k], "Hold still while the ring fills",
+        sound ? "Do it 10 times, one sound per knock" : "Do it 10 times, one buzz per knock",
+        "Knock as hard as you would to switch passthrough"};
+    if (learn_kind_ == KnockKind::Finger)
+        lines.insert(lines.begin() + 1,
+            {"Or hold both controllers in one hand", "Passthrough turns on while you calibrate"});
+    for (const auto& line : lines) {
         y = paragraph(regular_, line, x, y, 28, 40, w, 2, kDim);
         y += 14;
     }
@@ -193,8 +206,13 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     canvas_.text(regular_, std::to_string(view.seconds_left) + " s left", kWidth - kMargin, 190, 28, kDim,
         Align::Right);
 
-    // One bar per knock above its dot, by how fast the controller moved into it.
-    // A full bar is 2 m/s, a little faster than the hardest recorded knocks.
+    // One bar per knock above its dot, by how fast the controller moved into it, or for finger taps
+    // by how hard the headset rotated. A full bar is 2 m/s, a little faster than the hardest recorded
+    // knocks, or 500 rad/s^2, above the hardest recorded finger tap's 353.
+    const bool finger = view.kind == KnockKind::Finger;
+    const auto& strengths = finger ? view.spins : view.speeds;
+    const double full = finger ? 500 : 2.0;
+    if (finger) canvas_.text(regular_, "Rotation", x, 262, 24, kDim);
     const float since = static_cast<float>(now_ - view.counted_t);
     const float base = 470, tallest = 180, spacing = 64, r = 18;
     for (int i = 0; i < view.wanted; ++i) {
@@ -202,8 +220,9 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
         const bool latest = i == count - 1;
         if (i < count) {
             const float grow = latest ? anim::ease_out(since / 0.35f) : 1;
-            const double speed = i < static_cast<int>(view.speeds.size()) ? view.speeds[i] : 0;
-            const float h = std::max(8.0f, static_cast<float>(std::min(1.0, speed / 2.0)) * tallest * grow);
+            const double strength = i < static_cast<int>(strengths.size()) ? strengths[i] : 0;
+            const float h =
+                std::max(8.0f, static_cast<float>(std::min(1.0, strength / full)) * tallest * grow);
             canvas_.rounded_rect({cx - 14, base - h, 28, h}, 8, kAccent);
             const float pop = latest ? anim::ease_out_back(since / 0.25f) : 1;
             canvas_.circle(cx, base + 44, r * pop, kAccent);
@@ -223,7 +242,7 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     const bool getting_ready = count == 0;
     const float cy = 610,
                 ready = getting_ready
-        ? anim::clamp(static_cast<float>((now_ - view.started_t) / Calibrator::kGetReady))
+        ? anim::clamp(static_cast<float>((now_ - view.started_t) / Calibrator::get_ready(view.kind)))
         : anim::clamp(static_cast<float>((now_ - view.knocked_t) / Calibrator::kPace));
     canvas_.arc(x + 26, cy, 20, 28, 0, 7, kRaised);
     if (ready < 1)

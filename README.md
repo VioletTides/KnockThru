@@ -19,7 +19,7 @@ KnockThru runs on the Frame itself. It watches how your controllers and headset 
 
 ## How well it works
 
-The tests replay 10 recordings from a Frame, 512 s of motion in all. With the default thresholds, `ctest` prints these results:
+The tests replay 20 recordings from a Frame, 1052 s of motion in all. Ten of them are for Tap on headset: taps, and head movement or touching that must not count as one. `ctest` prints these results:
 
 | Recording | Result |
 | --- | --- |
@@ -27,7 +27,20 @@ The tests replay 10 recordings from a Frame, 512 s of motion in all. With the de
 | `mixed`: 24 sets, twice and thrice with each kind of knock | 23 right, 0 wrong |
 | `together`, `surface`, and `headset`: about 20 doubles each | 20, 18, and 22 doubles of the right kind |
 
-In standby, KnockThru 1.2.0 uses 0.12% of one CPU core and wakes 30 times a second, measured on a Frame with `scripts/measure.sh 60`.
+With **Tap on headset** on, the same replay also runs the tap recordings:
+
+| Recording | Result |
+| --- | --- |
+| `finger`: 21 doubles tapped on the side of the headset, controllers on the table | 21 doubles, nothing else |
+| `finger-soft`: about 23 doubles of the softest taps that should count | 22 doubles, nothing else |
+| `finger-soft2` and `finger-soft3`: about 20 soft doubles each, recorded after the thresholds were set | 19 and 19 doubles, nothing else |
+| `finger-mixed`: 12 doubles and 12 triples of taps | all 24 sets, in order |
+| `finger-sway`: about 30 doubles while walking and turning | 29 doubles, nothing else |
+| `finger-noise`, `finger-handling`, `finger-handling2` and `finger-idle`: 240 s of looking around, nodding, shaking the head, fitting or pushing the headset, and sitting still | 0 actions |
+
+With taps on, `play`, `noise`, `straps`, and every controller recording keep the results above, and no tap counts in any of them. A tap is judged by whether it changes how the head is moving, not by how fast the head goes, so tapping while you walk or turn your head still works: in the sway recording the head was moving at up to 0.55 m/s as the taps landed, and 29 of about 30 taps were heard.
+
+In standby, KnockThru 1.4.0 uses 0.05% of one CPU core and wakes 20 times a second, measured on a Frame with `scripts/measure.sh 60`. With **Tap on headset** on, it reads the headset every 3 ms while you wear it: 0.60% of a core and 346 wakeups a second. Read every 2 ms, that was 0.73% and 514. As soon as you take the headset off, the Frame's proximity sensor tells SteamVR, and KnockThru stops reading poses and looking for knocks of any kind until you put it back on, back to 0.05% and 20 wakeups a second whether the controllers are off, still, or moving. The battery gauge can't tell the difference: those runs read 3399, 3469, and 3512 mW against 3489 mW before, while one run alone swung between 2728 and 6150 mW.
 
 ## Install
 
@@ -73,9 +86,9 @@ To pause knocks, turn off the **KnockThru On** switch at the top of the [dashboa
 
 ## How to knock
 
-Any of these three knocks works. Use the same kind for every knock in a set.
+Any of these four knocks works. Use the same kind for every knock in a set. The fourth, **Tap on headset**, is a tap on the side of the headset with a finger or your knuckles, and it's on by default like the others ([more](#tap-on-headset)).
 
-![Three ways to knock: knock the controllers together, knock one controller on a table, or knock on the headset. Each one knocks twice, then thrice](images/knock-kinds.gif)
+![Four ways to knock: knock the controllers together, knock one controller on a table, knock on the headset with a controller, or tap the headset with a finger. Each one knocks twice, then thrice](images/knock-kinds.gif)
 
 A surface knock also works on your leg. Keep the controller where the headset cameras can see it, because knocks out of view get missed more often.
 
@@ -95,6 +108,14 @@ You also hear a click. Steam clicks when passthrough turns on or off, and KnockT
 
 Three buzzes mean something went wrong. See [Something not working?](#something-not-working) below.
 
+A [tap on the headset](#tap-on-headset) never buzzes, because the controllers may be on the table. You still hear Steam's click when passthrough switches, and KnockThru's click for the style or the performance graph unless **Sounds** is off. The dashboard tab shows any error.
+
+### Tap on headset
+
+You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a finger tap. It's on by default. KnockThru has to read the headset every 3 ms to hear it, which costs some battery while you wear the headset. To turn it off, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or leave `finger` out of `knock_types` in the [settings file](docs/settings.md). If it misses your taps, [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
+
+If Tap on headset misses your taps or hears taps you didn't make, please [report it](#report-a-problem).
+
 ## The dashboard tab
 
 Open the SteamVR dashboard and pick the **KnockThru** tab to do everything by hand.
@@ -103,7 +124,7 @@ Open the SteamVR dashboard and pick the **KnockThru** tab to do everything by ha
 
 - **Passthrough** and **Style**: switch passthrough by hand, and pick **Translucent** (the room through your game) or **Opaque** (only the room)
 - **KnockThru On**: turns knocking off for a while without quitting the app
-- **Controllers together**, **Controller on a surface**, **Knock on the headset**: pick which knock kinds count
+- **Controllers together**, **Controller on a surface**, **Knock on the headset**, **Tap on headset**: pick which knock kinds count
 - **Knocks in** your game: turns knocks off only in the game you're playing, for games where you knock things on purpose
 - **Settings**: updates, Calibrate, Knock actions, Sounds, Guided tour, Report, Advanced, and Factory reset
 
@@ -115,8 +136,8 @@ If soft knocks get missed, calibrate that knock kind. Open **Settings** in the K
 
 1. Pick the knock kind to calibrate.
 2. Read how to knock it, then press **Start**.
-3. Wait for the ring, then knock once. Do it 10 times. One buzz means a knock counted.
-4. Knock twice to try the new calibration. If it works, press **Save**.
+3. Wait for the ring, then knock once. Do it 10 times. One buzz means a knock counted. For Tap on headset, you hear Steam's confirmation sound instead of a buzz, and you get 5 s after **Start** to set the controllers down.
+4. Knock twice to try the new calibration. If it works, press **Save**. For Tap on headset, a passing try plays the confirmation sound, a failed one a lower sound, and saving plays a fanfare. With **Sounds** off, or if the sounds can't play, it buzzes instead.
 
 ## Updates
 
@@ -168,7 +189,7 @@ The rest needs a terminal on the Frame: Konsole, or SSH from a PC.
 <install folder>/knockthru --calibrate together
 ```
 
-Use `together`, `surface`, or `headset`. Knock 10 times within 90 s. Each knock KnockThru hears gives one buzz. The new threshold goes to `~/.config/knockthru/calibration.json`, and the running app picks it up within 2 s.
+Use `together`, `surface`, `headset`, or `finger`. Knock 10 times within 90 s. Each knock KnockThru hears gives one buzz. The new threshold goes to `~/.config/knockthru/calibration.json`, and the running app picks it up within 2 s.
 
 </details>
 
@@ -238,6 +259,8 @@ The controller and headset sprites in `images/cad/` come from Valve's CAD files.
 python3 scripts/cad_sprites.py <CAD folder>
 ```
 
+The tap hand sprite comes from `images/cad/hand.svg`. To make `src/sprite_hand.hpp` and `images/cad/hand.png` again, run `python3 scripts/trace_hand.py`. It needs numpy, opencv-python, and svgpathtools.
+
 To replay the knock recording from a bug report, unzip the report and run this:
 
 ```sh
@@ -254,6 +277,7 @@ build/bin/detector_test knockthru-knocks.csv.gz
 - [toorux/steam-frame-passthrough-toggle](https://github.com/toorux/steam-frame-passthrough-toggle) (MIT): the Room View button click through the debug port
 
 - The controller and headset drawings are rendered from [Valve's Steam Frame CAD files](https://gitlab.steamos.cloud/SteamHardware/SteamFrame) (CC BY-NC-SA 4.0). Those images keep that license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). KnockThru is not associated with or endorsed by Valve.
+- The tap hand is the `hand-finger-right` icon from [Tabler Icons](https://github.com/tabler/tabler-icons) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 [MIT licensed](LICENSE)
 

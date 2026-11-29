@@ -9,13 +9,13 @@ Put your settings in `~/.config/knockthru/config.json`. This file survives updat
 }
 ```
 
-- `knock_types`: which knock kinds count. The default is all three.
+- `knock_types`: which knock kinds count: `together`, `surface`, `headset`, and `finger`. The default is all four. Finger taps read the headset every 3 ms while it's in use and so cost some battery while you wear it, and nothing extra once you take it off. The **Tap on headset** switch on the dashboard tab turns them on and off.
 - `blocked_apps`: SteamVR app keys where knocks do nothing. Run `knockthru --current-app` while a game runs to get its key.
 - `debug_port`: the CEF Remote Debugging port, from 1 to 65535. The default is 8080.
 - `classic_bar_icon`: `true` shows the dashboard bar icon in the logo colors. The default `false` shows the logo in grey, and white on hover, like Steam's own icons.
 - `check_updates`: `false` stops the daily update check. By default, KnockThru asks GitHub for the latest release once a day, a minute after it starts. **Check for updates** in Settings works either way.
-- `sounds`: `false` silences the click. By default, KnockThru plays SteamVR's dashboard click when a knock switches the style or the performance graph, and on panel buttons. Steam already clicks when passthrough changes.
-- `knock_actions`: what each kind of knock does twice (`"2"`) and thrice (`"3"`): `passthrough`, `style`, `perf_graph`, or `none`. Kinds and counts you leave out keep their default. **Knock actions** in Settings writes this key, and sets every kind the same. For example, this makes knocking thrice on the headset show and hide the performance graph:
+- `sounds`: `false` silences KnockThru's sounds. By default, KnockThru plays SteamVR's dashboard click when a knock switches the style or the performance graph, and on panel buttons. Steam already clicks when passthrough changes. A Tap on headset calibration also plays Steam's confirmation sounds instead of buzzing. With `sounds` off, it buzzes.
+- `knock_actions`: what each kind of knock (`together`, `surface`, `headset`, or `finger`) does twice (`"2"`) and thrice (`"3"`): `passthrough`, `style`, `perf_graph`, or `none`. Kinds and counts you leave out keep their default. **Knock actions** in Settings writes this key, and sets every kind the same. For example, this makes knocking thrice on the headset show and hide the performance graph:
 
   ```json
   {

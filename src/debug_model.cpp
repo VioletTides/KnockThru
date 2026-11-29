@@ -27,6 +27,8 @@ const char* verdict_word(Verdict verdict) {
     case Verdict::FastBefore: return "Came in too fast";
     case Verdict::MovingAfter: return "Kept moving";
     case Verdict::Untracked: return "Not tracked";
+    case Verdict::NoSpin: return "No rotation jolt";
+    case Verdict::MovingHead: return "Head changed course";
     case Verdict::Counted:
     case Verdict::Bounce:
     case Verdict::Rebound: break;
@@ -54,6 +56,7 @@ const char* verdict_word(SequenceVerdict verdict) {
     case SequenceVerdict::MixedSpots: return "Moved between knocks";
     case SequenceVerdict::TooSlow: return "Too slow";
     case SequenceVerdict::KindOff: return "Kind is off";
+    case SequenceVerdict::Uneven: return "Uneven knocks";
     }
     return "";
 }
@@ -63,6 +66,7 @@ const char* kind_word(KnockKind kind) {
     case KnockKind::Together: return "Together";
     case KnockKind::Surface: return "Surface";
     case KnockKind::Headset: return "Headset";
+    case KnockKind::Finger: return "Finger";
     }
     return "";
 }
@@ -77,11 +81,17 @@ std::string set_title(const Sequence& sequence) {
 
 std::string spike_detail(const Candidate& c) {
     switch (c.verdict) {
-    case Verdict::BelowPeak: return number(c.knock.peak, 0) + " m/s² (min " + number(c.threshold, 0) + ")";
+    case Verdict::BelowPeak: {
+        const int decimals = c.threshold < 10 ? 1 : 0; // finger thresholds are single digits
+        return number(c.knock.peak, decimals) + " m/s² (min " + number(c.threshold, decimals) + ")";
+    }
     case Verdict::FastBefore:
         return number(c.speed_30ms_before, 2) + " m/s before (max " + number(c.before_limit, 2) + ")";
     case Verdict::MovingAfter:
         return number(c.speed_30ms_after, 2) + " m/s after (max " + number(c.after_limit, 2) + ")";
+    case Verdict::NoSpin: return number(c.knock.spin, 0) + " rad/s² rotation";
+    case Verdict::MovingHead:
+        return number(c.jolt, 2) + " m/s off course (max " + number(c.jolt_limit, 2) + ")";
     case Verdict::Untracked:
     case Verdict::Counted:
     case Verdict::Bounce:
@@ -115,7 +125,7 @@ void DebugModel::add_feed(FeedEntry entry) {
 
 bool DebugModel::add_candidate(const Candidate& c) {
     const bool near_miss = c.verdict == Verdict::FastBefore || c.verdict == Verdict::MovingAfter
-        || c.verdict == Verdict::Untracked
+        || c.verdict == Verdict::MovingHead || c.verdict == Verdict::Untracked
         || (c.verdict == Verdict::BelowPeak && c.knock.peak >= 0.75 * c.threshold);
     if (!near_miss) return false;
     add_feed({c.knock.t, title_of(c.knock.source), verdict_word(c.verdict), spike_detail(c), false});
@@ -139,6 +149,14 @@ void DebugModel::add_set(const Sequence& s, SetOutcome outcome, KnockAction acti
     } else if (s.verdict == SequenceVerdict::TooSlow) {
         entry.detail =
             number(s.fastest_approach, 2) + " m/s approach (min " + number(s.needed_approach, 2) + ")";
+    } else if (s.verdict == SequenceVerdict::Uneven) {
+        double strongest = 0, weakest = 1e9;
+        for (const auto& knock : s.knocks) {
+            strongest = std::max(strongest, knock.peak);
+            weakest = std::min(weakest, knock.peak);
+        }
+        entry.detail =
+            "weakest knock " + number(std::floor(100 * weakest / strongest), 0) + "% of the strongest";
     }
     add_feed(std::move(entry));
 }

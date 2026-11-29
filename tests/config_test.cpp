@@ -31,7 +31,7 @@ int main() {
     check(load_config(install).tour_done, "saving another setting keeps tour_done");
 
     Calibration calibration;
-    calibration.surface = KindCalibration{120, 0.5, {}, {}};
+    calibration.surface = KindCalibration{120, 0.5, {}, {}, 0, {}};
     save_calibration(calibration);
     std::ofstream(user / "application.log") << "log line\n";
 
@@ -61,6 +61,33 @@ int main() {
     check(defaults.is_default() && defaults.get(KnockKind::Headset, 2) == KnockAction::Passthrough
             && defaults.get(KnockKind::Headset, 3) == KnockAction::Style,
         "twice switches passthrough and thrice switches the style by default");
+    // Finger taps: on by default like every kind, off when knock_types leaves them out, and an old
+    // calibration.json loads.
+    check(load_config(install).detector.enabled[static_cast<int>(KnockKind::Finger)],
+        "finger taps are on by default");
+    std::ofstream(user / "config.json") << R"({"knock_types": ["finger"]})";
+    const auto finger_only = load_config(install).detector.enabled;
+    check(finger_only[static_cast<int>(KnockKind::Finger)]
+            && !finger_only[static_cast<int>(KnockKind::Together)]
+            && !finger_only[static_cast<int>(KnockKind::Surface)]
+            && !finger_only[static_cast<int>(KnockKind::Headset)],
+        "knock_types finger turns on only finger");
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"knock_types": ["elbow"]})";
+    check(expect_throw([&] { load_config(install); }, "headset, and finger"),
+        "the unknown knock kind error lists finger");
+    std::ofstream(user / "config.json", std::ios::trunc)
+        << R"({"knock_actions": {"finger": {"2": "style"}}})";
+    check(load_config(install).knock_actions.get(KnockKind::Finger, 2) == KnockAction::Style,
+        "knock_actions gives finger its own action");
+    std::ofstream(user / "config.json", std::ios::trunc) << "{}";
+    std::ofstream(user / "calibration.json", std::ios::trunc)
+        << R"({"surface": {"peak": 90, "approach": 0.4}, "headset": {"peak": 80, "approach": 0.3}})";
+    const auto old_calibration = load_config(install).detector;
+    check(old_calibration.controller_peak == 90 && old_calibration.headset_knock_peak == 80
+            && old_calibration.finger_peak == DetectorConfig{}.finger_peak,
+        "old calibration.json loads");
+    fs::remove(user / "calibration.json");
+    fs::remove(user / "config.json");
     std::ofstream(user / "config.json")
         << R"({"knock_actions": {"headset": {"3": "perf_graph"}, "surface": {"2": "none"}}})";
     const auto loaded = load_config(install).knock_actions;
@@ -68,6 +95,18 @@ int main() {
             && loaded.get(KnockKind::Surface, 2) == KnockAction::None
             && loaded.get(KnockKind::Together, 3) == KnockAction::Style && !loaded.shared(3),
         "knock_actions loads, and kinds and counts it leaves out keep their default");
+    // Files written before finger taps list three kinds. Finger follows them when they agree, and an explicit
+    // finger entry wins.
+    std::ofstream(user / "config.json") << R"({"knock_actions": {"together": {"2": "perf_graph"},
+        "surface": {"2": "perf_graph"}, "headset": {"2": "perf_graph"}}})";
+    const auto migrated = load_config(install).knock_actions;
+    check(migrated.shared(2) == KnockAction::PerfGraph
+            && migrated.get(KnockKind::Finger, 2) == KnockAction::PerfGraph,
+        "knock_actions without finger: finger follows the three kinds when they agree");
+    std::ofstream(user / "config.json") << R"({"knock_actions": {"together": {"2": "perf_graph"},
+        "surface": {"2": "perf_graph"}, "headset": {"2": "perf_graph"}, "finger": {"2": "none"}}})";
+    check(load_config(install).knock_actions.get(KnockKind::Finger, 2) == KnockAction::None,
+        "knock_actions with finger: the finger entry wins");
     for (const auto* bad : {R"({"knock_actions": {"headset": {"3": "fly"}}})",
              R"({"knock_actions": {"headset": {"4": "style"}}})",
              R"({"knock_actions": {"elbow": {"2": "style"}}})"}) {
@@ -130,13 +169,13 @@ int main() {
         << R"({"detector": {"max_gap_s": 0.3, "merge_s": 0.07, "partner_peak": 40}})";
     std::ofstream(user / "config.json") << R"({"detector": {"merge_s": 0.06, "same_spot": 0.05}})";
     calibration = {};
-    calibration.surface = KindCalibration{90, 0.5, {}, {}};
-    calibration.together = KindCalibration{45, 0.5, {}, {}};
+    calibration.surface = KindCalibration{90, 0.5, {}, {}, 0, {}};
+    calibration.together = KindCalibration{45, 0.5, {}, {}, 0, {}};
     save_calibration(calibration);
     {
         const auto loaded = load_config(install);
         const auto& sources = loaded.detector_sources;
-        check(sources.size() == 16 && sources.at("headset_peak") == Source::Default,
+        check(sources.size() == 21 && sources.at("headset_peak") == Source::Default,
             "every detector key has a source, and untouched keys are Default");
         check(sources.at("max_gap_s") == Source::Install, "an install value has the Install source");
         check(sources.at("merge_s") == Source::User && loaded.detector.merge_s == 0.06,
@@ -183,6 +222,29 @@ int main() {
         save_detector(tuned, saved);
         check(load_config(install).detector.controller_peak == Calibrator::floor(KnockKind::Surface),
             "a calibrated peak under the floor loads back at the floor");
+    }
+
+    {
+        // A finger tap calibration round-trips, and tuning finger_spin writes its spin, not its peak.
+        Calibration finger;
+        finger.finger = KindCalibration{40, 0, {38, 45}, {}, 600, {550, 700}};
+        save_calibration(finger);
+        const auto back = load_calibration().finger;
+        check(back && back->peak == 40 && back->spin == 600 && back->peaks == std::vector<double>{38, 45}
+                && back->spins == std::vector<double>{550, 700},
+            "a finger tap calibration round-trips");
+        const auto loaded = load_config(install);
+        check(loaded.detector.finger_peak == 40 && loaded.detector.finger_spin == 600
+                && loaded.detector_sources.at("finger_spin") == Source::Calibration,
+            "a finger tap calibration sets finger_peak and finger_spin");
+        auto tuned = loaded.detector;
+        tuned.finger_spin = 700;
+        save_detector(tuned, loaded);
+        const auto saved = load_calibration().finger;
+        check(saved && saved->spin == 700 && saved->peak == 40
+                && load_config(install).detector.finger_spin == 700,
+            "a tuned finger_spin goes to the finger spin, not its peak");
+        std::filesystem::remove(user / "calibration.json");
     }
 
     {
