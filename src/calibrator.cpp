@@ -12,8 +12,8 @@ Calibrator::Calibrator(KnockKind kind, const DetectorConfig& base, double start)
     config_.confirmed_peak = std::min(config_.confirmed_peak, 12.0);
     config_.headset_knock_peak = std::min(config_.headset_knock_peak, 12.0);
     config_.partner_peak = std::min(config_.partner_peak, 8.0);
-    config_.hand_peak = std::min(config_.hand_peak, 2.5);
-    config_.hand_spin = std::min(config_.hand_spin, 40.0);
+    config_.finger_peak = std::min(config_.finger_peak, 2.5);
+    config_.finger_spin = std::min(config_.finger_spin, 40.0);
     config_.enabled.fill(true);
 }
 
@@ -32,15 +32,15 @@ std::optional<Calibrator::Result> Calibrator::next(double now) {
 }
 
 void Calibrator::finish_burst() {
-    const bool hand = kind_ == KnockKind::Hand;
-    // Hand knocks have no approach, so the biggest spike is the knock.
+    const bool finger = kind_ == KnockKind::Finger;
+    // Finger taps have no approach, so the biggest spike is the knock.
     const auto best = *std::max_element(burst_.begin(), burst_.end(), [&](const Knock& a, const Knock& b) {
-        return hand ? a.peak < b.peak : a.approach_speed < b.approach_speed;
+        return finger ? a.peak < b.peak : a.approach_speed < b.approach_speed;
     });
-    // A surface swing or a hand knock must start from a still head.
+    // A surface swing or a finger tap must start from a still head.
     const bool still =
-        (best.kind != KnockKind::Surface && !hand) || burst_.front().speed_before < kStillSpeed;
-    const bool deliberate = burst_quiet_ && still && (hand || best.approach_speed >= kMinApproach);
+        (best.kind != KnockKind::Surface && !finger) || burst_.front().speed_before < kStillSpeed;
+    const bool deliberate = burst_quiet_ && still && (finger || best.approach_speed >= kMinApproach);
     // The same clock as the pacing ring: from the start, then from the last counted knock.
     const double first = burst_.front().t;
     const bool ring = first < start_ + get_ready(kind_);
@@ -48,19 +48,19 @@ void Calibrator::finish_burst() {
     last_heard_ = burst_.back().t;
     burst_.clear();
     const auto judge = [&] {
-        // Setting the controllers down for a hand calibration is no mistake, so the ring stays quiet.
-        if (ring && hand) return Heard::Ignored;
+        // Setting the controllers down for a finger tap calibration is no mistake, so the ring stays quiet.
+        if (ring && finger) return Heard::Ignored;
         if (early) return Heard::TooSoon;
         if (best.kind != kind_) return Heard::OtherKind;
-        // A hand knock under the spin floor could never trigger, because calibration never sets less.
-        if (best.peak < floor(kind_) || (hand && best.spin < kSpinFloor)) return Heard::TooLight;
+        // A finger tap under the spin floor could never trigger, because calibration never sets less.
+        if (best.peak < floor(kind_) || (finger && best.spin < kSpinFloor)) return Heard::TooLight;
         return Heard::Counted;
     };
     const Heard heard = deliberate && !done() ? judge() : Heard::Ignored;
     if (heard == Heard::Counted) {
         last_counted_ = best.t;
         peaks_.push_back(best.peak);
-        (hand ? spins_ : speeds_).push_back(hand ? best.spin : best.approach_speed);
+        (finger ? spins_ : speeds_).push_back(finger ? best.spin : best.approach_speed);
     }
     ++heard_[static_cast<int>(heard)];
     results_.push_back({heard, best});
@@ -73,7 +73,8 @@ double Calibrator::floor(KnockKind kind) {
     case KnockKind::Surface: return 50;
     case KnockKind::Together: return 30;
     case KnockKind::Headset: break;
-    case KnockKind::Hand: return 3.3; // the default. Lower lets touching the headset through (hand-handling)
+    case KnockKind::Finger:
+        return 3.3; // the default. Lower lets touching the headset through (finger-handling)
     }
     return 20;
 }
@@ -100,7 +101,7 @@ KindCalibration Calibrator::result() const {
     KindCalibration out;
     out.peak = peak_threshold(kind_, peaks_);
     out.peaks = peaks_;
-    if (kind_ == KnockKind::Hand) {
+    if (kind_ == KnockKind::Finger) {
         out.spin = spin_threshold(spins_);
         out.spins = spins_;
     } else {
@@ -129,7 +130,7 @@ KindCalibration Calibrator::save() const {
 std::string thresholds_text(const KindCalibration& calibration) {
     char line[128];
     if (calibration.spin > 0)
-        std::snprintf( // hand spikes are single digits, so 3.3 would read 3
+        std::snprintf( // finger spikes are single digits, so 3.3 would read 3
             line, sizeof line, "spike %.1f m/s^2, rotation %.0f rad/s^2", calibration.peak, calibration.spin);
     else
         std::snprintf(

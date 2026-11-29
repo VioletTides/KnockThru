@@ -198,33 +198,33 @@ void calibration(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 82, out / "calibrate-saved-paused.png");
 }
 
-// The hand calibration's learn and record screens, which show rotation in place of approach speed.
-void hand_calibration(const std::filesystem::path& out, const PanelState& idle) {
+// The finger tap calibration's learn and record screens, which show rotation in place of approach speed.
+void finger_calibration(const std::filesystem::path& out, const PanelState& idle) {
     Panel panel(KNOCKTHRU_FONTS);
     panel.render(idle, std::nullopt, 10);
     panel.click(460, 60); // Settings on the main screen
     panel.render(idle, std::nullopt, 10.2);
     panel.click(1050, 184); // Calibrate in Settings
     panel.render(idle, std::nullopt, 10.6);
-    panel.click(1027, 400); // the hand card
-    shot(panel, idle, 30.6, out / "calibrate-hand-2-learn.png");
+    panel.click(1027, 400); // the finger card
+    shot(panel, idle, 30.6, out / "calibrate-finger-2-learn.png");
 
     PanelState state = idle;
     state.message.clear();
     CalibrationView view;
-    view.kind = KnockKind::Hand;
+    view.kind = KnockKind::Finger;
     view.peaks = {14, 9, 12, 25};
     view.spins = {180, 110, 260, 373};
     view.counted_t = 50;
     view.knocked_t = 49.7;
     view.seconds_left = 74;
     state.calibration = view;
-    shot(panel, state, 50.6, out / "calibrate-hand-3-record.png");
+    shot(panel, state, 50.6, out / "calibrate-finger-3-record.png");
     // The five-second get-ready ring, 2 s in.
     state.calibration->peaks.clear();
     state.calibration->spins.clear();
     state.calibration->started_t = 55;
-    shot(panel, state, 57, out / "calibrate-hand-3-record-ready.png");
+    shot(panel, state, 57, out / "calibrate-finger-3-record-ready.png");
 }
 
 // The tour's six steps, with the knock and calibrate steps before and after they finish.
@@ -634,12 +634,12 @@ int main(int argc, char** argv) {
     panel.render(broken).write_png(out / "panel-dashboard-changed.png");
 
     calibration(out, idle);
-    hand_calibration(out, idle);
+    finger_calibration(out, idle);
 
-    PanelState with_hand = idle;
-    with_hand.enabled = {true, true, true, true};
-    Panel hand_panel(KNOCKTHRU_FONTS);
-    hand_panel.render(with_hand).write_png(out / "panel-hand-on.png");
+    PanelState with_finger = idle;
+    with_finger.enabled = {true, true, true, true};
+    Panel finger_panel(KNOCKTHRU_FONTS);
+    finger_panel.render(with_finger).write_png(out / "panel-finger-on.png");
 
     PanelState none = idle;
     none.enabled = {false, false, false};

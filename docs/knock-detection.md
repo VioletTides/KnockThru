@@ -29,22 +29,22 @@ KnockThru tells the kinds apart by what the other devices did at the same moment
 
 A together or headset knock has a second device backing it up, so its spike only needs to reach 40 m/s². A surface knock has nothing to confirm it, so it needs 60 m/s². Shaking your head doesn't jolt the headset enough to count.
 
-The fourth kind, a **hand** knock (**Tap on headset** in the app), is a tap on the side of the headset with a finger or your knuckles, with no controller at all. It's off by default. See [Hand knocks](#hand-knocks).
+The fourth kind, a **finger** tap (**Tap on headset** in the app), is a tap on the side of the headset with a finger or your knuckles, with no controller at all. It's off by default. See [Finger taps](#finger-taps).
 
-### Hand knocks
+### Finger taps
 
-A hand knock has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a hand knock only when:
+A finger tap has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a finger tap only when:
 
-1. The spike is at least 3.3 m/s², and it's the biggest among the few updates around it. A tap is light: in the hand recordings, read every 3 ms as the app does, taps peaked from 3.45 to 22 m/s². A spike is the change in speed divided by the time between reads, so the same tap measures lower the slower KnockThru reads.
+1. The spike is at least 3.3 m/s², and it's the biggest among the few updates around it. A tap is light: in the finger recordings, read every 3 ms as the app does, taps peaked from 3.45 to 22 m/s². A spike is the change in speed divided by the time between reads, so the same tap measures lower the slower KnockThru reads.
 2. No controller spiked by 20 m/s² or more (or the headset knock strength, if that's set lower) within 40 ms of it. If one did, it's a controller knock, and the controller rules decide.
 3. The tap didn't change how the head was moving. A tap is a short jolt that leaves the head going the way it already was, so KnockThru compares the headset's velocity 40 ms after the spike with where its own trend over the 80 ms before says it should be. That has to stay under 0.1 m/s. What matters is the change, not the speed: tapping while you walk or turn is fine, even though the head is moving at up to 0.55 m/s, because the head keeps its course through the tap. Lifting, reseating, or pushing the headset changes that course.
-4. The headset also jolted in rotation, by at least 55 rad/s² within 10 ms of the spike (taps: 56 to 353 rad/s²). A hand knock has no second device, so this rotation jolt backs it up.
+4. The headset also jolted in rotation, by at least 55 rad/s² within 10 ms of the spike (taps: 56 to 353 rad/s²). A finger tap has no second device, so this rotation jolt backs it up.
 
-Knocking with the hand that holds a controller jolts the controller, so that counts as a headset knock. Hand knocks follow the same rules for sets as headset knocks do, including the 105 ms gap, and one more: the knocks of a set must be of similar strength. The weakest has to reach 0.4 (`hand_even`) of the strongest. Pushing or reseating the headset gives a strong spike and then, as it settles, a weak one that can pass every check above; in the recordings those pairs came out at 0.22 and 0.35, while 122 real doubles and 12 triples never went under 0.45. That's a margin of about 0.05 either way, and the triples all come from one recording, so a triple with a much lighter middle tap may not count. This rule is what lets the spike threshold sit as low as 3.3 m/s² for soft taps. The debug view calls such a set "Uneven knocks".
+Knocking with the hand that holds a controller jolts the controller, so that counts as a headset knock. Finger taps follow the same rules for sets as headset knocks do, including the 105 ms gap, and one more: the knocks of a set must be of similar strength. The weakest has to reach 0.4 (`finger_even`) of the strongest. Pushing or reseating the headset gives a strong spike and then, as it settles, a weak one that can pass every check above; in the recordings those pairs came out at 0.22 and 0.35, while 122 real doubles and 12 triples never went under 0.45. That's a margin of about 0.05 either way, and the triples all come from one recording, so a triple with a much lighter middle tap may not count. This rule is what lets the spike threshold sit as low as 3.3 m/s² for soft taps. The debug view calls such a set "Uneven knocks".
 
 A spike measured across a gap of more than 8 ms between two headset reads never counts, and the debug view says it wasn't tracked. Tap reads leave gaps under 7 ms in every recording, while KnockThru reads only every 10 or 50 ms when taps aren't being read fast, such as while paused, and a spike across such a gap is a head movement.
 
-Hand knocks are off by default, because KnockThru has to read the headset every 3 ms for them while the headset is in use. Read every 3 ms, a Frame measured 346 wakeups a second and 0.60% of one CPU core while worn, against 20 and 0.05% with them off. With the headset taken off, KnockThru looks for no knocks at all, so they cost nothing then (see [How the app works](how-the-app-works.md)). To turn them on, use **Tap on headset** on the dashboard tab, or add `hand` to `knock_types` in [Settings](settings.md).
+Finger taps are off by default, because KnockThru has to read the headset every 3 ms for them while the headset is in use. Read every 3 ms, a Frame measured 346 wakeups a second and 0.60% of one CPU core while worn, against 20 and 0.05% with them off. With the headset taken off, KnockThru looks for no knocks at all, so they cost nothing then (see [How the app works](how-the-app-works.md)). To turn them on, use **Tap on headset** on the dashboard tab, or add `finger` to `knock_types` in [Settings](settings.md).
 
 ## From knocks to a double or a triple
 
@@ -90,7 +90,7 @@ The 350 ms wait, plus the 50 ms it takes to judge the last knock, is why passthr
 
 ## Changing the thresholds
 
-You can change any number on this page in `~/.config/knockthru/config.json`, under `detector`. For example, this makes surface knocks need a harder spike. The hand knock numbers are `hand_peak`, `hand_spin`, `hand_jolt`, `hand_even`, and `hand_controller_quiet`.
+You can change any number on this page in `~/.config/knockthru/config.json`, under `detector`. For example, this makes surface knocks need a harder spike. The finger tap numbers are `finger_peak`, `finger_spin`, `finger_jolt`, `finger_even`, and `finger_controller_quiet`.
 
 ```json
 {

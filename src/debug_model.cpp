@@ -66,7 +66,7 @@ const char* kind_word(KnockKind kind) {
     case KnockKind::Together: return "Together";
     case KnockKind::Surface: return "Surface";
     case KnockKind::Headset: return "Headset";
-    case KnockKind::Hand: return "Hand";
+    case KnockKind::Finger: return "Finger";
     }
     return "";
 }
@@ -82,7 +82,7 @@ std::string set_title(const Sequence& sequence) {
 std::string spike_detail(const Candidate& c) {
     switch (c.verdict) {
     case Verdict::BelowPeak: {
-        const int decimals = c.threshold < 10 ? 1 : 0; // hand thresholds are single digits
+        const int decimals = c.threshold < 10 ? 1 : 0; // finger thresholds are single digits
         return number(c.knock.peak, decimals) + " m/s² (min " + number(c.threshold, decimals) + ")";
     }
     case Verdict::FastBefore:

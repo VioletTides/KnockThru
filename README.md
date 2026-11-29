@@ -31,12 +31,12 @@ With **Tap on headset** on, the same replay also runs the tap recordings:
 
 | Recording | Result |
 | --- | --- |
-| `hand`: 21 doubles tapped on the side of the headset, controllers on the table | 21 doubles, nothing else |
-| `hand-soft`: about 23 doubles of the softest taps that should count | 22 doubles, nothing else |
-| `hand-soft2` and `hand-soft3`: about 20 soft doubles each, recorded after the thresholds were set | 19 and 19 doubles, nothing else |
-| `hand-mixed`: 12 doubles and 12 triples of taps | all 24 sets, in order |
-| `hand-sway`: about 30 doubles while walking and turning | 29 doubles, nothing else |
-| `hand-noise`, `hand-handling`, `hand-handling2` and `hand-idle`: 240 s of looking around, nodding, shaking the head, fitting or pushing the headset, and sitting still | 0 actions |
+| `finger`: 21 doubles tapped on the side of the headset, controllers on the table | 21 doubles, nothing else |
+| `finger-soft`: about 23 doubles of the softest taps that should count | 22 doubles, nothing else |
+| `finger-soft2` and `finger-soft3`: about 20 soft doubles each, recorded after the thresholds were set | 19 and 19 doubles, nothing else |
+| `finger-mixed`: 12 doubles and 12 triples of taps | all 24 sets, in order |
+| `finger-sway`: about 30 doubles while walking and turning | 29 doubles, nothing else |
+| `finger-noise`, `finger-handling`, `finger-handling2` and `finger-idle`: 240 s of looking around, nodding, shaking the head, fitting or pushing the headset, and sitting still | 0 actions |
 
 With taps on, `play`, `noise`, `straps`, and every controller recording keep the results above, and no tap counts in any of them. A tap is judged by whether it changes how the head is moving, not by how fast the head goes, so tapping while you walk or turn your head still works: in the sway recording the head moved at up to 0.72 m/s and 29 of about 30 taps were heard.
 
@@ -112,7 +112,7 @@ A [Tap on headset](#tap-on-headset) knock never buzzes, because the controllers 
 
 ### Tap on headset
 
-You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a hand knock. It's off by default, because KnockThru has to read the headset every 3 ms to hear it, which costs some battery. To turn it on, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or add `hand` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
+You can also tap the side of the headset with a finger or your knuckles, with no controller. The settings file and the docs call this a finger tap. It's off by default, because KnockThru has to read the headset every 3 ms to hear it, which costs some battery. To turn it on, press **Tap on headset** on the [dashboard tab](#the-dashboard-tab), or add `finger` to `knock_types` in the [settings file](docs/settings.md). Then [calibrate](#calibrate) it. Set the controllers down first, or hold both in one hand, because a controller that gets knocked turns it into a headset knock.
 
 If Tap on headset misses your taps or hears taps you didn't make, please [report it](#report-a-problem).
 
@@ -189,7 +189,7 @@ The rest needs a terminal on the Frame: Konsole, or SSH from a PC.
 <install folder>/knockthru --calibrate together
 ```
 
-Use `together`, `surface`, `headset`, or `hand`. Knock 10 times within 90 s. Each knock KnockThru hears gives one buzz. The new threshold goes to `~/.config/knockthru/calibration.json`, and the running app picks it up within 2 s.
+Use `together`, `surface`, `headset`, or `finger`. Knock 10 times within 90 s. Each knock KnockThru hears gives one buzz. The new threshold goes to `~/.config/knockthru/calibration.json`, and the running app picks it up within 2 s.
 
 </details>
 

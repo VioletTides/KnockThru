@@ -48,18 +48,18 @@ struct KindCalibration {
     double peak = 0; // m/s^2
     double approach = 0; // m/s, the slowest approach that counts
     std::vector<double> peaks, speeds; // the recorded knocks
-    double spin = 0; // rad/s^2, the slowest rotation that counts. Hand knocks only
-    std::vector<double> spins; // the recorded knocks' rotation, hand knocks only
+    double spin = 0; // rad/s^2, the slowest rotation that counts. Finger taps only
+    std::vector<double> spins; // the recorded knocks' rotation, finger taps only
 };
 
 struct Calibration {
-    std::optional<KindCalibration> surface, together, headset, hand;
+    std::optional<KindCalibration> surface, together, headset, finger;
     std::optional<KindCalibration>& operator[](KnockKind kind) {
         switch (kind) {
         case KnockKind::Surface: return surface;
         case KnockKind::Together: return together;
         case KnockKind::Headset: return headset;
-        case KnockKind::Hand: return hand;
+        case KnockKind::Finger: return finger;
         }
         return headset;
     }

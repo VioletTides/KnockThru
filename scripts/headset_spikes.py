@@ -6,15 +6,15 @@ Usage: python3 -I scripts/headset_spikes.py FILE.csv.gz [--min 25] [--every N] [
 Each line is one headset spike: time, linear spike (m/s^2, |dv|/dt between
 consecutive changed samples), the largest rotation spike within +-10 ms
 (rad/s^2, |dw|/dt), headset speed 30 ms before and after (m/s), how far the
-head's velocity goes from its own trend across the spike (m/s, what hand_jolt
+head's velocity goes from its own trend across the spike (m/s, what finger_jolt
 sets), and the largest controller spike within +-40 ms (blank with
 --no-controllers). Spikes closer than 80 ms merge. --every N keeps every Nth
 headset row, to simulate a slower pose read. The last lines give min, median,
 max per column.
 
-To record a new file on the Frame (a hand knocking the side of the headset):
-    knockthru --detect --save hand.csv --seconds 60
-then gzip hand.csv and pass it here.
+To record a new file on the Frame (a finger tapping the side of the headset):
+    knockthru --detect --save finger.csv --seconds 60
+then gzip finger.csv and pass it here.
 """
 import argparse
 import bisect

@@ -88,7 +88,7 @@ private:
 };
 
 // Samples poses every millisecond on its own thread, or slower at the rates PoseRate picks while the
-// controllers are still or off, unless hand knocks read fast. While asleep, with the headset off, it
+// controllers are still or off, unless finger taps read fast. While asleep, with the headset off, it
 // reads nothing. Knock strength is the velocity change between samples over the time between them, so a
 // main loop busy drawing the panel would stretch those gaps and garble the strength.
 class PoseThread {
@@ -108,10 +108,10 @@ public:
         samples.swap(samples_);
     }
 
-    // Hand knocks need the headset read every 3 ms even with the controllers still or off. The app turns
+    // Finger taps need the headset read every 3 ms even with the controllers still or off. The app turns
     // this off while the headset is idle or KnockThru is paused, unless calibration, a report recording or
     // the tour needs it.
-    void set_hand(bool on) { hand_ = on; }
+    void set_finger(bool on) { finger_ = on; }
     // While the headset is off, nothing reads poses: the thread only wakes every 100 ms to see whether it
     // is back.
     void set_asleep(bool on) { asleep_ = on; }
@@ -146,7 +146,7 @@ private:
                 ++controllers;
                 fastest = std::max(fastest, norm(read[i].velocity));
             }
-            rate.hand = hand_;
+            rate.finger = finger_;
             ticker.tick(rate.next(t, controllers, fastest), now);
         }
     }
@@ -154,7 +154,7 @@ private:
     std::mutex mutex_;
     std::vector<PoseSample> samples_;
     std::atomic<bool> stop_{false};
-    std::atomic<bool> hand_{false};
+    std::atomic<bool> finger_{false};
     std::atomic<bool> asleep_{false};
     std::thread thread_; // last, so it starts after the members it uses
 };

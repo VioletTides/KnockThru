@@ -49,10 +49,11 @@ const std::pair<const char*, Member> kDetectorMembers[] = {
     {"controller_peak", &DetectorConfig::controller_peak},
     {"confirmed_peak", &DetectorConfig::confirmed_peak}, {"partner_peak", &DetectorConfig::partner_peak},
     {"headset_peak", &DetectorConfig::headset_peak},
-    {"headset_knock_peak", &DetectorConfig::headset_knock_peak}, {"hand_peak", &DetectorConfig::hand_peak},
-    {"hand_spin", &DetectorConfig::hand_spin}, {"hand_jolt", &DetectorConfig::hand_jolt},
-    {"hand_controller_quiet", &DetectorConfig::hand_controller_quiet},
-    {"hand_even", &DetectorConfig::hand_even}, {"max_speed_after", &DetectorConfig::max_speed_after},
+    {"headset_knock_peak", &DetectorConfig::headset_knock_peak},
+    {"finger_peak", &DetectorConfig::finger_peak}, {"finger_spin", &DetectorConfig::finger_spin},
+    {"finger_jolt", &DetectorConfig::finger_jolt},
+    {"finger_controller_quiet", &DetectorConfig::finger_controller_quiet},
+    {"finger_even", &DetectorConfig::finger_even}, {"max_speed_after", &DetectorConfig::max_speed_after},
     {"surface_speed_after", &DetectorConfig::surface_speed_after},
     {"max_speed_before", &DetectorConfig::max_speed_before},
     {"surface_speed_before", &DetectorConfig::surface_speed_before},
@@ -81,8 +82,8 @@ std::optional<CalibratedKey> calibrated_key(const std::string& key) {
     if (key == "controller_peak") return CalibratedKey{KnockKind::Surface, &KindCalibration::peak};
     if (key == "confirmed_peak") return CalibratedKey{KnockKind::Together, &KindCalibration::peak};
     if (key == "headset_knock_peak") return CalibratedKey{KnockKind::Headset, &KindCalibration::peak};
-    if (key == "hand_peak") return CalibratedKey{KnockKind::Hand, &KindCalibration::peak};
-    if (key == "hand_spin") return CalibratedKey{KnockKind::Hand, &KindCalibration::spin};
+    if (key == "finger_peak") return CalibratedKey{KnockKind::Finger, &KindCalibration::peak};
+    if (key == "finger_spin") return CalibratedKey{KnockKind::Finger, &KindCalibration::spin};
     return std::nullopt;
 }
 
@@ -98,7 +99,7 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             config.detector.enabled.fill(false);
             for (const auto& name : value) {
                 const auto kind = name.is_string() ? parse_knock_kind(name.get<std::string>()) : std::nullopt;
-                if (!kind) fail("knock_types accepts together, surface, headset, and hand");
+                if (!kind) fail("knock_types accepts together, surface, headset, and finger");
                 config.detector.enabled[static_cast<int>(*kind)] = true;
             }
         } else if (key == "blocked_apps") {
@@ -115,7 +116,7 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             // {"surface": {"2": "passthrough", "3": "perf_graph"}}. Missing kinds and counts keep their
             // default.
             const auto bad = [&] {
-                fail("knock_actions maps together, surface, headset, or hand to counts 2 and 3, each "
+                fail("knock_actions maps together, surface, headset, or finger to counts 2 and 3, each "
                      "passthrough, style, perf_graph, or none");
             };
             if (!value.is_object()) bad();
@@ -134,14 +135,14 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
                     config.knock_actions.set(*kind, count, *action);
                 }
             }
-            // Files written before hand knocks list three kinds. Hand follows them when they agree.
-            if (!value.contains("hand"))
+            // Files written before finger taps list three kinds. Finger follows them when they agree.
+            if (!value.contains("finger"))
                 for (const int count : kKnockCounts) {
                     const auto& actions = config.knock_actions;
                     const auto action = actions.get(KnockKind::Together, count);
                     if (actions.get(KnockKind::Surface, count) == action
                         && actions.get(KnockKind::Headset, count) == action)
-                        config.knock_actions.set(KnockKind::Hand, count, action);
+                        config.knock_actions.set(KnockKind::Finger, count, action);
                 }
         } else if (key == "debug_port") {
             if (!value.is_number_integer() || value < 1 || value > 65535)
@@ -424,12 +425,12 @@ void apply_calibration(
         mark("headset_knock_peak");
         approach(KnockKind::Headset, *headset);
     }
-    if (const auto& hand = copy[KnockKind::Hand]) {
-        detector.hand_peak = hand->peak;
-        mark("hand_peak");
-        detector.hand_spin = std::max(hand->spin, Calibrator::kSpinFloor);
-        mark("hand_spin");
-        detector.min_approach[static_cast<int>(KnockKind::Hand)] = 0; // hand knocks have no approach check
+    if (const auto& finger = copy[KnockKind::Finger]) {
+        detector.finger_peak = finger->peak;
+        mark("finger_peak");
+        detector.finger_spin = std::max(finger->spin, Calibrator::kSpinFloor);
+        mark("finger_spin");
+        detector.min_approach[static_cast<int>(KnockKind::Finger)] = 0; // finger taps have no approach check
     }
 }
 

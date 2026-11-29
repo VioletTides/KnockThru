@@ -142,7 +142,7 @@ void feed_tests() {
     auto light_tap = spike(Verdict::BelowPeak, 3.6);
     light_tap.threshold = 4;
     model.add_candidate(light_tap);
-    check(model.feed().back().detail == "3.6 m/s² (min 4.0)", "a hand threshold shows one decimal");
+    check(model.feed().back().detail == "3.6 m/s² (min 4.0)", "a finger threshold shows one decimal");
 
     model.add_candidate(spike(Verdict::FastBefore, 80, static_cast<int>(Device::Left)));
     check(model.feed().back().title == "Left controller" && model.feed().back().verdict == "Came in too fast",
@@ -200,7 +200,7 @@ void feed_tests() {
         model.add_set(set(verdict, 2), SetOutcome::NoAction, KnockAction::None);
         check(model.feed().back().verdict == word, std::string("sequence verdict reads ") + word);
     }
-    auto uneven = set(SequenceVerdict::Uneven, 2, KnockKind::Hand);
+    auto uneven = set(SequenceVerdict::Uneven, 2, KnockKind::Finger);
     uneven.knocks.back().peak = 20;
     model.add_set(uneven, SetOutcome::NoAction, KnockAction::None);
     check(model.feed().back().detail == "weakest knock 25% of the strongest", "Uneven detail");

@@ -378,10 +378,10 @@ void App::run() {
         // reading while idle. Only a tour the panel shows, as practice needs, so one left open doesn't keep
         // reads going.
         const bool guided = calibrator_ || recording_ || (tour_ && panel_ && panel_->visible());
-        const bool taps = detector_.config().enabled[static_cast<int>(KnockKind::Hand)];
-        const bool hand = taps && (guided || (!config_.paused && !idle));
+        const bool taps = detector_.config().enabled[static_cast<int>(KnockKind::Finger)];
+        const bool finger = taps && (guided || (!config_.paused && !idle));
         poses_.set_asleep(idle && !guided);
-        poses_.set_hand(hand);
+        poses_.set_finger(finger);
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);
@@ -409,7 +409,7 @@ void App::run() {
         // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
         // pulse spacing.
         // A view transition gets 1 ms, so each frame lands close to the display's.
-        // With no controller tracked, as in standby, only a hand knock can start, and the pose thread keeps
+        // With no controller tracked, as in standby, only a finger tap can start, and the pose thread keeps
         // reading meanwhile, so 100 ms is enough until a knock opens a sequence. With the headset off it
         // reads nothing, and 100 ms is how soon the loop notices the headset is back.
         // Then 20 ms: the next tap comes about 250 ms later, and the action waits 350 ms after the last one.
@@ -679,13 +679,13 @@ void App::start_calibration(KnockKind kind, double t) {
     calibration_->wanted = Calibrator::kWanted;
     calibration_->started_t = t;
     // Reads the sound files now, not in the middle of the recording.
-    if (kind == KnockKind::Hand && config_.sounds)
+    if (kind == KnockKind::Finger && config_.sounds)
         for (const auto sound : {Sound::Positive, Sound::Negative, Sound::Achievement})
             sound_available(sound);
     // Passthrough shows where to set the controllers down. Unknown or on: left alone. A switch back from
     // the last calibration, pending or running, means it was off, so this one turns it on again.
     const bool restoring = passthrough_target_ == false || room_view_job_target_ == false;
-    if (kind == KnockKind::Hand && (state_.room_view == false || restoring)) {
+    if (kind == KnockKind::Finger && (state_.room_view == false || restoring)) {
         passthrough_target_ = true;
         calibration_passthrough_ = true;
         check_passthrough_ = !restoring;
@@ -812,7 +812,7 @@ Handled App::handle_knocks(
         // The try step judges knocks at the new threshold and never switches passthrough.
         const bool passed = event->kind == calibrator_->kind() && event->count == 2;
         calibration_->trial_passed = passed;
-        const std::string name = event->kind == KnockKind::Hand
+        const std::string name = event->kind == KnockKind::Finger
             ? "a tap on the headset"
             : std::string("a ") + to_string(event->kind) + " knock";
         calibration_->trial_heard = name + " " + count_word(event->count);
@@ -1304,7 +1304,7 @@ void App::play_click() {
 }
 
 void App::calibration_feedback(KnockKind kind, std::optional<Sound> sound, int buzzes, double t) {
-    if (kind == KnockKind::Hand && config_.sounds && sound_available(sound.value_or(Sound::Positive))) {
+    if (kind == KnockKind::Finger && config_.sounds && sound_available(sound.value_or(Sound::Positive))) {
         if (sound) play_sound(*sound);
         return;
     }
@@ -1364,7 +1364,7 @@ bool App::toggle_room_view(const std::string& why, bool buzz) {
 // One buzz after a double, two after a triple, three on failure. A tap knock never buzzes: the controllers
 // may be on the table, and Steam or KnockThru clicks for the change. Returns whether the action started.
 bool App::run_action(KnockAction action, const KnockEvent& event, const std::string& why, double t) {
-    const bool buzz = event.kind != KnockKind::Hand;
+    const bool buzz = event.kind != KnockKind::Finger;
     const int buzzes = event.count - 1;
     const auto tick_tour = [&] {
         if (!tour_) return;

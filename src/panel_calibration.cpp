@@ -91,7 +91,7 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks) {
         const float h = 130, cx = 170, cy = 120, hw = 160, hx = cx + 70, edge = hx - hw / 2;
         burst(canvas_, X(edge), Y(cy), played, s);
         draw_sprite(canvas_, sprites::kHeadset, X(hx), Y(cy), hw / sprites::kHeadset.aspect * s, 0);
-        if (kind == KnockKind::Hand) {
+        if (kind == KnockKind::Finger) {
             // The fingertip taps the headset's edge, with no controller.
             draw_sprite(canvas_, sprites::kHand, X(edge - 30 * gap), Y(cy), 80 * s, 0);
         } else {
@@ -173,11 +173,11 @@ void Panel::learn_screen(const PanelState& state) {
     canvas_.text(bold_, "Wait for the ring, then knock once", x, 190, 36, kText);
     float y = 250;
     // A Tap on headset calibration plays a sound for each counted knock instead of buzzing.
-    const bool sound = learn_kind_ == KnockKind::Hand && state.sounds;
+    const bool sound = learn_kind_ == KnockKind::Finger && state.sounds;
     std::vector<std::string> lines{kKindOnce[k], "Hold still while the ring fills",
         sound ? "Do it 10 times, one sound per knock" : "Do it 10 times, one buzz per knock",
         "Knock as hard as you would to switch passthrough"};
-    if (learn_kind_ == KnockKind::Hand)
+    if (learn_kind_ == KnockKind::Finger)
         lines.insert(lines.begin() + 1,
             {"Or hold both controllers in one hand", "Passthrough turns on while you calibrate"});
     for (const auto& line : lines) {
@@ -206,13 +206,13 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     canvas_.text(regular_, std::to_string(view.seconds_left) + " s left", kWidth - kMargin, 190, 28, kDim,
         Align::Right);
 
-    // One bar per knock above its dot, by how fast the controller moved into it, or for hand knocks
+    // One bar per knock above its dot, by how fast the controller moved into it, or for finger taps
     // by how hard the headset rotated. A full bar is 2 m/s, a little faster than the hardest recorded
-    // knocks, or 500 rad/s^2, above the hardest recorded hand knock's 373.
-    const bool hand = view.kind == KnockKind::Hand;
-    const auto& strengths = hand ? view.spins : view.speeds;
-    const double full = hand ? 500 : 2.0;
-    if (hand) canvas_.text(regular_, "Rotation", x, 262, 24, kDim);
+    // knocks, or 500 rad/s^2, above the hardest recorded finger tap's 373.
+    const bool finger = view.kind == KnockKind::Finger;
+    const auto& strengths = finger ? view.spins : view.speeds;
+    const double full = finger ? 500 : 2.0;
+    if (finger) canvas_.text(regular_, "Rotation", x, 262, 24, kDim);
     const float since = static_cast<float>(now_ - view.counted_t);
     const float base = 470, tallest = 180, spacing = 64, r = 18;
     for (int i = 0; i < view.wanted; ++i) {

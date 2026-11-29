@@ -22,7 +22,7 @@ struct CalibrationView {
     KnockKind kind = KnockKind::Together;
     Phase phase = Phase::Recording;
     int wanted = 10, seconds_left = 0;
-    // Counted knocks, oldest first: m/s^2, then m/s, or rad/s^2 for hand knocks.
+    // Counted knocks, oldest first: m/s^2, then m/s, or rad/s^2 for finger taps.
     std::vector<double> peaks, speeds, spins;
     double started_t = -1;
     double counted_t = -1;

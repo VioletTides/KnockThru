@@ -58,11 +58,12 @@ std::vector<KnockEvent> synthetic(const std::vector<double>& knock_times, Detect
 // `moving_head` it moves at a steady 0.5 m/s throughout. With `weak_last` the last knock jumps only
 // 0.02 m/s (20 m/s^2), as when the headset settles after a push. Fills `candidates` with every spike the
 // detector judged when given.
-std::vector<KnockEvent> synthetic_hand(const std::vector<double>& knock_times, bool controller_spike = false,
-    bool spin = true, bool on = true, std::deque<Candidate>* candidates = nullptr, bool moving_before = false,
-    bool moving_head = false, bool weak_last = false) {
+std::vector<KnockEvent> synthetic_finger(const std::vector<double>& knock_times,
+    bool controller_spike = false, bool spin = true, bool on = true,
+    std::deque<Candidate>* candidates = nullptr, bool moving_before = false, bool moving_head = false,
+    bool weak_last = false) {
     DetectorConfig config;
-    config.enabled[static_cast<int>(KnockKind::Hand)] = on;
+    config.enabled[static_cast<int>(KnockKind::Finger)] = on;
     KnockDetector detector(config);
     detector.set_explain(candidates != nullptr);
     std::vector<KnockEvent> events;
@@ -136,47 +137,47 @@ void synthetic_tests() {
     slow.min_approach[static_cast<int>(KnockKind::Surface)] = 2;
     check(verdicts({1.0, 1.25}, slow) == std::vector<V>{V::TooSlow}, "a slow double is too slow");
 
-    // Both controllers are tracked and still, with 1 mm/s of jitter, so a hand knock must pass them.
-    events = synthetic_hand({1.0, 1.25});
-    check(events.size() == 1 && events[0].count == 2 && events[0].kind == KnockKind::Hand,
-        "synthetic: two hand knocks are a hand double");
-    check(synthetic_hand({1.0, 1.25}, false, true, false).empty(), "synthetic: hand knocks off do nothing");
+    // Both controllers are tracked and still, with 1 mm/s of jitter, so a finger tap must pass them.
+    events = synthetic_finger({1.0, 1.25});
+    check(events.size() == 1 && events[0].count == 2 && events[0].kind == KnockKind::Finger,
+        "synthetic: two finger taps are a finger double");
+    check(synthetic_finger({1.0, 1.25}, false, true, false).empty(), "synthetic: finger taps off do nothing");
     std::deque<Candidate> candidates;
-    // The 1 mm/s jitter reaches the explain floor, half of hand_peak, so it shows up too. Anything that
-    // reaches hand_peak must be turned down for its rotation.
-    check(synthetic_hand({1.0, 1.25}, false, false, true, &candidates).empty()
+    // The 1 mm/s jitter reaches the explain floor, half of finger_peak, so it shows up too. Anything that
+    // reaches finger_peak must be turned down for its rotation.
+    check(synthetic_finger({1.0, 1.25}, false, false, true, &candidates).empty()
             && std::any_of(candidates.begin(), candidates.end(),
                 [](const Candidate& c) { return c.verdict == Verdict::NoSpin; })
             && std::all_of(candidates.begin(), candidates.end(),
                 [](const Candidate& c) {
-                    return c.verdict == Verdict::NoSpin || c.knock.peak < DetectorConfig{}.hand_peak;
+                    return c.verdict == Verdict::NoSpin || c.knock.peak < DetectorConfig{}.finger_peak;
                 }),
-        "synthetic: no rotation jolt is not a hand knock");
+        "synthetic: no rotation jolt is not a finger tap");
     candidates.clear();
-    check(synthetic_hand({1.0, 1.25}, false, true, true, &candidates, true).empty()
+    check(synthetic_finger({1.0, 1.25}, false, true, true, &candidates, true).empty()
             && std::any_of(candidates.begin(), candidates.end(),
                 [](const Candidate& c) { return c.verdict == Verdict::MovingHead; }),
-        "synthetic: a head that changes course is not a hand knock");
+        "synthetic: a head that changes course is not a finger tap");
     // A tap on a head that is already moving at a steady 0.5 m/s is still a tap: it leaves the head moving
     // as it was, which is how taps are told apart from handling since walking taps were recorded.
-    events = synthetic_hand({1.0, 1.25}, false, true, true, nullptr, false, true);
-    check(events.size() == 1 && events[0].kind == KnockKind::Hand && events[0].count == 2,
+    events = synthetic_finger({1.0, 1.25}, false, true, true, nullptr, false, true);
+    check(events.size() == 1 && events[0].kind == KnockKind::Finger && events[0].count == 2,
         "synthetic: taps count with the head moving steadily");
     // Both knocks count as knocks, so it's the set rule that turns the pair down.
     candidates.clear();
-    check(synthetic_hand({1.0, 1.25}, false, true, true, &candidates, false, false, true).empty()
+    check(synthetic_finger({1.0, 1.25}, false, true, true, &candidates, false, false, true).empty()
             && std::count_if(candidates.begin(), candidates.end(),
                    [](const Candidate& c) { return c.verdict == Verdict::Counted; })
                 == 2,
-        "synthetic: a strong tap then a weak one, as a headset settling after a push, is no hand double");
-    events = synthetic_hand({1.0, 1.25}, true);
+        "synthetic: a strong tap then a weak one, as a headset settling after a push, is no finger double");
+    events = synthetic_finger({1.0, 1.25}, true);
     check(std::none_of(events.begin(), events.end(),
-              [](const KnockEvent& event) { return event.kind == KnockKind::Hand; }),
+              [](const KnockEvent& event) { return event.kind == KnockKind::Finger; }),
         "synthetic: a controller spike makes it a headset knock");
     check(events.size() == 1 && events[0].kind == KnockKind::Headset,
         "synthetic: a controller spike makes it a headset double");
-    check(synthetic_hand({1.0, 1.25}).size() == 1,
-        "synthetic: controllers held still do not block a hand knock");
+    check(synthetic_finger({1.0, 1.25}).size() == 1,
+        "synthetic: controllers held still do not block a finger tap");
 }
 
 // A spike after which the controller keeps moving is not a knock.
@@ -201,13 +202,13 @@ void moving_after_test() {
 }
 
 // With the headset idle, the app reads it every 50 ms with no controller tracked, or every 10 ms with still
-// controllers, even with hand knocks on. Two head jolts across those slow reads must not make a hand double,
-// and taps once 1 ms reads resume must still count. A 7 ms read stall before the second tap must not
+// controllers, even with finger taps on. Two head jolts across those slow reads must not make a finger
+// double, and taps once 1 ms reads resume must still count. A 7 ms read stall before the second tap must not
 // lose it either, though the sample after the tap, 1 ms later, is the one that counts there.
-void slow_read_hand_test() {
+void slow_read_finger_test() {
     for (const int slow_ms : {50, 10}) {
         DetectorConfig config;
-        config.enabled[static_cast<int>(KnockKind::Hand)] = true;
+        config.enabled[static_cast<int>(KnockKind::Finger)] = true;
         KnockDetector detector(config);
         std::vector<KnockEvent> events;
         int reads = 0;
@@ -229,20 +230,20 @@ void slow_read_hand_test() {
             const bool tap = ms == 2000 || ms == 2250;
             push(ms / 1000.0, tap ? 0.12 : 0, tap ? 1.5 : 0);
         }
-        check(events.size() == 1 && events[0].kind == KnockKind::Hand && events[0].count == 2
+        check(events.size() == 1 && events[0].kind == KnockKind::Finger && events[0].count == 2
                 && events[0].t >= 2,
             "slow reads every " + std::to_string(slow_ms)
-                + " ms: head jolts across them make no hand double, taps after fast reads resume do");
+                + " ms: head jolts across them make no finger double, taps after fast reads resume do");
     }
 }
 
 // While the headset is off, the app reads no poses at all but keeps polling the detector. A double tapped
 // just before it comes off must finish then, not when it goes back on, nothing may come of the gap, and
-// a hand double and a surface double after it must count. This covers the detector only; the app's
+// a finger double and a surface double after it must count. This covers the detector only; the app's
 // switch to asleep (App::run, PoseThread) needs OpenVR and is checked on the Frame.
 void asleep_gap_test() {
     DetectorConfig config;
-    config.enabled[static_cast<int>(KnockKind::Hand)] = true;
+    config.enabled[static_cast<int>(KnockKind::Finger)] = true;
     KnockDetector detector(config);
     std::vector<std::pair<double, KnockEvent>> events; // poll time, event
     int reads = 0;
@@ -267,11 +268,11 @@ void asleep_gap_test() {
     for (int ms = 900; ms < 3000; ms += 100) poll(ms / 1000.0); // asleep: no reads, a poll every 100 ms
     const auto asleep = events.size();
     awake(3000, 7000, {4000, 4250}, {5500, 5750});
-    check(asleep == 1 && events[0].second.kind == KnockKind::Hand && events[0].first < 1.3,
+    check(asleep == 1 && events[0].second.kind == KnockKind::Finger && events[0].first < 1.3,
         "asleep: a double tapped just before the headset came off finishes while it is off");
-    check(events.size() == 3 && events[1].second.kind == KnockKind::Hand && events[1].second.t > 4
+    check(events.size() == 3 && events[1].second.kind == KnockKind::Finger && events[1].second.t > 4
             && events[2].second.kind == KnockKind::Surface && events[2].second.count == 2,
-        "asleep: nothing comes of the gap, and a hand and a surface double after it count");
+        "asleep: nothing comes of the gap, and a finger and a surface double after it count");
 }
 
 struct Row {
@@ -368,9 +369,9 @@ std::optional<PoseRate> test_rate() {
 // picks. Each read returns the latest pose of each device, stamped with the
 // read time. The recordings keep only changed controller poses, so a read
 // between two of them returns the earlier one again, as SteamVR does.
-std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, bool hand = false) {
+std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, bool finger = false) {
     auto rate = test_rate();
-    if (rate) rate->hand = hand;
+    if (rate) rate->finger = finger;
     std::array<std::optional<Row>, 3> latest;
     std::vector<Row> out;
     double next = -1e9;
@@ -443,20 +444,20 @@ void pose_rate_tests() {
 
     PoseRate rate;
     check(rate.next(0, 0, 0) == rate.idle && rate.next(1, 1, 0) == rate.still,
-        "with hand knocks off, the headset alone reads idle and a still controller reads still");
-    rate.hand = true;
+        "with finger taps off, the headset alone reads idle and a still controller reads still");
+    rate.finger = true;
     check(rate.next(2, 0, 0) == std::chrono::milliseconds(3)
             && rate.next(3, 1, 0) == std::chrono::milliseconds(3),
-        "with hand knocks on, the headset alone and a still controller read every 3 ms");
-    check(rate.next(4, 1, 1) == rate.fast, "with hand knocks on, a moving controller still reads fast");
+        "with finger taps on, the headset alone and a still controller read every 3 ms");
+    check(rate.next(4, 1, 1) == rate.fast, "with finger taps on, a moving controller still reads fast");
 
-    const auto hand_read = as_read(rows, nullptr, true);
-    check(reads_between(hand_read, 0, 1) >= 325 && reads_between(hand_read, 0, 1) <= 340,
-        "with hand knocks on, the headset alone reads at 333 Hz: "
-            + std::to_string(reads_between(hand_read, 0, 1)));
-    check(reads_between(hand_read, 1.05, 1.4) >= 110 && reads_between(hand_read, 1.05, 1.4) <= 120,
-        "with hand knocks on, a still controller reads at 333 Hz: "
-            + std::to_string(reads_between(hand_read, 1.05, 1.4)));
+    const auto finger_read = as_read(rows, nullptr, true);
+    check(reads_between(finger_read, 0, 1) >= 325 && reads_between(finger_read, 0, 1) <= 340,
+        "with finger taps on, the headset alone reads at 333 Hz: "
+            + std::to_string(reads_between(finger_read, 0, 1)));
+    check(reads_between(finger_read, 1.05, 1.4) >= 110 && reads_between(finger_read, 1.05, 1.4) <= 120,
+        "with finger taps on, a still controller reads at 333 Hz: "
+            + std::to_string(reads_between(finger_read, 1.05, 1.4)));
 }
 
 // KNOCKTHRU_TEST_SET="controller_peak=60,max_speed_after=0.4" overrides
@@ -476,9 +477,9 @@ DetectorConfig test_config() {
     std::string item;
     while (std::getline(list, item, ',')) {
         const auto eq = item.find('=');
-        // hand=1 turns on hand knocks, which are off by default, to replay Tap on headset recordings.
-        if (item.substr(0, eq) == "hand" && eq != std::string::npos) {
-            config.enabled[static_cast<int>(KnockKind::Hand)] = std::stod(item.substr(eq + 1)) != 0;
+        // finger=1 turns on finger taps, which are off by default, to replay Tap on headset recordings.
+        if (item.substr(0, eq) == "finger" && eq != std::string::npos) {
+            config.enabled[static_cast<int>(KnockKind::Finger)] = std::stod(item.substr(eq + 1)) != 0;
             continue;
         }
         double* const field = field_of(item.substr(0, eq));
@@ -506,8 +507,8 @@ std::vector<Row> without_controllers(std::vector<Row> rows) {
 
 // The rows the pose thread would push for a recording: a name in tests/data, or a path
 // to any .csv.gz recording.
-std::vector<Row> read_recording(const std::string& name, int* reads = nullptr, bool hand = false) {
-    return as_read(load(recording_path(name)), reads, hand);
+std::vector<Row> read_recording(const std::string& name, int* reads = nullptr, bool finger = false) {
+    return as_read(load(recording_path(name)), reads, finger);
 }
 
 // Feeds rows to a detector, with explain mode on if `explain`. `verbose` prints every knock, spike, sequence,
@@ -524,7 +525,7 @@ std::vector<KnockEvent> replay_rows(
             for (const auto& knock : detector.take_knocks())
                 std::cout << "    knock " << knock.t << " " << to_string(knock.kind) << " source "
                           << knock.source << " peak " << knock.peak
-                          << (knock.kind == KnockKind::Hand ? " spin " + std::to_string(knock.spin) : "")
+                          << (knock.kind == KnockKind::Finger ? " spin " + std::to_string(knock.spin) : "")
                           << "\n";
             for (const auto& c : detector.take_candidates())
                 std::cout << "    spike " << c.knock.t << " " << to_string(c.knock.kind) << " source "
@@ -545,13 +546,13 @@ std::vector<KnockEvent> replay_rows(
 }
 
 std::vector<KnockEvent> replay_events(const std::string& name, const DetectorConfig& config) {
-    const bool hand = config.enabled[static_cast<int>(KnockKind::Hand)];
-    return replay_rows(read_recording(name, nullptr, hand), config);
+    const bool finger = config.enabled[static_cast<int>(KnockKind::Finger)];
+    return replay_rows(read_recording(name, nullptr, finger), config);
 }
 
 std::map<std::string, int> replay(const std::string& name, const DetectorConfig& config = test_config()) {
     int reads = 0;
-    const auto rows = read_recording(name, &reads, config.enabled[static_cast<int>(KnockKind::Hand)]);
+    const auto rows = read_recording(name, &reads, config.enabled[static_cast<int>(KnockKind::Finger)]);
     std::map<std::string, int> counts;
     const auto events = replay_rows(rows, config);
     for (const auto& event : events)
@@ -617,71 +618,73 @@ void mixed_test() {
     check(right >= 20, "mixed: at least 20 of 24 right");
 }
 
-// The hand recordings: hand knocks with a finger or knuckles on the side of the headset, controllers on the
-// table, read every 3 ms as the app does with hand knocks on. hand-noise and hand-handling have none.
-void hand_replay_tests() {
-    std::cout << "hand knocks\n";
+// The finger recordings: finger taps with a finger or knuckles on the side of the headset, controllers on the
+// table, read every 3 ms as the app does with finger taps on. finger-noise and finger-handling have none.
+void finger_replay_tests() {
+    std::cout << "finger taps\n";
     auto config = test_config();
-    config.enabled[static_cast<int>(KnockKind::Hand)] = true;
+    config.enabled[static_cast<int>(KnockKind::Finger)] = true;
     auto off = config;
-    off.enabled[static_cast<int>(KnockKind::Hand)] = false;
+    off.enabled[static_cast<int>(KnockKind::Finger)] = false;
     // 21 doubles, normal strength, left side then right.
-    auto hand = replay("hand", config);
-    check(hand["handx2"] >= 19 && total(hand) == hand["handx2"],
-        "hand: at least 19 hand doubles, nothing else");
+    auto finger = replay("finger", config);
+    check(finger["fingerx2"] >= 19 && total(finger) == finger["fingerx2"],
+        "finger: at least 19 finger doubles, nothing else");
     const auto alone =
-        replay_rows(as_read(without_controllers(load(recording_path("hand"))), nullptr, true), config);
+        replay_rows(as_read(without_controllers(load(recording_path("finger"))), nullptr, true), config);
     check(alone.size() >= 19
             && std::all_of(alone.begin(), alone.end(),
-                [](const KnockEvent& event) { return event.kind == KnockKind::Hand && event.count == 2; }),
-        "hand without controllers: at least 19 hand doubles, nothing else");
+                [](const KnockEvent& event) { return event.kind == KnockKind::Finger && event.count == 2; }),
+        "finger without controllers: at least 19 finger doubles, nothing else");
     // About 23 doubles, the softest that should still count, and two more soft runs made later, which the
-    // thresholds were not tuned on. hand-soft3's taps are the lightest, from 3.45 m/s^2.
-    for (const auto& [name, least] : {std::pair{"hand-soft", 20}, {"hand-soft2", 17}, {"hand-soft3", 17}}) {
+    // thresholds were not tuned on. finger-soft3's taps are the lightest, from 3.45 m/s^2.
+    for (const auto& [name, least] :
+        {std::pair{"finger-soft", 20}, {"finger-soft2", 17}, {"finger-soft3", 17}}) {
         auto soft = replay(name, config);
-        check(soft["handx2"] >= least && total(soft) == soft["handx2"],
-            std::string(name) + ": at least " + std::to_string(least) + " hand doubles, nothing else");
+        check(soft["fingerx2"] >= least && total(soft) == soft["fingerx2"],
+            std::string(name) + ": at least " + std::to_string(least) + " finger doubles, nothing else");
     }
     // 30 doubles while walking and turning, so the head is moving at up to 0.55 m/s as each tap lands.
-    auto sway = replay("hand-sway", config);
-    check(sway["handx2"] >= 27 && total(sway) == sway["handx2"],
-        "hand-sway: at least 27 hand doubles with the head moving, nothing else");
+    auto sway = replay("finger-sway", config);
+    check(sway["fingerx2"] >= 27 && total(sway) == sway["fingerx2"],
+        "finger-sway: at least 27 finger doubles with the head moving, nothing else");
     // 12 doubles and 12 triples, alternating, so a miscounted set breaks the pattern.
-    const auto sets = replay_events("hand-mixed", config);
+    const auto sets = replay_events("finger-mixed", config);
     bool alternating = sets.size() >= 20;
     for (std::size_t i = 0; i < sets.size(); ++i)
-        alternating = alternating && sets[i].kind == KnockKind::Hand && sets[i].count == (i % 2 ? 3 : 2);
-    check(alternating, "hand-mixed: every set found in order, doubles and triples alternating, at least 20");
-    for (const auto* name : {"hand-noise", "hand-handling", "hand-handling2", "hand-idle"}) {
-        check(total(replay(name, config)) == 0, std::string(name) + ": no actions with hand on");
-        check(total(replay(name, off)) == 0, std::string(name) + ": no actions with hand off");
+        alternating = alternating && sets[i].kind == KnockKind::Finger && sets[i].count == (i % 2 ? 3 : 2);
+    check(
+        alternating, "finger-mixed: every set found in order, doubles and triples alternating, at least 20");
+    for (const auto* name : {"finger-noise", "finger-handling", "finger-handling2", "finger-idle"}) {
+        check(total(replay(name, config)) == 0, std::string(name) + ": no actions with finger on");
+        check(total(replay(name, off)) == 0, std::string(name) + ": no actions with finger off");
     }
-    check(total(replay("play", config)) == 0, "play: no hand actions with hand on");
-    check(total(replay("noise", config)) == 0, "noise: no hand actions with hand on");
-    check(total(replay("straps", config)) == 0, "straps: no hand actions with hand on");
-    // A stray hand knock next to a controller knock would spoil its set, so the controller recordings keep
-    // their bars with hand on.
+    check(total(replay("play", config)) == 0, "play: no finger actions with finger on");
+    check(total(replay("noise", config)) == 0, "noise: no finger actions with finger on");
+    check(total(replay("straps", config)) == 0, "straps: no finger actions with finger on");
+    // A stray finger tap next to a controller knock would spoil its set, so the controller recordings keep
+    // their bars with finger on.
     auto headset = replay("headset", config);
-    check(headset["handx2"] + headset["handx3"] == 0, "headset: no hand actions with hand on");
-    check(headset["headsetx2"] >= 15, "headset: headset doubles survive with hand on");
+    check(headset["fingerx2"] + headset["fingerx3"] == 0, "headset: no finger actions with finger on");
+    check(headset["headsetx2"] >= 15, "headset: headset doubles survive with finger on");
     auto together = replay("together", config);
-    check(together["togetherx2"] >= 18 && together["handx2"] + together["handx3"] == 0,
-        "together: at least 18 together doubles and no hand actions with hand on");
+    check(together["togetherx2"] >= 18 && together["fingerx2"] + together["fingerx3"] == 0,
+        "together: at least 18 together doubles and no finger actions with finger on");
     auto surface = replay("surface", config);
-    check(surface["surfacex2"] >= 16 && surface["handx2"] + surface["handx3"] == 0,
-        "surface: at least 16 surface doubles and no hand actions with hand on");
+    check(surface["surfacex2"] >= 16 && surface["fingerx2"] + surface["fingerx3"] == 0,
+        "surface: at least 16 surface doubles and no finger actions with finger on");
     auto fast = replay("fast", config);
     check(fast["togetherx2"] >= 12 && total(fast) == fast["togetherx2"],
-        "fast: at least 12 together doubles, nothing else, with hand on");
+        "fast: at least 12 together doubles, nothing else, with finger on");
     auto leg = replay("leg", config);
     check(leg["surfacex2"] + leg["surfacex3"] >= 14 && total(leg) == leg["surfacex2"] + leg["surfacex3"],
-        "leg: at least 14 surface actions, nothing else, with hand on");
+        "leg: at least 14 surface actions, nothing else, with finger on");
     auto leg_doubles = replay("leg-doubles", config);
     check(leg_doubles["surfacex2"] >= 23 && total(leg_doubles) == leg_doubles["surfacex2"],
-        "leg-doubles: at least 23 surface doubles, nothing else, with hand on");
+        "leg-doubles: at least 23 surface doubles, nothing else, with finger on");
     const auto [right, wrong] = mixed_score(config, true);
-    check(wrong == 0, "mixed: no wrong actions with hand on");
-    check(right >= 20, "mixed: at least 20 right actions with hand on");
+    check(wrong == 0, "mixed: no wrong actions with finger on");
+    check(right >= 20, "mixed: at least 20 right actions with finger on");
 }
 
 // The wearer knocked in pairs for all 45 s of each knock recording, about 20
@@ -714,7 +717,7 @@ void replay_tests() {
     check(total(replay("straps")) == 0, "straps: no actions");
     replay("mixed"); // mixed_score judges its actions. This runs its explain mode check.
     mixed_test();
-    hand_replay_tests();
+    finger_replay_tests();
 }
 
 // Runs a calibration of `kind` on the rows of a recording, as the app would.
@@ -732,7 +735,7 @@ Calibrator calibrate(const std::vector<Row>& rows, KnockKind kind) {
 
 // Counts the knocks a calibration of `kind` would take from a recording.
 int calibration_count(const std::string& name, KnockKind kind) {
-    const auto rows = read_recording(name, nullptr, true); // the app reads at the hand rate
+    const auto rows = read_recording(name, nullptr, true); // the app reads at the finger rate
     const int counted = calibrate(rows, kind).count();
     std::cout << "  calibrating " << to_string(kind) << " on " << name << ": " << counted << " counted\n";
     return counted;
@@ -766,7 +769,7 @@ void logged_calibration_test() {
 void calibrated_replay_tests() {
     std::cout << "calibrated detection\n";
     for (const auto kind : kKnockKinds) {
-        const bool hand = kind == KnockKind::Hand;
+        const bool finger = kind == KnockKind::Finger;
         const auto name = std::string(to_string(kind));
         Calibration calibration;
         calibration[kind] = calibrate(read_recording(name, nullptr, true), kind).result();
@@ -785,17 +788,17 @@ void calibrated_replay_tests() {
         const std::string label = to_string(kind);
         check(false_actions == 0, label + " calibrated: no actions in play and noise");
         check(wrong == 0, label + " calibrated: no wrong actions in mixed");
-        const int least = kind == KnockKind::Surface || hand ? 17 : 19;
+        const int least = kind == KnockKind::Surface || finger ? 17 : 19;
         check(doubles >= least, label + " calibrated: at least " + std::to_string(least) + " doubles");
-        if (hand) {
-            check(replay_events("straps", config).empty(), "hand calibrated: no actions in straps");
-            for (const auto* name : {"hand-noise", "hand-handling", "hand-handling2", "hand-idle"})
+        if (finger) {
+            check(replay_events("straps", config).empty(), "finger calibrated: no actions in straps");
+            for (const auto* name : {"finger-noise", "finger-handling", "finger-handling2", "finger-idle"})
                 check(replay_events(name, config).empty(),
-                    std::string("hand calibrated: no actions in ") + name);
+                    std::string("finger calibrated: no actions in ") + name);
             const auto events = replay_events("headset", config);
             check(std::none_of(events.begin(), events.end(),
-                      [](const KnockEvent& event) { return event.kind == KnockKind::Hand; }),
-                "hand calibrated: no hand actions in headset");
+                      [](const KnockEvent& event) { return event.kind == KnockKind::Finger; }),
+                "finger calibrated: no finger actions in headset");
         }
     }
     // The calibration that let the strap bumps through. Its soft together knocks
@@ -808,17 +811,17 @@ void calibrated_replay_tests() {
     apply_calibration(soft, config);
     check(config.confirmed_peak == Calibrator::floor(KnockKind::Together),
         "soft calibration: together floor applies");
-    Calibration soft_hand;
-    soft_hand.hand = KindCalibration{3, 0, {}, {}, 40, {}};
-    DetectorConfig hand_config;
-    apply_calibration(soft_hand, hand_config);
-    check(hand_config.hand_peak == Calibrator::floor(KnockKind::Hand)
-            && hand_config.hand_spin == Calibrator::kSpinFloor,
-        "soft hand calibration: floors apply");
+    Calibration soft_finger;
+    soft_finger.finger = KindCalibration{3, 0, {}, {}, 40, {}};
+    DetectorConfig finger_config;
+    apply_calibration(soft_finger, finger_config);
+    check(finger_config.finger_peak == Calibrator::floor(KnockKind::Finger)
+            && finger_config.finger_spin == Calibrator::kSpinFloor,
+        "soft finger tap calibration: floors apply");
     check(replay_events("straps", config).empty(), "soft calibration: no actions in straps");
 }
 
-// The get-ready ring: a hand calibration ignores knocks in it quietly, other kinds call them Too soon.
+// The get-ready ring: a finger tap calibration ignores knocks in it quietly, other kinds call them Too soon.
 void get_ready_test() {
     const auto judge = [](KnockKind kind, std::vector<double> times) {
         Calibrator calibrator(kind, DetectorConfig{}, 0);
@@ -833,25 +836,25 @@ void get_ready_test() {
         return heard;
     };
     using Heard = Calibrator::Heard;
-    const auto hand = judge(KnockKind::Hand, {1.0, 3.0, 4.2, 6.0, 6.8, 8.0});
-    check(hand.size() == 6, "hand: six bursts judged");
-    if (hand.size() != 6) return;
-    check(hand[0] == Heard::Ignored && hand[1] == Heard::Ignored && hand[2] == Heard::Ignored,
-        "hand: knocks during the ring are ignored, not Too soon");
-    check(hand[3] == Heard::Counted, "hand: a knock after the ring counts");
-    check(hand[4] == Heard::TooSoon, "hand: a knock within 1 s of a counted one is Too soon");
-    check(hand[5] == Heard::Counted, "hand: the next paced knock counts");
+    const auto finger = judge(KnockKind::Finger, {1.0, 3.0, 4.2, 6.0, 6.8, 8.0});
+    check(finger.size() == 6, "finger: six bursts judged");
+    if (finger.size() != 6) return;
+    check(finger[0] == Heard::Ignored && finger[1] == Heard::Ignored && finger[2] == Heard::Ignored,
+        "finger: knocks during the ring are ignored, not Too soon");
+    check(finger[3] == Heard::Counted, "finger: a knock after the ring counts");
+    check(finger[4] == Heard::TooSoon, "finger: a knock within 1 s of a counted one is Too soon");
+    check(finger[5] == Heard::Counted, "finger: the next paced knock counts");
     // A thump at 4.7 s still makes the knock at 5.1 s fail the 0.6 s quiet rule.
-    const auto thump = judge(KnockKind::Hand, {4.7, 5.1});
+    const auto thump = judge(KnockKind::Finger, {4.7, 5.1});
     check(thump.size() == 2 && thump[0] == Heard::Ignored && thump[1] == Heard::Ignored,
-        "hand: a knock right after a ring thump is not counted");
-    // A hand knock with less rotation than the spin floor could never trigger, so it is too light.
-    Calibrator weak(KnockKind::Hand, DetectorConfig{}, 0);
-    Knock low{6.0, KnockKind::Hand, 0, {0, 0, 0}, 80, 0.1, 0};
+        "finger: a knock right after a ring thump is not counted");
+    // A finger tap with less rotation than the spin floor could never trigger, so it is too light.
+    Calibrator weak(KnockKind::Finger, DetectorConfig{}, 0);
+    Knock low{6.0, KnockKind::Finger, 0, {0, 0, 0}, 80, 0.1, 0};
     low.spin = Calibrator::kSpinFloor - 10;
     weak.hear(low);
     const auto result = weak.next(7);
-    check(result && result->heard == Heard::TooLight, "hand: a knock under the spin floor is too light");
+    check(result && result->heard == Heard::TooLight, "finger: a knock under the spin floor is too light");
     const auto surface = judge(KnockKind::Surface, {1.0, 4.0});
     check(surface.size() == 2 && surface[0] == Heard::TooSoon && surface[1] == Heard::Counted,
         "surface: knocks during the ring are still Too soon");
@@ -870,8 +873,8 @@ void calibration_tests() {
     check(calibration_count("together", KnockKind::Together) >= 10, "together: 10 knocks counted");
     check(calibration_count("surface", KnockKind::Surface) >= 10, "surface: 10 knocks counted");
     check(calibration_count("headset", KnockKind::Headset) >= 10, "headset: 10 knocks counted");
-    check(calibration_count("hand", KnockKind::Hand) >= 10, "hand: 10 knocks counted");
-    check(calibration_count("hand-soft", KnockKind::Hand) >= 10, "hand-soft: 10 knocks counted");
+    check(calibration_count("finger", KnockKind::Finger) >= 10, "finger: 10 knocks counted");
+    check(calibration_count("finger-soft", KnockKind::Finger) >= 10, "finger-soft: 10 knocks counted");
 }
 
 } // namespace
@@ -888,7 +891,7 @@ int main(int argc, char** argv) {
     synthetic_tests();
     csv_round_trip_test();
     moving_after_test();
-    slow_read_hand_test();
+    slow_read_finger_test();
     asleep_gap_test();
     pose_rate_tests();
     replay_tests();

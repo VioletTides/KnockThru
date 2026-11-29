@@ -25,7 +25,7 @@ const char* to_string(KnockKind kind) {
     case KnockKind::Together: return "together";
     case KnockKind::Surface: return "surface";
     case KnockKind::Headset: return "headset";
-    case KnockKind::Hand: return "hand";
+    case KnockKind::Finger: return "finger";
     }
     return "unknown";
 }
@@ -34,7 +34,7 @@ std::optional<KnockKind> parse_knock_kind(const std::string& name) {
     if (name == "together") return KnockKind::Together;
     if (name == "surface") return KnockKind::Surface;
     if (name == "headset") return KnockKind::Headset;
-    if (name == "hand") return KnockKind::Hand;
+    if (name == "finger") return KnockKind::Finger;
     return std::nullopt;
 }
 
@@ -204,42 +204,42 @@ std::optional<Candidate> KnockDetector::judge(Device device, std::size_t i) cons
     return candidate;
 }
 
-// Decides whether the headset sample at `i` is a hand knock: a local peak with
+// Decides whether the headset sample at `i` is a finger tap: a local peak with
 // no controller spike beside it, a head that keeps its own course, and a
 // rotation jolt as the second witness. Returns nothing for any other sample.
-std::optional<Candidate> KnockDetector::judge_hand(std::size_t i) const {
+std::optional<Candidate> KnockDetector::judge_finger(std::size_t i) const {
     const auto& history = history_[index(Device::Hmd)];
     const auto& sample = history[i];
-    if (sample.accel < (explain_ ? config_.hand_peak / 2 : config_.hand_peak)) return std::nullopt;
+    if (sample.accel < (explain_ ? config_.finger_peak / 2 : config_.finger_peak)) return std::nullopt;
     for (std::size_t k = i > 3 ? i - 3 : 0; k < std::min(history.size(), i + 4); ++k)
         if (history[k].accel > sample.accel) return std::nullopt;
     // The controller pass owns a moment a controller spiked in. Leaving it to
     // merge_s would let whichever candidate sorts first win.
     // A lowered Headset strength must not leave a gap where both passes accept.
-    const double quiet = std::min(config_.hand_controller_quiet, config_.headset_knock_peak);
+    const double quiet = std::min(config_.finger_controller_quiet, config_.headset_knock_peak);
     for (const auto device : {Device::Left, Device::Right}) {
         const double spike = peak_in(history_[index(device)], sample.t - 0.04, sample.t + 0.04);
         if (spike >= quiet) return std::nullopt;
     }
 
-    Knock knock{sample.t, KnockKind::Hand, index(Device::Hmd), sample.position, sample.accel,
+    Knock knock{sample.t, KnockKind::Finger, index(Device::Hmd), sample.position, sample.accel,
         mean_speed(history, sample.t - 0.6, sample.t - 0.15), 0,
         spin_in(history, sample.t - 0.01, sample.t + 0.01)};
-    Candidate candidate{knock, Verdict::Counted, config_.hand_peak};
-    candidate.jolt_limit = config_.hand_jolt;
+    Candidate candidate{knock, Verdict::Counted, config_.finger_peak};
+    candidate.jolt_limit = config_.finger_jolt;
     const auto jolt = trend_jolt(history, sample.t);
     if (jolt) candidate.jolt = *jolt;
     // An idle headset reads every 10 or 50 ms. A spike across such a gap is a head movement, not a tap:
-    // tap reads leave gaps under 7 ms in every recording. Raise it if hand_fast in pose_rate.hpp slows.
-    constexpr double kHandGap = 0.008; // s
-    const bool slow_read = i > 0 && sample.t - history[i - 1].t > kHandGap;
-    if (sample.accel < config_.hand_peak)
+    // tap reads leave gaps under 7 ms in every recording. Raise it if finger_fast in pose_rate.hpp slows.
+    constexpr double kFingerGap = 0.008; // s
+    const bool slow_read = i > 0 && sample.t - history[i - 1].t > kFingerGap;
+    if (sample.accel < config_.finger_peak)
         candidate.verdict = Verdict::BelowPeak;
     else if (!jolt || slow_read)
         candidate.verdict = Verdict::Untracked;
-    else if (candidate.jolt >= config_.hand_jolt)
+    else if (candidate.jolt >= config_.finger_jolt)
         candidate.verdict = Verdict::MovingHead;
-    else if (knock.spin < config_.hand_spin)
+    else if (knock.spin < config_.finger_spin)
         candidate.verdict = Verdict::NoSpin;
     return candidate;
 }
@@ -298,7 +298,7 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
         verdict = SequenceVerdict::WrongCount;
     else if (mixed_ != SequenceVerdict::Action)
         verdict = mixed_;
-    else if (last.kind == KnockKind::Hand && weakest < config_.hand_even * strongest)
+    else if (last.kind == KnockKind::Finger && weakest < config_.finger_even * strongest)
         verdict = SequenceVerdict::Uneven;
     else if (fastest < needed)
         verdict = SequenceVerdict::TooSlow;
@@ -317,8 +317,8 @@ std::optional<KnockEvent> KnockDetector::poll(double now) {
     for (const auto device : {Device::Left, Device::Right, Device::Hmd}) {
         const auto& history = history_[index(device)];
         auto& judged = judged_until_[index(device)];
-        if (device == Device::Hmd && !config_.enabled[index(KnockKind::Hand)]) {
-            judged = horizon; // turning hand knocks on must not judge old samples
+        if (device == Device::Hmd && !config_.enabled[index(KnockKind::Finger)]) {
+            judged = horizon; // turning finger taps on must not judge old samples
             continue;
         }
         // Samples up to `judged` were judged by an earlier call.
@@ -326,7 +326,7 @@ std::optional<KnockEvent> KnockDetector::poll(double now) {
                                               [](double t, const Sample& s) { return t < s.t; })
             - history.begin());
         for (; i < history.size() && history[i].t <= horizon; ++i) {
-            if (auto candidate = device == Device::Hmd ? judge_hand(i) : judge(device, i))
+            if (auto candidate = device == Device::Hmd ? judge_finger(i) : judge(device, i))
                 found.push_back(*candidate);
             judged = history[i].t;
         }
