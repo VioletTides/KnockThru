@@ -1,6 +1,6 @@
 # The test recordings
 
-`tests/data/` holds 20 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
+`tests/data/` holds 21 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
 
 ## What's in each recording
 
@@ -26,6 +26,7 @@
 | `finger-handling` | 60 s | No taps: adjusting the strap and head pad, touching and pushing the headset, lifting and reseating it |
 | `finger-handling2` | 60 s | No taps: strap, head pad, pushing the front, reseating it once, resting a hand on it |
 | `finger-idle` | 60 s | No taps: worn, sitting still, looking straight ahead |
+| `finger-remove` | 60 s | No taps: taking the headset off and putting it back on about 6 times, two hands, one hand, by the strap, set down and picked up |
 
 ## What the tests check
 
@@ -42,13 +43,13 @@ Each test sets a minimum, a little under what the detector finds now:
 | `finger-soft`, `finger-soft2`, `finger-soft3` | With finger taps on, at least 20, 17, and 17 finger doubles, and nothing else |
 | `finger-mixed` | With finger taps on, every set found in order, doubles and triples alternating, at least 20 sets |
 | `finger-sway` | With finger taps on, at least 27 finger doubles, and nothing else |
-| `finger-noise`, `finger-handling`, `finger-handling2`, `finger-idle` | No actions, with finger taps on or off |
+| `finger-noise`, `finger-handling`, `finger-handling2`, `finger-idle`, `finger-remove` | No actions, with finger taps on or off |
 
 The first three allow a few doubles of the wrong kind, since those still switch passthrough. The same tests also run calibration on the recordings.
 
 ## The finger recordings
 
-The finger recordings were made on the Frame with the controllers on a table. The tests read them every 3 ms, as the app does with finger taps on, and again at every 1 ms poll, because the pose thread reads every 1 ms for 0.5 s after a controller moves and a tap must judge the same at both. `finger` must also give its doubles with the controller rows taken out, as with the controllers off. With finger taps on, `play`, `noise`, and `straps` must give no actions, `together`, `surface`, `headset`, `fast`, `leg`, and `leg-doubles` must keep their bars with no finger actions, and `mixed` must give no wrong ones.
+The finger recordings were made on the Frame with the controllers on a table. The tests read them every 3 ms, as the app does with finger taps on, and again at every 1 ms poll, because the pose thread reads every 1 ms for 0.5 s after a controller moves and a tap must judge the same at both. They also replay on the pose thread's schedule with every 7th wake 1 ms late. `finger` must also give its doubles with the controller rows taken out, as with the controllers off. With finger taps on, `play`, `noise`, and `straps` must give no actions, `together`, `surface`, `headset`, `fast`, `leg`, and `leg-doubles` must keep their bars with no finger actions, and `mixed` must give no wrong ones.
 
 To list a recording's headset spikes, with their size, rotation jolt, the head speed around them, and how far the head's velocity strays from its own trend:
 

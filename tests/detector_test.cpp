@@ -598,18 +598,22 @@ void finger_replay_tests() {
                     + " finger doubles, nothing else: " + std::to_string(doubles)
                   : what + ": no actions, got " + std::to_string(total(counts)));
     };
+    // The pose thread reads every 1 ms for 0.5 s after a controller moves, so a tap must judge the same at 1
+    // ms: every 1 ms poll, as recorded. It also keeps its own schedule, a late wake included. `least` 0 means
+    // no actions.
+    const auto other_reads = [&](const std::string& name, int least) {
+        const auto rows = load(recording_path(name));
+        only_doubles(name + " read every 1 ms", tally(replay_rows(rows, config)), least);
+        only_doubles(name + " on the pose thread's schedule, every 7th wake 1 ms late",
+            tally(replay_rows(as_read_on_schedule(rows), config)), least);
+    };
     // finger: 21 doubles, left side then right. finger-soft: 23, the softest that should still count.
     // finger-soft2 and finger-soft3: 20 each, made later and not tuned on, finger-soft3 the lightest, from
     // 3.45 m/s^2. finger-sway: 30 while walking and turning, the head moving at up to 0.55 m/s at each tap.
     for (const auto& [name, least] : {std::pair{"finger", 19}, {"finger-soft", 20}, {"finger-soft2", 17},
              {"finger-soft3", 17}, {"finger-sway", 27}}) {
         only_doubles(name, replay(name, config), least);
-        // The pose thread reads every 1 ms for 0.5 s after a controller moves, so a tap must judge the same
-        // at 1 ms: every 1 ms poll, as recorded.
-        only_doubles(std::string(name) + " read every 1 ms",
-            tally(replay_rows(load(recording_path(name)), config)), least);
-        only_doubles(std::string(name) + " on the pose thread's schedule, every 7th wake 1 ms late",
-            tally(replay_rows(as_read_on_schedule(load(recording_path(name))), config)), least);
+        other_reads(name, least);
     }
     auto controllers_off = load(recording_path("finger"));
     controllers_off.erase(std::remove_if(controllers_off.begin(), controllers_off.end(),
@@ -625,13 +629,11 @@ void finger_replay_tests() {
         alternating = alternating && sets[i].kind == KnockKind::Finger && sets[i].count == (i % 2 ? 3 : 2);
     check(
         alternating, "finger-mixed: every set found in order, doubles and triples alternating, at least 20");
-    for (const auto* name : {"finger-noise", "finger-handling", "finger-handling2", "finger-idle"}) {
+    for (const auto* name :
+        {"finger-noise", "finger-handling", "finger-handling2", "finger-idle", "finger-remove"}) {
         check(total(replay(name, config)) == 0, std::string(name) + ": no actions with finger on");
         check(total(replay(name, off)) == 0, std::string(name) + ": no actions with finger off");
-        check(total(tally(replay_rows(load(recording_path(name)), config))) == 0,
-            std::string(name) + " read every 1 ms: no actions");
-        check(total(tally(replay_rows(as_read_on_schedule(load(recording_path(name))), config))) == 0,
-            std::string(name) + " on the pose thread's schedule, every 7th wake 1 ms late: no actions");
+        other_reads(name, 0);
     }
     // A stray finger tap next to a controller knock would spoil its set, so the controller recordings keep
     // their bars with finger on.

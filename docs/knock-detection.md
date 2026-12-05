@@ -44,6 +44,8 @@ A spike measured across a gap of more than 8 ms between two headset reads never 
 
 Finger taps follow the same rules for sets as headset knocks do, including the 105 ms gap, and one more: the knocks of a set must be of similar strength. The weakest has to reach 0.4 (`finger_even`) of the strongest. Pushing or reseating the headset gives a strong spike and then, as it settles, a weak one that can pass every check above; in the recordings those pairs came out at 0.22 and 0.35, while 122 real doubles and 12 triples never went under 0.45. That's a margin of about 0.05 either way, and the triples all come from one recording, so a triple with a much lighter middle tap may not count. This rule is what lets the spike threshold sit as low as 3.3 m/s² for soft taps. The debug view calls such a set "Uneven knocks".
 
+A set also fails if, within 80 ms (`merge_s`) after one of its knocks, the headset spiked in a way that changed the head's course (rule 3 above). Taking the headset off starts like a tap: in `finger-remove`, the hands gave two even spikes that passed every check, and then lifted the headset. The spikes that changed course came 21 to 23 ms after the second one. After a real tap, the closest such spike came 248 ms later, while walking in `finger-sway`, and the other tap recordings have none. That leaves 57 ms on one side of 80 ms and 168 ms on the other. This rests on one removal that made a double. A removal that lifts more than 80 ms after the grip still counts, and a step or a fast turn within 80 ms of a tap loses that set. The debug view calls such a set "Head changed course".
+
 The thresholds come from one person's taps. They stay off by default until recordings from more people agree with them.
 
 ## From knocks to a double or a triple

@@ -116,9 +116,10 @@ enum class SequenceVerdict {
     MixedKinds,
     MixedSources, // surface knocks from different hands
     MixedSpots, // surface knocks further apart than same_spot
+    HeadMoved, // a finger spike within merge_s after a knock of the set changed the head's course
+    Uneven, // a finger set whose weakest knock is under finger_even of its strongest
     TooSlow, // no knock approached at min_approach
     KindOff,
-    Uneven, // a finger set whose weakest knock is under finger_even of its strongest
 };
 const char* to_string(SequenceVerdict verdict);
 

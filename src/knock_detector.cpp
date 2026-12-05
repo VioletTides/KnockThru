@@ -61,6 +61,7 @@ const char* to_string(SequenceVerdict verdict) {
     case SequenceVerdict::MixedKinds: return "mixed kinds";
     case SequenceVerdict::MixedSources: return "mixed sources";
     case SequenceVerdict::MixedSpots: return "mixed spots";
+    case SequenceVerdict::HeadMoved: return "head changed course";
     case SequenceVerdict::TooSlow: return "approach too slow";
     case SequenceVerdict::KindOff: return "kind off";
     case SequenceVerdict::Uneven: return "uneven knocks";
@@ -341,6 +342,13 @@ std::optional<KnockEvent> KnockDetector::poll(double now) {
         [](const Candidate& a, const Candidate& b) { return a.knock.t < b.knock.t; });
     for (auto& candidate : found) {
         if (candidate.verdict == Verdict::Counted) candidate.verdict = add(candidate.knock);
+        // Spikes within merge_s of a knock are part of it. Taking the headset off starts like a tap, then
+        // changes the head's course: 21 to 23 ms later in finger-remove, and no sooner than 248 ms after a
+        // tap.
+        else if (candidate.verdict == Verdict::MovingHead && !sequence_.empty()
+            && sequence_.back().kind == KnockKind::Finger
+            && candidate.knock.t - sequence_.back().t < config_.merge_s)
+            mix(SequenceVerdict::HeadMoved);
         if (explain_) candidates_.push_back(candidate);
     }
 
