@@ -95,9 +95,9 @@ private:
 };
 
 // Samples poses every millisecond on its own thread, or slower at the rates
-// PoseRate picks while the controllers are still or off. Knock strength is the velocity change between
-// samples over the time between them, so a main loop busy drawing the panel
-// would stretch those gaps and garble the strength.
+// PoseRate picks while the controllers are still or off, unless finger taps read fast. Knock strength is the
+// velocity change between samples over the time between them, so a main loop busy drawing the panel would
+// stretch those gaps and garble the strength.
 class PoseThread {
 public:
     explicit PoseThread(const Clock& clock) : thread_([this, &clock] { loop(clock); }) {}
@@ -114,6 +114,9 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         samples.swap(samples_);
     }
+
+    // Finger taps need the headset read every 3 ms even with the controllers still or off.
+    void set_finger(bool on) { finger_ = on; }
 
 private:
     void loop(const Clock& clock) {
@@ -141,6 +144,7 @@ private:
                 ++controllers;
                 fastest = std::max(fastest, norm(read[i].velocity));
             }
+            rate.finger = finger_;
             ticker.tick(rate.next(t, controllers, fastest), now);
         }
     }
@@ -148,6 +152,7 @@ private:
     std::mutex mutex_;
     std::vector<PoseSample> samples_;
     std::atomic<bool> stop_{false};
+    std::atomic<bool> finger_{false};
     std::thread thread_; // last, so it starts after the members it uses
 };
 

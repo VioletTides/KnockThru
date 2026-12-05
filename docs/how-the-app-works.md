@@ -28,7 +28,7 @@ flowchart TB
 
 ## From a knock to passthrough
 
-1. **Reading motion:** KnockThru reads the headset and controller positions from SteamVR about once a millisecond. Every knock starts with a controller moving, so it reads less often while nothing moves: 20 times a second while no controller is tracked, such as in standby, and 100 times a second while both controllers are still. The moment a controller moves, it goes back to full speed.
+1. **Reading motion:** KnockThru reads the headset and controller positions from SteamVR about once a millisecond. Every knock starts with a controller moving, so it reads less often while nothing moves: 20 times a second while no controller is tracked, such as in standby, and 100 times a second while both controllers are still. The moment a controller moves, it goes back to full speed. With [finger taps](knock-detection.md#finger-taps) on, no controller has to move first, so KnockThru reads every 3 ms, about 333 times a second, whenever it isn't paused and the game isn't [blocked](settings.md). Recording knocks for a bug report and the guided tour read this way too. The main loop wakes every 100 ms while no controller is tracked, and every 20 ms once a knock starts a set, so the next tap gets judged in time.
 2. **Finding knocks:** the knock detector looks through that motion for knocks. [How knock detection works](knock-detection.md) explains how.
 3. **Acting:** by default, knocking twice turns passthrough on or off, and knocking thrice switches its style. **Knock actions** in Settings can change that, or show and hide SteamVR's performance graph instead. Both controllers buzz once after knocking twice and twice after knocking thrice. Three buzzes mean something failed.
 
