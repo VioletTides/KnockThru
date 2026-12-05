@@ -180,6 +180,11 @@ private:
     DetectorConfig live_before_calibration_, saved_before_calibration_;
     std::optional<CalibrationView> calibration_;
     std::optional<TourView> tour_;
+    // Whether the headset had been idle for 5 s when last checked. Empty at start, so the first check logs
+    // the state.
+    std::optional<bool> headset_idle_;
+    double next_activity_check_ = 0;
+    double headset_used_t_ = -1e9; // last check that found the headset in use
 
     Clock clock_;
     PoseThread poses_{clock_};
@@ -340,6 +345,28 @@ void App::run() {
             }
         }
 
+        // Nobody knocks for passthrough with the headset off, so once SteamVR hasn't counted it as in use
+        // for 5 s (on the Frame, taken off) nothing reads poses. In use is openvr.h's definition, and an
+        // unknown level counts as in use.
+        // Asked about every 100 ms: the loop runs every 5 ms or faster while the panel shows. 90 ms, so a
+        // 100 ms step that wakes a little early still asks.
+        if (!headset_idle_ || t >= next_activity_check_) {
+            const auto activity =
+                vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+            const bool idle_level = activity != vr::k_EDeviceActivityLevel_Unknown
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
+            if (!idle_level) headset_used_t_ = t;
+            // A worn Frame once reported idle for about 1 s, so reads stop only after 5 s idle.
+            const bool now_idle = idle_level && t - headset_used_t_ >= 5;
+            if (headset_idle_ != now_idle) log(now_idle ? "Headset idle: knocks off" : "Headset in use");
+            headset_idle_ = now_idle;
+            next_activity_check_ = t + 0.09;
+        }
+        // Calibration, a knock recording for a report, and the tour's practice need reads while idle. Only
+        // a tour the panel shows, so one left open doesn't keep reads going.
+        const bool guided = calibrator_ || recording_ || (tour_ && panel_ && panel_->visible());
+        poses_.set_asleep(*headset_idle_ && !guided);
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);
@@ -367,7 +394,8 @@ void App::run() {
         // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
         // pulse spacing.
         // A view transition gets 1 ms, so each frame lands close to the display's.
-        // With no controller tracked, as in standby, no knock can start, so 100 ms is enough.
+        // With no controller tracked, as in standby, no knock can start, so 100 ms is enough. With the
+        // headset off nothing reads, and 100 ms is how soon the loop notices the headset is back.
         const bool busy = (panel_ && panel_->visible()) || haptics_.pending();
         int step = busy ? 5 : controllers ? 20 : 100;
         if (panel_ && panel_->transitioning()) step = 1;

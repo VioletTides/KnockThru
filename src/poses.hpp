@@ -113,6 +113,9 @@ public:
         samples.swap(samples_);
     }
 
+    // While asleep, the thread reads nothing and wakes every 100 ms to check the flag again.
+    void set_asleep(bool on) { asleep_ = on; }
+
 private:
     void loop(const Clock& clock) {
         PoseSampler sampler;
@@ -120,6 +123,10 @@ private:
         Clock ticker;
         while (!stop_) {
             const auto now = std::chrono::steady_clock::now();
+            if (asleep_) {
+                ticker.tick(std::chrono::milliseconds(100), now);
+                continue;
+            }
             const double t = clock.seconds_at(now);
             std::array<PoseSample, 3> read;
             std::size_t count = 0;
@@ -146,6 +153,7 @@ private:
     std::mutex mutex_;
     std::vector<PoseSample> samples_;
     std::atomic<bool> stop_{false};
+    std::atomic<bool> asleep_{false};
     std::thread thread_; // last, so it starts after the members it uses
 };
 

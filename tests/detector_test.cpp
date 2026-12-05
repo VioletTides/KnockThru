@@ -28,14 +28,19 @@ void drain(KnockDetector& detector, double now, std::vector<KnockEvent>& events)
 
 // Simulates the right controller resting for 3 s, with knocks at the given
 // times. Each knock is a fast approach (0.8 m/s) that stops dead. Fills
-// `sequences` with every finished sequence when given.
+// `sequences` with every finished sequence when given. Between `off_from` and `off_to` no samples arrive,
+// only polls, as while the headset is off.
 std::vector<KnockEvent> synthetic(const std::vector<double>& knock_times, DetectorConfig config = {},
-    std::deque<Sequence>* sequences = nullptr) {
+    std::deque<Sequence>* sequences = nullptr, double off_from = 1e9, double off_to = 0) {
     KnockDetector detector(config);
     detector.set_explain(sequences != nullptr);
     std::vector<KnockEvent> events;
     const double dt = 1.0 / 233;
     for (double t = 0; t < 3.0; t += dt) {
+        if (t >= off_from && t < off_to) {
+            drain(detector, t, events);
+            continue;
+        }
         double speed = 0;
         for (const double k : knock_times)
             if (t > k - 0.06 && t <= k) speed = 0.8;
@@ -115,6 +120,15 @@ void moving_after_test() {
     check(
         verdicts == std::vector<Verdict>{Verdict::MovingAfter}, "a spike followed by motion is MovingAfter");
     check(detector.take_knocks().empty() && events.empty(), "a spike followed by motion is not a knock");
+}
+
+// While the headset is off, the app reads no poses but keeps polling the detector. A double knocked just
+// before it comes off must finish then, and a double after the gap must count. This covers the detector
+// only; the app's switch to asleep (App::run, PoseThread) needs OpenVR and is checked on the Frame.
+void asleep_gap_test() {
+    check(synthetic({0.5, 0.75}, {}, nullptr, 0.8, 3.0).size() == 1,
+        "asleep: a double knocked just before the headset came off finishes with no samples after it");
+    check(synthetic({2.0, 2.25}, {}, nullptr, 0.2, 1.5).size() == 1, "asleep: a double after the gap counts");
 }
 
 struct Row {
@@ -542,6 +556,7 @@ int main(int argc, char** argv) {
     }
     synthetic_tests();
     moving_after_test();
+    asleep_gap_test();
     pose_rate_tests();
     replay_tests();
     calibration_tests();
