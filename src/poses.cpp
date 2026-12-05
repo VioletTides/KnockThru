@@ -17,6 +17,11 @@ Vec3 velocity_of(const vr::TrackedDevicePose_t& pose) {
     return {v[0], v[1], v[2]};
 }
 
+Vec3 angular_of(const vr::TrackedDevicePose_t& pose) {
+    const float* w = pose.vAngularVelocity.v;
+    return {w[0], w[1], w[2]};
+}
+
 void write_csv_row(
     std::ostream& out, double t, Device device, const Vec3& p, const Vec3& v, const float* angular) {
     char line[256];

@@ -16,7 +16,7 @@ enum class Device { Hmd, Left, Right };
 struct PoseSample {
     Device device;
     double t;
-    Vec3 position, velocity;
+    Vec3 position, velocity, angular{};
 };
 
 double norm(const Vec3& v);
@@ -121,7 +121,7 @@ class KnockDetector {
 public:
     explicit KnockDetector(DetectorConfig config = {});
 
-    void push(Device device, double t, const Vec3& position, const Vec3& velocity);
+    void push(Device device, double t, const Vec3& position, const Vec3& velocity, const Vec3& angular = {});
     std::optional<KnockEvent> poll(double now);
 
     // Every knock judged so far, for logging and calibration. Cleared on read.
@@ -146,6 +146,7 @@ private:
         double t;
         Vec3 position;
         Vec3 velocity;
+        Vec3 angular;
         double accel; // m/s^2 since the previous changed sample
     };
     using History = std::deque<Sample>;

@@ -24,6 +24,8 @@ namespace knockthru {
 Vec3 position_of(const vr::TrackedDevicePose_t& pose);
 Vec3 velocity_of(const vr::TrackedDevicePose_t& pose);
 
+Vec3 angular_of(const vr::TrackedDevicePose_t& pose);
+
 constexpr const char* kCsvHeader = "t_s,device,valid,px,py,pz,vx,vy,vz,wx,wy,wz\n";
 
 // One row of the tests/data CSV format. Without `angular`, its columns are zero.
@@ -125,7 +127,7 @@ private:
             std::size_t count = 0;
             sampler.sample(
                 [&](Device device, const vr::TrackedDevicePose_t& pose) {
-                    read[count++] = {device, t, position_of(pose), velocity_of(pose)};
+                    read[count++] = {device, t, position_of(pose), velocity_of(pose), angular_of(pose)};
                 },
                 now);
             {
