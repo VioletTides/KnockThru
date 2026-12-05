@@ -61,6 +61,23 @@ int main() {
     check(defaults.is_default() && defaults.get(KnockKind::Headset, 2) == KnockAction::Passthrough
             && defaults.get(KnockKind::Headset, 3) == KnockAction::Style,
         "twice switches passthrough and thrice switches the style by default");
+    // Finger taps are off by default, and on only when knock_types lists them.
+    const auto finger_on = [&] {
+        return load_config(install).detector.enabled[static_cast<int>(KnockKind::Finger)];
+    };
+    check(!finger_on(), "finger taps are off by default");
+    std::ofstream(user / "config.json") << R"({"knock_types": ["finger"]})";
+    check(load_config(install).detector.enabled == std::array<bool, kKindCount>{false, false, false, true},
+        "knock_types finger turns on only finger");
+    std::ofstream(user / "config.json", std::ios::trunc)
+        << R"({"knock_types": ["together", "surface", "headset"]})";
+    check(!finger_on(), "a knock_types file from before finger taps leaves them off");
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"knock_types": ["elbow"]})";
+    check(expect_throw([&] { load_config(install); }, "headset, and finger"),
+        "the unknown knock kind error lists finger");
+    fs::remove(user / "config.json");
+    save_knock_types({true, true, true, true});
+    check(finger_on(), "save_knock_types keeps finger");
     std::ofstream(user / "config.json")
         << R"({"knock_actions": {"headset": {"3": "perf_graph"}, "surface": {"2": "none"}}})";
     const auto loaded = load_config(install).knock_actions;
@@ -68,6 +85,17 @@ int main() {
             && loaded.get(KnockKind::Surface, 2) == KnockAction::None
             && loaded.get(KnockKind::Together, 3) == KnockAction::Style && !loaded.shared(3),
         "knock_actions loads, and kinds and counts it leaves out keep their default");
+    // Files written before finger taps list three kinds. Finger follows them when they agree, and an explicit
+    // finger entry wins.
+    const char* const three_kinds = R"("together": {"2": "perf_graph"}, "surface": {"2": "perf_graph"},
+        "headset": {"2": "perf_graph"})";
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"knock_actions": {)" << three_kinds << "}}";
+    check(load_config(install).knock_actions.shared(2) == KnockAction::PerfGraph,
+        "knock_actions without finger: finger follows the three kinds when they agree");
+    std::ofstream(user / "config.json", std::ios::trunc)
+        << R"({"knock_actions": {)" << three_kinds << R"(, "finger": {"2": "none"}}})";
+    check(load_config(install).knock_actions.get(KnockKind::Finger, 2) == KnockAction::None,
+        "knock_actions with finger: the finger entry wins");
     for (const auto* bad : {R"({"knock_actions": {"headset": {"3": "fly"}}})",
              R"({"knock_actions": {"headset": {"4": "style"}}})",
              R"({"knock_actions": {"elbow": {"2": "style"}}})"}) {
@@ -82,6 +110,12 @@ int main() {
     save_knock_actions(changed);
     check(load_config(install).knock_actions == changed && changed.shared(3) == KnockAction::PerfGraph,
         "save_knock_actions loads back");
+    check(read(user / "config.json").find("finger") == std::string::npos,
+        "shared knock actions write no finger row, and loading gives finger the shared action");
+    changed.set(KnockKind::Finger, 2, KnockAction::None);
+    save_knock_actions(changed);
+    check(load_config(install).knock_actions == changed,
+        "a finger action that differs from the other kinds is saved and loads back");
     save_knock_actions(KnockActions{});
     check(load_config(install).knock_actions.is_default() && !load_config(install).sounds
             && std::ifstream(user / "config.json")
@@ -136,7 +170,7 @@ int main() {
     {
         const auto loaded = load_config(install);
         const auto& sources = loaded.detector_sources;
-        check(sources.size() == 16 && sources.at("headset_peak") == Source::Default,
+        check(sources.size() == 21 && sources.at("headset_peak") == Source::Default,
             "every detector key has a source, and untouched keys are Default");
         check(sources.at("max_gap_s") == Source::Install, "an install value has the Install source");
         check(sources.at("merge_s") == Source::User && loaded.detector.merge_s == 0.06,

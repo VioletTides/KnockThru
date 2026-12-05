@@ -27,6 +27,8 @@ const char* verdict_word(Verdict verdict) {
     case Verdict::FastBefore: return "Came in too fast";
     case Verdict::MovingAfter: return "Kept moving";
     case Verdict::Untracked: return "Not tracked";
+    case Verdict::NoSpin: return "No rotation jolt";
+    case Verdict::MovingHead: return "Head changed course";
     case Verdict::Counted:
     case Verdict::Bounce:
     case Verdict::Rebound: break;
@@ -54,6 +56,7 @@ const char* verdict_word(SequenceVerdict verdict) {
     case SequenceVerdict::MixedSpots: return "Moved between knocks";
     case SequenceVerdict::TooSlow: return "Too slow";
     case SequenceVerdict::KindOff: return "Kind is off";
+    case SequenceVerdict::Uneven: return "Uneven knocks";
     }
     return "";
 }
@@ -63,6 +66,7 @@ const char* kind_word(KnockKind kind) {
     case KnockKind::Together: return "Together";
     case KnockKind::Surface: return "Surface";
     case KnockKind::Headset: return "Headset";
+    case KnockKind::Finger: return "Finger";
     }
     return "";
 }
@@ -77,11 +81,16 @@ std::string set_title(const Sequence& sequence) {
 
 std::string spike_detail(const Candidate& c) {
     switch (c.verdict) {
-    case Verdict::BelowPeak: return number(c.knock.peak, 0) + " m/s² (min " + number(c.threshold, 0) + ")";
+    case Verdict::BelowPeak: {
+        const int decimals = c.threshold < 10 ? 1 : 0; // finger thresholds are single digits
+        return number(c.knock.peak, decimals) + " m/s² (min " + number(c.threshold, decimals) + ")";
+    }
     case Verdict::FastBefore:
         return number(c.speed_30ms_before, 2) + " m/s before (max " + number(c.before_limit, 2) + ")";
     case Verdict::MovingAfter:
         return number(c.speed_30ms_after, 2) + " m/s after (max " + number(c.after_limit, 2) + ")";
+    case Verdict::NoSpin:
+    case Verdict::MovingHead:
     case Verdict::Untracked:
     case Verdict::Counted:
     case Verdict::Bounce:

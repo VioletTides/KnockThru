@@ -50,6 +50,51 @@ std::vector<KnockEvent> synthetic(const std::vector<double>& knock_times, Detect
     return events;
 }
 
+// What a synthetic finger run does, besides a 0.12 m/s (120 m/s^2) headset jump for 1 ms at each knock time.
+struct Tap {
+    bool spin = true; // the headset also turns 1.5 rad/s (1500 rad/s^2)
+    bool on = true;
+    bool controller_spike = false; // each controller jumps 0.08 m/s too
+    bool moving_before = false; // the headset moves at 0.8 m/s from 60 to 10 ms before each knock
+    bool moving_head = false; // the headset moves at a steady 0.5 m/s throughout
+    bool weak_last = false; // the last knock jumps only 0.02 m/s, as when the headset settles after a push
+};
+
+// Simulates a still headset and two still controllers, with 1 mm/s of jitter, for 3 s at 1 kHz, with finger
+// taps as `tap` says. Fills `candidates` with every spike the detector judged when given.
+std::vector<KnockEvent> synthetic_finger(const std::vector<double>& knock_times, const Tap& tap = {},
+    std::deque<Candidate>* candidates = nullptr) {
+    DetectorConfig config;
+    config.enabled[static_cast<int>(KnockKind::Finger)] = tap.on;
+    KnockDetector detector(config);
+    detector.set_explain(candidates != nullptr);
+    std::vector<KnockEvent> events;
+    for (int ms = 0; ms < 3000; ++ms) {
+        const double t = ms / 1000.0;
+        bool knock = false;
+        bool moving = false;
+        double size = 0.12;
+        for (const double k : knock_times) {
+            const long at = std::lround(k * 1000);
+            knock |= ms == at;
+            if (ms == at && tap.weak_last && k == knock_times.back()) size = 0.02;
+            moving |= tap.moving_before && ms >= at - 60 && ms <= at - 10;
+        }
+        const double jitter = 0.001 * (ms % 2 ? 1 : -1);
+        const double steady = tap.moving_head ? 0.5 : 0;
+        detector.push(Device::Hmd, t, {0, 1.6, 0},
+            {knock ? steady + size : (moving ? 0.8 : steady), jitter, 0},
+            {knock && tap.spin ? 1.5 : 0, 0, 0});
+        const double jump = knock && tap.controller_spike ? 0.08 : 0;
+        detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {jump, jitter, 0});
+        detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {jump, jitter, 0});
+        drain(detector, t, events);
+        if (candidates)
+            for (auto& candidate : detector.take_candidates()) candidates->push_back(std::move(candidate));
+    }
+    return events;
+}
+
 // The verdicts of every sequence in a synthetic run, oldest first.
 std::vector<SequenceVerdict> verdicts(const std::vector<double>& knock_times, DetectorConfig config = {}) {
     std::deque<Sequence> sequences;
@@ -96,6 +141,53 @@ void synthetic_tests() {
     check(verdicts({1.0, 1.25}, slow) == std::vector<V>{V::TooSlow}, "a slow double is too slow");
 }
 
+// With both controllers tracked and still, a finger tap must pass them.
+void synthetic_finger_tests() {
+    std::deque<Candidate> candidates;
+    const auto run = [&](const Tap& tap) {
+        candidates.clear();
+        return synthetic_finger({1.0, 1.25}, tap, &candidates);
+    };
+    // The 1 mm/s jitter reaches the explain floor, half of finger_peak, so only spikes that reach finger_peak
+    // count here.
+    const auto spikes = [&](std::optional<Verdict> verdict) {
+        return std::count_if(candidates.begin(), candidates.end(), [&](const Candidate& c) {
+            return c.knock.peak >= DetectorConfig{}.finger_peak && (!verdict || c.verdict == *verdict);
+        });
+    };
+    auto events = run({});
+    check(events.size() == 1 && events[0].kind == KnockKind::Finger && events[0].count == 2,
+        "synthetic: two finger taps are a finger double");
+    Tap off;
+    off.on = false;
+    check(run(off).empty(), "synthetic: finger taps off do nothing");
+    Tap no_spin;
+    no_spin.spin = false;
+    check(run(no_spin).empty() && spikes({}) > 0 && spikes(Verdict::NoSpin) == spikes({}),
+        "synthetic: no rotation jolt is not a finger tap");
+    Tap turn;
+    turn.moving_before = true;
+    check(run(turn).empty() && spikes({}) > 0 && spikes(Verdict::MovingHead) == spikes({}),
+        "synthetic: a head that changes course is not a finger tap");
+    // A tap on a head already moving at a steady 0.5 m/s leaves it moving as it was, which is how taps are
+    // told apart from handling since walking taps were recorded.
+    Tap walking;
+    walking.moving_head = true;
+    events = run(walking);
+    check(events.size() == 1 && events[0].kind == KnockKind::Finger && events[0].count == 2,
+        "synthetic: taps count with the head moving");
+    // Both knocks count as knocks, so it's the set rule that turns the pair down.
+    Tap settling;
+    settling.weak_last = true;
+    check(run(settling).empty() && spikes(Verdict::Counted) == 2,
+        "synthetic: a strong tap then a weak one, as a headset settling after a push, is no finger double");
+    Tap knocked;
+    knocked.controller_spike = true;
+    events = run(knocked);
+    check(events.size() == 1 && events[0].kind == KnockKind::Headset && events[0].count == 2,
+        "synthetic: a controller spike makes it a headset double, not a finger one");
+}
+
 // A spike after which the controller keeps moving is not a knock.
 void moving_after_test() {
     KnockDetector detector;
@@ -115,6 +207,42 @@ void moving_after_test() {
     check(
         verdicts == std::vector<Verdict>{Verdict::MovingAfter}, "a spike followed by motion is MovingAfter");
     check(detector.take_knocks().empty() && events.empty(), "a spike followed by motion is not a knock");
+}
+
+// With the headset idle, the app reads it every 50 ms with no controller tracked, or every 10 ms with still
+// controllers, even with finger taps on. Two head jolts across those slow reads must not make a finger
+// double, and taps once 1 ms reads resume must still count. A 7 ms read stall before the second tap must not
+// lose it either, though the sample after the tap, 1 ms later, is the one that counts there.
+void slow_read_finger_test() {
+    for (const int slow_ms : {50, 10}) {
+        DetectorConfig config;
+        config.enabled[static_cast<int>(KnockKind::Finger)] = true;
+        KnockDetector detector(config);
+        std::vector<KnockEvent> events;
+        int reads = 0;
+        const auto push = [&](double t, double speed, double turn) {
+            const double jitter = 0.001 * (reads++ % 2 ? 1 : -1); // so every read is a new pose
+            detector.push(Device::Hmd, t, {0, 1.6, 0}, {speed, jitter, 0}, {turn, 0, 0});
+            if (slow_ms == 10) {
+                detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {0, jitter, 0});
+                detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {0, jitter, 0});
+            }
+            drain(detector, t, events);
+        };
+        for (int ms = 0; ms < 1000; ms += slow_ms) {
+            const bool jolt = ms == 500 || ms == 750;
+            push(ms / 1000.0, jolt ? 0.5 : 0, jolt ? 5 : 0);
+        }
+        for (int ms = 1000; ms < 3000; ++ms) {
+            if (ms > 2243 && ms < 2250) continue; // the 7 ms stall before the second tap
+            const bool tap = ms == 2000 || ms == 2250;
+            push(ms / 1000.0, tap ? 0.12 : 0, tap ? 1.5 : 0);
+        }
+        check(events.size() == 1 && events[0].kind == KnockKind::Finger && events[0].count == 2
+                && events[0].t >= 2,
+            "slow reads every " + std::to_string(slow_ms)
+                + " ms: head jolts across them make no finger double, taps after fast reads resume do");
+    }
 }
 
 struct Row {
@@ -193,18 +321,16 @@ std::optional<PoseRate> test_rate() {
 // picks. Each read returns the latest pose of each device, stamped with the
 // read time. The recordings keep only changed controller poses, so a read
 // between two of them returns the earlier one again, as SteamVR does.
-std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr) {
+std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, bool finger = false) {
     auto rate = test_rate();
+    if (rate) rate->finger = finger;
     std::array<std::optional<Row>, 3> latest;
     std::vector<Row> out;
-    double next = -1e9;
     int count = 0;
     for (std::size_t i = 0; i < rows.size();) {
         const double t = rows[i].t;
         for (; i < rows.size() && rows[i].t == t; ++i) latest[static_cast<int>(rows[i].device)] = rows[i];
-        // Reads land about 1 ms apart, a little early or late. Half a fast step
-        // of slack keeps the fast rate reading every row.
-        if (rate && t < next - 0.0005) continue;
+        if (rate && !rate->due(t)) continue;
         int controllers = 0;
         double fastest = 0;
         for (const auto& row : latest) {
@@ -215,7 +341,7 @@ std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr) {
             const auto& v = row->velocity;
             fastest = std::max(fastest, std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
         }
-        if (rate) next = t + std::chrono::duration<double>(rate->next(t, controllers, fastest)).count();
+        if (rate) rate->read(t, controllers, fastest);
         ++count;
     }
     if (reads) *reads = count;
@@ -254,16 +380,22 @@ void pose_rate_tests() {
     drain(detector, 4, events);
     check(events.size() == 1 && events[0].count == 2, "a double after the controller turns on counts");
     if (std::getenv("KNOCKTHRU_TEST_RATE")) return;
-    const auto reads_between = [&](double from, double to) {
+    const auto reads_between = [](const std::vector<Row>& rows_read, double from, double to) {
         std::vector<double> times;
-        for (const auto& row : read)
+        for (const auto& row : rows_read)
             if (row.t >= from && row.t < to && (times.empty() || times.back() != row.t))
                 times.push_back(row.t);
         return times.size();
     };
-    check(reads_between(0, 1) <= 21, "the headset alone reads at 20 Hz");
-    check(reads_between(1.05, 1.4) <= 36, "a still controller reads at 100 Hz");
-    check(reads_between(1.5, 2.2) >= 690, "a moving controller reads at 1 kHz, and for 0.5 s after");
+    check(reads_between(read, 0, 1) <= 21, "the headset alone reads at 20 Hz");
+    check(reads_between(read, 1.05, 1.4) <= 36, "a still controller reads at 100 Hz");
+    check(reads_between(read, 1.5, 2.2) >= 690, "a moving controller reads at 1 kHz, and for 0.5 s after");
+
+    const auto finger_read = as_read(rows, nullptr, true);
+    check(reads_between(finger_read, 0, 1) >= 325 && reads_between(finger_read, 0, 1) <= 340,
+        "with finger taps on, the headset alone reads at 333 Hz");
+    check(reads_between(finger_read, 1.05, 1.4) >= 110 && reads_between(finger_read, 1.05, 1.4) <= 120,
+        "with finger taps on, a still controller reads at 333 Hz");
 }
 
 // KNOCKTHRU_TEST_SET="controller_peak=60,max_speed_after=0.4" overrides
@@ -283,6 +415,11 @@ DetectorConfig test_config() {
     std::string item;
     while (std::getline(list, item, ',')) {
         const auto eq = item.find('=');
+        // finger=1 turns finger taps on, which are off by default.
+        if (item.substr(0, eq) == "finger" && eq != std::string::npos) {
+            config.enabled[static_cast<int>(KnockKind::Finger)] = std::stod(item.substr(eq + 1)) != 0;
+            continue;
+        }
         double* const field = field_of(item.substr(0, eq));
         if (eq == std::string::npos || !field) {
             std::cerr << "Unknown setting in KNOCKTHRU_TEST_SET: " << item << "\n";
@@ -293,11 +430,15 @@ DetectorConfig test_config() {
     return config;
 }
 
+std::string recording_path(const std::string& name) {
+    const bool path = name.find('/') != std::string::npos || name.find(".csv") != std::string::npos;
+    return path ? name : std::string(KNOCKTHRU_TEST_DATA) + "/" + name + ".csv.gz";
+}
+
 // The rows the pose thread would push for a recording: a name in tests/data, or a path
 // to any .csv.gz recording.
-std::vector<Row> read_recording(const std::string& name, int* reads = nullptr) {
-    const bool path = name.find('/') != std::string::npos || name.find(".csv") != std::string::npos;
-    return as_read(load(path ? name : std::string(KNOCKTHRU_TEST_DATA) + "/" + name + ".csv.gz"), reads);
+std::vector<Row> read_recording(const std::string& name, int* reads = nullptr, bool finger = false) {
+    return as_read(load(recording_path(name)), reads, finger);
 }
 
 // Feeds rows to a detector, with explain mode on if `explain`. `verbose` prints every knock, spike, sequence,
@@ -332,20 +473,26 @@ std::vector<KnockEvent> replay_rows(
     return events;
 }
 
+// Reads at the finger rate when `config` has finger taps on, as the app does.
 std::vector<KnockEvent> replay_events(const std::string& name, const DetectorConfig& config) {
-    return replay_rows(read_recording(name), config);
+    return replay_rows(
+        read_recording(name, nullptr, config.enabled[static_cast<int>(KnockKind::Finger)]), config);
 }
 
-std::map<std::string, int> replay(const std::string& name) {
-    int reads = 0;
-    const auto rows = read_recording(name, &reads);
+std::map<std::string, int> tally(const std::vector<KnockEvent>& events) {
     std::map<std::string, int> counts;
-    const auto events = replay_rows(rows, test_config());
     for (const auto& event : events)
         ++counts[std::string(to_string(event.kind)) + "x" + std::to_string(event.count)];
+    return counts;
+}
+
+std::map<std::string, int> replay(const std::string& name, const DetectorConfig& config = test_config()) {
+    int reads = 0;
+    const auto rows = read_recording(name, &reads, config.enabled[static_cast<int>(KnockKind::Finger)]);
+    const auto events = replay_rows(rows, config);
+    const auto counts = tally(events);
     // Explain mode only records verdicts, so it finds the same actions.
-    const auto explained =
-        replay_rows(rows, test_config(), true, std::getenv("KNOCKTHRU_TEST_VERBOSE") != nullptr);
+    const auto explained = replay_rows(rows, config, true, std::getenv("KNOCKTHRU_TEST_VERBOSE") != nullptr);
     check(std::equal(events.begin(), events.end(), explained.begin(), explained.end(),
               [](const KnockEvent& a, const KnockEvent& b) {
                   return a.t == b.t && a.kind == b.kind && a.count == b.count;
@@ -405,6 +552,68 @@ void mixed_test() {
     check(right >= 20, "mixed: at least 20 of 24 right");
 }
 
+// The finger recordings: finger taps with a finger or knuckles on the side of the headset, controllers on the
+// table, read every 3 ms as the app does with finger taps on. The least doubles each must give, and nothing
+// else, are the bars at the end of its comment.
+void finger_replay_tests() {
+    std::cout << "finger taps\n";
+    auto config = test_config();
+    config.enabled[static_cast<int>(KnockKind::Finger)] = true;
+    auto off = config;
+    off.enabled[static_cast<int>(KnockKind::Finger)] = false;
+    const auto only_doubles = [](const std::string& what, std::map<std::string, int> counts, int least) {
+        const auto doubles = counts.count("fingerx2") ? counts.at("fingerx2") : 0;
+        check(least ? doubles >= least && doubles == total(counts) : total(counts) == 0,
+            least ? what + ": at least " + std::to_string(least)
+                    + " finger doubles, nothing else: " + std::to_string(doubles)
+                  : what + ": no actions, got " + std::to_string(total(counts)));
+    };
+    // finger: 21 doubles, left side then right. finger-soft: 23, the softest that should still count.
+    // finger-soft2 and finger-soft3: 20 each, made later and not tuned on, finger-soft3 the lightest, from
+    // 3.45 m/s^2. finger-sway: 30 while walking and turning, the head moving at up to 0.55 m/s at each tap.
+    for (const auto& [name, least] : {std::pair{"finger", 19}, {"finger-soft", 20}, {"finger-soft2", 17},
+             {"finger-soft3", 17}, {"finger-sway", 27}}) {
+        only_doubles(name, replay(name, config), least);
+        // The pose thread reads every 1 ms for 0.5 s after a controller moves, so a tap must judge the same
+        // at 1 ms: every 1 ms poll, as recorded.
+        only_doubles(std::string(name) + " read every 1 ms",
+            tally(replay_rows(load(recording_path(name)), config)), least);
+    }
+    auto controllers_off = load(recording_path("finger"));
+    controllers_off.erase(std::remove_if(controllers_off.begin(), controllers_off.end(),
+                              [](const Row& row) { return row.device != Device::Hmd; }),
+        controllers_off.end());
+    only_doubles("finger without controllers",
+        tally(replay_rows(as_read(controllers_off, nullptr, true), config)), 19);
+    // 12 doubles and 12 triples, alternating, so a miscounted set breaks the pattern.
+    replay("finger-mixed", config); // the only finger triples through the explain mode check
+    const auto sets = replay_events("finger-mixed", config);
+    bool alternating = sets.size() >= 20;
+    for (std::size_t i = 0; i < sets.size(); ++i)
+        alternating = alternating && sets[i].kind == KnockKind::Finger && sets[i].count == (i % 2 ? 3 : 2);
+    check(
+        alternating, "finger-mixed: every set found in order, doubles and triples alternating, at least 20");
+    for (const auto* name : {"finger-noise", "finger-handling", "finger-handling2", "finger-idle"}) {
+        check(total(replay(name, config)) == 0, std::string(name) + ": no actions with finger on");
+        check(total(replay(name, off)) == 0, std::string(name) + ": no actions with finger off");
+        check(total(tally(replay_rows(load(recording_path(name)), config))) == 0,
+            std::string(name) + " read every 1 ms: no actions");
+    }
+    // A stray finger tap next to a controller knock would spoil its set, so the controller recordings keep
+    // their bars with finger on.
+    for (const auto& [name, least] : {std::pair{"fast", 12}, {"together", 18}, {"surface", 16},
+             {"headset", 15}, {"leg", 14}, {"leg-doubles", 23}}) {
+        const auto counts = replay(name, config);
+        check(total(counts) >= least && counts.count("fingerx2") + counts.count("fingerx3") == 0,
+            std::string(name) + ": at least " + std::to_string(least)
+                + " actions and no finger ones with finger on");
+    }
+    for (const auto* name : {"play", "noise", "straps"})
+        check(total(replay(name, config)) == 0, std::string(name) + ": no actions with finger on");
+    const auto [right, wrong] = mixed_score(config, true);
+    check(wrong == 0 && right >= 20, "mixed: at least 20 right and no wrong actions with finger on");
+}
+
 // The wearer knocked in pairs for all 45 s of each knock recording, about 20
 // pairs per file. The bars sit just under what the Python prototype found.
 void replay_tests() {
@@ -435,6 +644,7 @@ void replay_tests() {
     check(total(replay("straps")) == 0, "straps: no actions");
     replay("mixed"); // mixed_score judges its actions. This runs its explain mode check.
     mixed_test();
+    finger_replay_tests();
 }
 
 // Runs a calibration of `kind` on a recording, as the app would.
@@ -544,7 +754,9 @@ int main(int argc, char** argv) {
         return 0;
     }
     synthetic_tests();
+    synthetic_finger_tests();
     moving_after_test();
+    slow_read_finger_test();
     pose_rate_tests();
     replay_tests();
     calibration_tests();

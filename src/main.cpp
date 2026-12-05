@@ -65,7 +65,9 @@ int detect(double seconds, const std::string& save_path) {
 // Asks for knocks of one kind over the terminal and saves a new threshold.
 int calibrate(const std::string& kind_name) {
     const auto kind = parse_knock_kind(kind_name);
-    if (!kind) throw std::runtime_error("--calibrate takes together, surface, or headset");
+    // Finger taps have no calibration yet, and Calibration[] would hand their kind the headset entry.
+    if (!kind || *kind == KnockKind::Finger)
+        throw std::runtime_error("--calibrate takes together, surface, or headset");
     VrSession session(vr::VRApplication_Background);
     Clock clock;
     Calibrator calibrator(*kind, load_config(install_directory()).detector, clock.now());

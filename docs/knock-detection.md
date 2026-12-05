@@ -29,6 +29,23 @@ KnockThru tells the kinds apart by what the other devices did at the same moment
 
 A together or headset knock has a second device backing it up, so its spike only needs to reach 40 m/s². A surface knock has nothing to confirm it, so it needs 60 m/s². Shaking your head doesn't jolt the headset enough to count.
 
+## Finger taps
+
+A fourth kind, **finger** taps, is a tap on the side of the headset with a finger or your knuckles and no controller at all. It's off by default: list it in `knock_types` in [Settings](settings.md) to turn it on, along with the kinds you keep: `"knock_types": ["together", "surface", "headset", "finger"]`.
+
+A finger tap has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a finger tap only when:
+
+1. The spike is at least 3.3 m/s² (`finger_peak`), and it's the biggest among the few updates around it. A tap is light: in the finger recordings, read every 3 ms as the app does, taps peaked from 3.45 to 22 m/s². A spike is a change in speed divided by the time it took, so the same tap measures lower the slower KnockThru reads. For a tap, KnockThru measures that change over at least 2.4 ms. While a controller moves, KnockThru reads every 1 ms, and without this the same taps measured 68% stronger at the median, so touching the headset could pass as a double tap. Measured over 2.4 ms, they are about 12% stronger, and touching the headset makes no double at either rate.
+2. No controller spiked by 20 m/s² (`finger_controller_quiet`) or more, or by the headset knock strength if that's set lower, within 40 ms of it. If one did, it's a controller knock, and the controller rules decide.
+3. The tap didn't change how the head was moving. A tap is a short jolt that leaves the head going the way it already was, so KnockThru compares the headset's velocity 40 ms after the spike with where its own trend over the 80 ms before says it should be. That has to stay under 0.1 m/s (`finger_jolt`). What matters is the change, not the speed: tapping while you walk or turn is fine, even though the head is moving at up to 0.55 m/s, because the head keeps its course through the tap. Lifting, reseating, or pushing the headset changes that course. Taps stayed under 0.09 m/s off the trend and touching the headset strays 0.04 to 0.16, and 0.1 is what keeps handling from making a double. 0.12 lets one pair through.
+4. The headset also jolted in rotation, by at least 55 rad/s² (`finger_spin`) within 10 ms of the spike (taps: 56 to 353 rad/s²). A finger tap has no second device, so this rotation jolt backs it up.
+
+A spike measured across a gap of more than 8 ms between two headset reads never counts, and the debug view says it wasn't tracked. Tap reads leave gaps under 7 ms in every recording, while KnockThru reads only every 10 or 50 ms when taps aren't being read fast, and a spike across such a gap is a head movement.
+
+Finger taps follow the same rules for sets as headset knocks do, including the 105 ms gap, and one more: the knocks of a set must be of similar strength. The weakest has to reach 0.4 (`finger_even`) of the strongest. Pushing or reseating the headset gives a strong spike and then, as it settles, a weak one that can pass every check above; in the recordings those pairs came out at 0.22 and 0.35, while 122 real doubles and 12 triples never went under 0.45. That's a margin of about 0.05 either way, and the triples all come from one recording, so a triple with a much lighter middle tap may not count. This rule is what lets the spike threshold sit as low as 3.3 m/s² for soft taps. The debug view calls such a set "Uneven knocks".
+
+The thresholds come from one person's taps. They stay off by default until recordings from more people agree with them.
+
 ## From knocks to a double or a triple
 
 One knock on its own does nothing. KnockThru gathers knocks into a set, and when the set ends, it acts on 2 or 3 knocks.

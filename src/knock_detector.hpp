@@ -23,7 +23,10 @@ double norm(const Vec3& v);
 // m/s^2, the change from velocity `from` to velocity `to` over `seconds`.
 double acceleration(const Vec3& from, const Vec3& to, double seconds);
 
-enum class KnockKind { Together, Surface, Headset };
+enum class KnockKind { Together, Surface, Headset, Finger };
+constexpr int kKindCount = 4;
+constexpr std::array<KnockKind, kKindCount> kKnockKinds{
+    KnockKind::Together, KnockKind::Surface, KnockKind::Headset, KnockKind::Finger};
 const char* to_string(KnockKind kind);
 std::optional<KnockKind> parse_knock_kind(const std::string& name);
 
@@ -48,9 +51,16 @@ struct DetectorConfig {
     double fast_gap_s = 0.105; // closer together or headset knocks are rebounds
     double max_gap_s = 0.35; // a sequence ends after this long without a knock
     double quiet_before_s = 0.8; // a sequence must start this long after the previous one ended
+    // The finger numbers come from the finger recordings, read every 3 ms as the app does. Each is explained
+    // in docs/knock-detection.md.
+    double finger_peak = 3.3; // m/s^2, headset spike for a finger tap, which no controller shares
+    double finger_spin = 55; // rad/s^2, the headset's rotation jolt that confirms a finger tap
+    double finger_jolt = 0.1; // m/s, how far a knock's velocity may stray from the head's trend across it
+    double finger_controller_quiet = 20; // m/s^2, a controller spike this big makes it a controller knock
+    double finger_even = 0.4; // a finger set's weakest knock must reach this share of its strongest
     // m/s, the slowest approach that counts, per KnockKind. Calibration sets these.
-    std::array<double, 3> min_approach{0, 0, 0};
-    std::array<bool, 3> enabled{true, true, true}; // indexed by KnockKind
+    std::array<double, kKindCount> min_approach{};
+    std::array<bool, kKindCount> enabled{true, true, true, false}; // indexed by KnockKind. Finger is off.
 };
 
 struct Knock {
@@ -64,6 +74,7 @@ struct Knock {
     // shows how hard a knock was more steadily than `peak`, which divides by pose
     // update gaps that vary from 2 to 7 ms.
     double approach_speed = 0;
+    double spin = 0; // rad/s^2, finger taps only
 };
 
 struct KnockEvent {
@@ -78,9 +89,11 @@ enum class Verdict {
     BelowPeak, // under the peak its kind needs
     FastBefore, // the controller came in faster than a knock does
     MovingAfter, // the controller did not nearly stop
-    Untracked, // no samples 30 ms before or after
+    Untracked, // no samples 30 ms before or after, or a finger tap read across a slow gap
     Bounce, // within merge_s of the previous knock
     Rebound, // within min_gap_s or fast_gap_s of the previous knock in the sequence
+    NoSpin, // a finger tap whose rotation jolt was under finger_spin
+    MovingHead, // a finger tap whose velocity left the head's trend by more than finger_jolt
 };
 const char* to_string(Verdict verdict);
 
@@ -92,6 +105,7 @@ struct Candidate {
     double threshold; // m/s^2, the peak this kind needs
     double speed_30ms_before = 0, speed_30ms_after = 0; // m/s, of the knocking controller
     double before_limit = 0, after_limit = 0; // m/s, the speeds this kind allows
+    double jolt = 0; // m/s, how far a finger tap's velocity strayed from the head's trend
 };
 
 // Why a finished sequence did or did not act, in the order the detector checks.
@@ -104,6 +118,7 @@ enum class SequenceVerdict {
     MixedSpots, // surface knocks further apart than same_spot
     TooSlow, // no knock approached at min_approach
     KindOff,
+    Uneven, // a finger set whose weakest knock is under finger_even of its strongest
 };
 const char* to_string(SequenceVerdict verdict);
 
@@ -148,10 +163,16 @@ private:
         Vec3 velocity;
         Vec3 angular;
         double accel; // m/s^2 since the previous changed sample
+        // Headset only, for finger taps: m/s^2 and rad/s^2 since the newest changed sample at least
+        // kTapSpan older, so a tap measures the same whether the pose thread reads every 1 ms or 3 ms.
+        double tap_accel, spin;
     };
     using History = std::deque<Sample>;
 
     static constexpr double kJudgeDelay = 0.05;
+    // s. Just under the 3 ms finger tap read, whose gaps are never shorter than 2.5 ms, so at that rate a
+    // tap is measured against the previous sample, as when the finger numbers were set.
+    static constexpr double kTapSpan = 0.0024;
     static constexpr double kKeep = 0.8; // covers speed_before
 
     DetectorConfig config_;
@@ -168,12 +189,15 @@ private:
     bool explain_ = false;
 
     std::optional<Candidate> judge(Device device, std::size_t index) const;
+    std::optional<Candidate> judge_finger(std::size_t index) const;
     Verdict add(const Knock& knock);
     void mix(SequenceVerdict reason);
     std::optional<KnockEvent> finish_sequence();
     static History::const_iterator first_from(const History& history, double t);
     static const Sample* nearest(const History& history, double t);
     static double peak_in(const History& history, double from, double to);
+    static double spin_in(const History& history, double from, double to);
+    static std::optional<double> trend_jolt(const History& history, double t);
     static double mean_speed(const History& history, double from, double to);
     static double max_speed(const History& history, double from, double to);
 };
