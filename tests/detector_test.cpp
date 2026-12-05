@@ -348,6 +348,36 @@ std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, boo
     return out;
 }
 
+// Returns the rows the pose thread would push with finger taps on, wake by wake, timed by PoseRate::after as
+// PoseThread does. Every 7th wake is 1 ms late. Only finger reads are late, as a 1 ms step would read twice
+// at one time.
+std::vector<Row> as_read_on_schedule(const std::vector<Row>& rows) {
+    using Seconds = std::chrono::duration<double>;
+    PoseRate rate;
+    rate.finger = true;
+    std::array<std::optional<Row>, 3> latest;
+    std::vector<Row> out;
+    Seconds next(rows.front().t);
+    std::chrono::milliseconds step{0};
+    std::size_t i = 0;
+    for (int wakes = 0;; ++wakes) {
+        const double t = next.count() + (wakes % 7 == 6 && step == rate.finger_fast ? 0.001 : 0);
+        if (t > rows.back().t) return out;
+        for (; i < rows.size() && rows[i].t <= t; ++i) latest[static_cast<int>(rows[i].device)] = rows[i];
+        int controllers = 0;
+        double fastest = 0;
+        for (const auto& row : latest) {
+            if (!row) continue;
+            out.push_back({t, row->device, row->position, row->velocity, row->angular});
+            if (row->device == Device::Hmd) continue;
+            ++controllers;
+            fastest = std::max(fastest, norm(row->velocity));
+        }
+        step = rate.next(t, controllers, fastest);
+        next = rate.after(next, Seconds(t), step);
+    }
+}
+
 // The headset alone reads at the idle rate. Once a controller turns on, the
 // next read sees it, and a double half a second later counts.
 void pose_rate_tests() {
@@ -578,6 +608,8 @@ void finger_replay_tests() {
         // at 1 ms: every 1 ms poll, as recorded.
         only_doubles(std::string(name) + " read every 1 ms",
             tally(replay_rows(load(recording_path(name)), config)), least);
+        only_doubles(std::string(name) + " on the pose thread's schedule, every 7th wake 1 ms late",
+            tally(replay_rows(as_read_on_schedule(load(recording_path(name))), config)), least);
     }
     auto controllers_off = load(recording_path("finger"));
     controllers_off.erase(std::remove_if(controllers_off.begin(), controllers_off.end(),
@@ -598,6 +630,8 @@ void finger_replay_tests() {
         check(total(replay(name, off)) == 0, std::string(name) + ": no actions with finger off");
         check(total(tally(replay_rows(load(recording_path(name)), config))) == 0,
             std::string(name) + " read every 1 ms: no actions");
+        check(total(tally(replay_rows(as_read_on_schedule(load(recording_path(name))), config))) == 0,
+            std::string(name) + " on the pose thread's schedule, every 7th wake 1 ms late: no actions");
     }
     // A stray finger tap next to a controller knock would spoil its set, so the controller recordings keep
     // their bars with finger on.

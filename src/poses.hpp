@@ -123,6 +123,7 @@ private:
         PoseSampler sampler;
         PoseRate rate;
         Clock ticker;
+        auto due = std::chrono::steady_clock::now();
         while (!stop_) {
             const auto now = std::chrono::steady_clock::now();
             const double t = clock.seconds_at(now);
@@ -145,7 +146,8 @@ private:
                 fastest = std::max(fastest, norm(read[i].velocity));
             }
             rate.finger = finger_;
-            ticker.tick(rate.next(t, controllers, fastest), now);
+            due = rate.after(due, now, rate.next(t, controllers, fastest));
+            ticker.tick(std::chrono::milliseconds(0), due);
         }
     }
 
