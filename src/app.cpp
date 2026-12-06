@@ -180,6 +180,9 @@ private:
     DetectorConfig live_before_calibration_, saved_before_calibration_;
     std::optional<CalibrationView> calibration_;
     std::optional<TourView> tour_;
+    HeadsetIdle headset_activity_;
+    bool headset_idle_ = false; // only while finger taps are on
+    double next_activity_check_ = 0;
 
     Clock clock_;
     PoseThread poses_{clock_};
@@ -346,7 +349,24 @@ void App::run() {
         const bool taps = detector_.config().enabled[static_cast<int>(KnockKind::Finger)];
         // A blocked game ignores every knock, so it needs no fast reads either.
         const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
-        poses_.set_finger(taps && (guided || (!config_.paused && !blocked)));
+        // Nobody taps a headset that is off, so finger reads stop once HeadsetIdle says so (on the Frame, the
+        // displays turn off). In use is openvr.h's definition, and an unknown level counts as in use. Asked
+        // about every 100 ms, since the loop runs every 5 ms or faster while the panel shows: 90 ms, so a
+        // 100 ms step that wakes a little early still asks.
+        if (!taps)
+            headset_idle_ = false;
+        else if (t >= next_activity_check_) {
+            const auto activity =
+                vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+            const bool idle_level = activity != vr::k_EDeviceActivityLevel_Unknown
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
+            const bool idle = headset_activity_.update(t, idle_level);
+            if (idle != headset_idle_) log(idle ? "Headset idle: finger taps off" : "Headset in use");
+            headset_idle_ = idle;
+            next_activity_check_ = t + 0.09;
+        }
+        poses_.set_finger(taps && (guided || (!headset_idle_ && !config_.paused && !blocked)));
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);

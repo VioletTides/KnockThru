@@ -9,7 +9,7 @@ Put your settings in `~/.config/knockthru/config.json`. This file survives updat
 }
 ```
 
-- `knock_types`: which knock kinds count: `together`, `surface`, `headset`, and `finger`. The default is the first three. Finger taps, with a finger on the side of the headset and no controller, are off until you list `finger` here, with the kinds you keep: `"knock_types": ["together", "surface", "headset", "finger"]`. They need the headset read every 3 ms, so they cost battery while on. The settings panel has no switch for them yet.
+- `knock_types`: which knock kinds count: `together`, `surface`, `headset`, and `finger`. The default is the first three. Finger taps, with a finger on the side of the headset and no controller, are off until you list `finger` here, with the kinds you keep: `"knock_types": ["together", "surface", "headset", "finger"]`. They need the headset read every 3 ms, so they cost battery while on, except with the headset off. The settings panel has no switch for them yet.
 - `blocked_apps`: SteamVR app keys where knocks do nothing. Run `knockthru --current-app` while a game runs to get its key.
 - `debug_port`: the CEF Remote Debugging port, from 1 to 65535. The default is 8080.
 - `classic_bar_icon`: `true` shows the dashboard bar icon in the logo colors. The default `false` shows the logo in grey, and white on hover, like Steam's own icons.

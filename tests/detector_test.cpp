@@ -428,6 +428,16 @@ void pose_rate_tests() {
         "with finger taps on, a still controller reads at 333 Hz");
 }
 
+void headset_idle_test() {
+    std::cout << "headset idle\n";
+    HeadsetIdle idle;
+    check(idle.update(0, true), "idle from launch counts at once");
+    check(!idle.update(1, false), "in use is not idle");
+    check(!idle.update(2, true) && !idle.update(3, true), "a 1 s idle blip while worn is not idle");
+    check(!idle.update(5.9, true) && idle.update(6, true), "5 s of idle is idle");
+    check(!idle.update(6.1, false), "an in-use answer is not idle at once");
+}
+
 // KNOCKTHRU_TEST_SET="controller_peak=60,max_speed_after=0.4" overrides
 // detector settings, for tuning sweeps.
 DetectorConfig test_config() {
@@ -794,6 +804,7 @@ int main(int argc, char** argv) {
     moving_after_test();
     slow_read_finger_test();
     pose_rate_tests();
+    headset_idle_test();
     replay_tests();
     calibration_tests();
     calibrated_replay_tests();

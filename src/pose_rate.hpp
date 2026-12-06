@@ -55,4 +55,14 @@ private:
     double next_read_ = -1e9;
 };
 
+// Whether the headset has been idle long enough to stop finger reads. A worn Frame once reported idle for
+// about 1 s, so it takes 5 s of idle. Any in-use answer counts at once.
+struct HeadsetIdle {
+    double used_t = -1e9; // last answer that found the headset in use; idle at launch counts at once
+    bool update(double t, bool idle_level) {
+        if (!idle_level) used_t = t;
+        return idle_level && t - used_t >= 5;
+    }
+};
+
 } // namespace knockthru
