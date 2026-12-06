@@ -39,7 +39,7 @@ struct CalibrationView {
 struct TourView {
     enum class Step { Welcome, Kinds, Calibrate, Double, Triple, Done };
     Step step = Step::Welcome;
-    std::array<bool, 3> calibrated{}; // per KnockKind, before or during this tour
+    std::array<bool, kKindCount> calibrated{}; // per KnockKind, before or during this tour
     double double_t = -1;
     double triple_t = -1;
 };
@@ -74,7 +74,7 @@ struct PanelState {
     bool busy = false; // a Room View change is in progress
     bool paused = false;
     bool sounds = true;
-    std::array<bool, 3> enabled{true, true, true}; // per KnockKind
+    std::array<bool, kKindCount> enabled{true, true, true, false}; // per KnockKind
     KnockActions knock_actions;
     std::string app_key, app_name; // the running game, empty when none
     // The name of the app in front, or its key when SteamVR gives no name.

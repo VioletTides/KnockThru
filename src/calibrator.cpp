@@ -61,7 +61,8 @@ double Calibrator::floor(KnockKind kind) {
     switch (kind) {
     case KnockKind::Surface: return 50;
     case KnockKind::Together: return 30;
-    case KnockKind::Headset: break;
+    case KnockKind::Headset:
+    case KnockKind::Finger: break;
     }
     return 20;
 }

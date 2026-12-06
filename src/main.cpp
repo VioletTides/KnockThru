@@ -5,6 +5,7 @@
 #include "haptics.hpp"
 #include "install.hpp"
 #include "knock_detector.hpp"
+#include "pose_rate.hpp"
 #include "poses.hpp"
 #include "room_view.hpp"
 #include "steamvr.hpp"
@@ -12,6 +13,7 @@
 
 #include <openvr.h>
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <fstream>
@@ -41,18 +43,36 @@ int detect(double seconds, const std::string& save_path) {
         out << kCsvHeader;
     }
     PoseSampler sampler;
+    // A finger tap's spike is the velocity change between reads, so judging every 1 ms poll would measure
+    // taps stronger than the app does. Only the polls the app's pose thread would read are judged.
+    PoseRate rate;
+    rate.finger = detector.config().enabled[static_cast<int>(KnockKind::Finger)];
     Clock clock;
     std::cerr << "Detecting knocks. Press Ctrl+C to stop.\n";
     while (!stopping && (seconds <= 0 || clock.now() < seconds)) {
         const double t = clock.now();
+        const bool due = rate.due(t);
+        int controllers = 0;
+        double fastest = 0;
         sampler.sample([&](Device device, const vr::TrackedDevicePose_t& pose) {
+            // --save keeps every 1 ms poll, which the host tests read at the app's pace themselves.
             if (out.is_open())
                 write_csv_row(out, t, device, position_of(pose), velocity_of(pose), pose.vAngularVelocity.v);
-            detector.push(device, t, position_of(pose), velocity_of(pose));
+            if (!due) return;
+            detector.push(device, t, position_of(pose), velocity_of(pose), angular_of(pose));
+            if (device == Device::Hmd) return;
+            ++controllers;
+            fastest = std::max(fastest, norm(velocity_of(pose)));
         });
+        if (due) rate.read(t, controllers, fastest);
         const auto event = detector.poll(t);
-        for (const auto& knock : detector.take_knocks())
-            std::printf("%8.3f  knock    %-8s peak %5.0f m/s²\n", knock.t, to_string(knock.kind), knock.peak);
+        for (const auto& knock : detector.take_knocks()) {
+            std::printf("%8.3f  knock    %-8s ", knock.t, to_string(knock.kind));
+            if (knock.kind == KnockKind::Finger) // single digits, so a decimal, and the rotation
+                std::printf("peak %5.1f m/s², %.0f rad/s²\n", knock.peak, knock.spin);
+            else
+                std::printf("peak %5.0f m/s²\n", knock.peak);
+        }
         if (event)
             std::printf("%8.3f  ACTION   %-8s x%d  (reported %.0f ms after the last knock)\n", event->t,
                 to_string(event->kind), event->count, (t - event->t) * 1000);
@@ -65,7 +85,9 @@ int detect(double seconds, const std::string& save_path) {
 // Asks for knocks of one kind over the terminal and saves a new threshold.
 int calibrate(const std::string& kind_name) {
     const auto kind = parse_knock_kind(kind_name);
-    if (!kind) throw std::runtime_error("--calibrate takes together, surface, or headset");
+    // Finger taps have no calibration yet, and Calibration[] would hand their kind the headset entry.
+    if (!kind || *kind == KnockKind::Finger)
+        throw std::runtime_error("--calibrate takes together, surface, or headset");
     VrSession session(vr::VRApplication_Background);
     Clock clock;
     Calibrator calibrator(*kind, load_config(install_directory()).detector, clock.now());
@@ -79,7 +101,7 @@ int calibrate(const std::string& kind_name) {
     while (!stopping && !calibrator.done() && calibrator.seconds_left(clock.now()) > 0) {
         const double t = clock.now();
         sampler.sample([&](Device device, const vr::TrackedDevicePose_t& pose) {
-            detector.push(device, t, position_of(pose), velocity_of(pose));
+            detector.push(device, t, position_of(pose), velocity_of(pose), angular_of(pose));
         });
         detector.poll(t);
         for (const auto& knock : detector.take_knocks()) calibrator.hear(knock);

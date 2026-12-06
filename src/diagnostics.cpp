@@ -62,8 +62,10 @@ void write_recording(const KnockRecording& recording) {
     {
         std::ofstream out(csv, std::ios::trunc);
         out << kCsvHeader;
-        for (const auto& s : recording.samples)
-            write_csv_row(out, s.t - recording.start, s.device, s.position, s.velocity);
+        for (const auto& s : recording.samples) {
+            const float angular[] = {float(s.angular[0]), float(s.angular[1]), float(s.angular[2])};
+            write_csv_row(out, s.t - recording.start, s.device, s.position, s.velocity, angular);
+        }
         if (!out) throw std::runtime_error("Cannot write " + csv.string());
     }
     if (run_program({"gzip", "-f", csv.string()}) != 0)

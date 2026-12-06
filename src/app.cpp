@@ -180,6 +180,9 @@ private:
     DetectorConfig live_before_calibration_, saved_before_calibration_;
     std::optional<CalibrationView> calibration_;
     std::optional<TourView> tour_;
+    HeadsetIdle headset_activity_;
+    bool headset_idle_ = false; // only while finger taps are on
+    double next_activity_check_ = 0;
 
     Clock clock_;
     PoseThread poses_{clock_};
@@ -340,6 +343,30 @@ void App::run() {
             }
         }
 
+        // A knock recording for a report and the tour's practice act while paused, so they read too. Only a
+        // tour the panel shows, as practice needs, so one left open doesn't keep reads going.
+        const bool guided = recording_ || (tour_ && panel_ && panel_->visible());
+        const bool taps = detector_.config().enabled[static_cast<int>(KnockKind::Finger)];
+        // A blocked game ignores every knock, so it needs no fast reads either.
+        const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
+        // Nobody taps a headset that is off, so finger reads stop once HeadsetIdle says so (on the Frame, the
+        // displays turn off). In use is openvr.h's definition, and an unknown level counts as in use. Asked
+        // about every 100 ms, since the loop runs every 5 ms or faster while the panel shows: 90 ms, so a
+        // 100 ms step that wakes a little early still asks.
+        if (!taps)
+            headset_idle_ = false;
+        else if (t >= next_activity_check_) {
+            const auto activity =
+                vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+            const bool idle_level = activity != vr::k_EDeviceActivityLevel_Unknown
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
+            const bool idle = headset_activity_.update(t, idle_level);
+            if (idle != headset_idle_) log(idle ? "Headset idle: finger taps off" : "Headset in use");
+            headset_idle_ = idle;
+            next_activity_check_ = t + 0.09;
+        }
+        poses_.set_finger(taps && (guided || (!headset_idle_ && !config_.paused && !blocked)));
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);
@@ -347,7 +374,7 @@ void App::run() {
         bool controllers = false;
         for (const auto& sample : samples_) {
             controllers |= sample.device != Device::Hmd;
-            detector_.push(sample.device, sample.t, sample.position, sample.velocity);
+            detector_.push(sample.device, sample.t, sample.position, sample.velocity, sample.angular);
             if (debug_.open) debug_.model.push({sample.device, sample.t, sample.position, sample.velocity});
             if (recording_) recording_->samples.push_back(sample);
         }
@@ -367,9 +394,11 @@ void App::run() {
         // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
         // pulse spacing.
         // A view transition gets 1 ms, so each frame lands close to the display's.
-        // With no controller tracked, as in standby, no knock can start, so 100 ms is enough.
+        // With no controller tracked, as in standby, only a finger tap can start a knock, and the pose thread
+        // keeps reading meanwhile, so 100 ms is enough until a knock opens a set. Then 20 ms: the next tap
+        // comes about 250 ms later, and the action waits 350 ms after the last one.
         const bool busy = (panel_ && panel_->visible()) || haptics_.pending();
-        int step = busy ? 5 : controllers ? 20 : 100;
+        int step = busy ? 5 : (controllers || !detector_.sequence().empty()) ? 20 : 100;
         if (panel_ && panel_->transitioning()) step = 1;
         clock_.tick(std::chrono::milliseconds(step));
     }
@@ -1145,7 +1174,8 @@ void App::run_test_command(
                     : f[1] == "left"                ? Device::Left
                                                     : Device::Right;
                 replay_.push_back({device, at - from + t, {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
-                    {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])}});
+                    {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])},
+                    f.size() >= 12 ? Vec3{std::stod(f[9]), std::stod(f[10]), std::stod(f[11])} : Vec3{}});
             }
             pclose(pipe);
             log("Replaying " + std::to_string(replay_.size()) + " poses");
