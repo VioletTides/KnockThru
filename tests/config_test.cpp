@@ -56,6 +56,25 @@ int main() {
         "a debug_port that is no port is rejected");
     fs::remove(user / "config.json");
 
+    // Finger knocks: off by default, on when knock_types lists "finger", and saved only while on.
+    check(!load_config(install).detector.finger, "finger knocks are off by default");
+    std::ofstream(user / "config.json") << R"({"knock_types": ["headset", "finger"]})";
+    const auto finger = load_config(install).detector;
+    check(finger.finger && finger.enabled == std::array<bool, 3>{false, false, true},
+        "knock_types finger turns on finger knocks");
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"knock_types": ["elbow"]})";
+    check(expect_throw([&] { load_config(install); }, "headset, and finger"),
+        "the unknown knock kind error lists finger");
+    save_knock_types({true, false, true}, true);
+    const auto saved = load_config(install).detector;
+    check(saved.finger && saved.enabled == std::array<bool, 3>{true, false, true},
+        "save_knock_types keeps finger while it is on");
+    save_knock_types({true, true, true}, false);
+    check(read(user / "config.json").find("finger") == std::string::npos
+            && !load_config(install).detector.finger,
+        "save_knock_types never writes finger while it is off");
+    fs::remove(user / "config.json");
+
     // Knock actions: defaults, a partial table from the file, a bad action, and saving.
     const auto defaults = load_config(install).knock_actions;
     check(defaults.is_default() && defaults.get(KnockKind::Headset, 2) == KnockAction::Passthrough
@@ -136,7 +155,7 @@ int main() {
     {
         const auto loaded = load_config(install);
         const auto& sources = loaded.detector_sources;
-        check(sources.size() == 16 && sources.at("headset_peak") == Source::Default,
+        check(sources.size() == 20 && sources.at("headset_peak") == Source::Default,
             "every detector key has a source, and untouched keys are Default");
         check(sources.at("max_gap_s") == Source::Install, "an install value has the Install source");
         check(sources.at("merge_s") == Source::User && loaded.detector.merge_s == 0.06,

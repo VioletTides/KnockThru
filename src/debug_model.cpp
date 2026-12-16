@@ -14,11 +14,11 @@ std::string number(double value, int decimals) {
 
 namespace {
 
-std::string title_of(int source) {
-    if (source < 0) return "Both controllers";
-    if (source == static_cast<int>(Device::Left)) return "Left controller";
-    if (source == static_cast<int>(Device::Right)) return "Right controller";
-    return "Headset";
+std::string title_of(const Knock& knock) {
+    if (knock.source < 0) return "Both controllers";
+    if (knock.source == static_cast<int>(Device::Left)) return "Left controller";
+    if (knock.source == static_cast<int>(Device::Right)) return "Right controller";
+    return knock.finger ? "Headset (finger)" : "Headset";
 }
 
 const char* verdict_word(Verdict verdict) {
@@ -29,7 +29,9 @@ const char* verdict_word(Verdict verdict) {
     case Verdict::Untracked: return "Not tracked";
     case Verdict::Counted:
     case Verdict::Bounce:
-    case Verdict::Rebound: break;
+    case Verdict::Rebound:
+    case Verdict::NoSpin:
+    case Verdict::MovingHead: break;
     }
     return "";
 }
@@ -52,24 +54,26 @@ const char* verdict_word(SequenceVerdict verdict) {
     case SequenceVerdict::MixedKinds: return "Mixed kinds";
     case SequenceVerdict::MixedSources: return "Mixed hands";
     case SequenceVerdict::MixedSpots: return "Moved between knocks";
+    case SequenceVerdict::HeadMoved: return "Head moved";
+    case SequenceVerdict::Uneven: return "Uneven knocks";
     case SequenceVerdict::TooSlow: return "Too slow";
     case SequenceVerdict::KindOff: return "Kind is off";
     }
     return "";
 }
 
-const char* kind_word(KnockKind kind) {
-    switch (kind) {
+const char* kind_word(const Knock& knock) {
+    switch (knock.kind) {
     case KnockKind::Together: return "Together";
     case KnockKind::Surface: return "Surface";
-    case KnockKind::Headset: return "Headset";
+    case KnockKind::Headset: return knock.finger ? "Headset (finger)" : "Headset";
     }
     return "";
 }
 
 std::string set_title(const Sequence& sequence) {
     const auto count = static_cast<int>(sequence.knocks.size());
-    std::string title = std::string(kind_word(sequence.knocks.back().kind)) + " knock";
+    std::string title = std::string(kind_word(sequence.knocks.back())) + " knock";
     if (count == 2 || count == 3) return title + " " + count_word(count);
     if (count >= 4) return title + ", " + std::to_string(count) + " times";
     return title;
@@ -77,7 +81,10 @@ std::string set_title(const Sequence& sequence) {
 
 std::string spike_detail(const Candidate& c) {
     switch (c.verdict) {
-    case Verdict::BelowPeak: return number(c.knock.peak, 0) + " m/s² (min " + number(c.threshold, 0) + ")";
+    case Verdict::BelowPeak: {
+        const int decimals = c.knock.finger ? 1 : 0; // the finger threshold is 3.3 m/s²
+        return number(c.knock.peak, decimals) + " m/s² (min " + number(c.threshold, decimals) + ")";
+    }
     case Verdict::FastBefore:
         return number(c.speed_30ms_before, 2) + " m/s before (max " + number(c.before_limit, 2) + ")";
     case Verdict::MovingAfter:
@@ -85,7 +92,9 @@ std::string spike_detail(const Candidate& c) {
     case Verdict::Untracked:
     case Verdict::Counted:
     case Verdict::Bounce:
-    case Verdict::Rebound: break;
+    case Verdict::Rebound:
+    case Verdict::NoSpin:
+    case Verdict::MovingHead: break;
     }
     return "";
 }
@@ -118,7 +127,7 @@ bool DebugModel::add_candidate(const Candidate& c) {
         || c.verdict == Verdict::Untracked
         || (c.verdict == Verdict::BelowPeak && c.knock.peak >= 0.75 * c.threshold);
     if (!near_miss) return false;
-    add_feed({c.knock.t, title_of(c.knock.source), verdict_word(c.verdict), spike_detail(c), false});
+    add_feed({c.knock.t, title_of(c.knock), verdict_word(c.verdict), spike_detail(c), false});
     return true;
 }
 

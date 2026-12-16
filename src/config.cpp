@@ -57,7 +57,9 @@ const std::pair<const char*, Member> kDetectorMembers[] = {
     {"together_distance", &DetectorConfig::together_distance}, {"same_spot", &DetectorConfig::same_spot},
     {"merge_s", &DetectorConfig::merge_s}, {"min_gap_s", &DetectorConfig::min_gap_s},
     {"fast_gap_s", &DetectorConfig::fast_gap_s}, {"max_gap_s", &DetectorConfig::max_gap_s},
-    {"quiet_before_s", &DetectorConfig::quiet_before_s}};
+    {"quiet_before_s", &DetectorConfig::quiet_before_s}, {"finger_peak", &DetectorConfig::finger_peak},
+    {"finger_spin", &DetectorConfig::finger_spin}, {"finger_jolt", &DetectorConfig::finger_jolt},
+    {"finger_even", &DetectorConfig::finger_even}};
 
 } // namespace
 
@@ -87,9 +89,14 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
         if (key == "knock_types") {
             if (!value.is_array()) fail("knock_types must be a list");
             config.detector.enabled = {false, false, false};
+            config.detector.finger = false;
             for (const auto& name : value) {
+                if (name == "finger") {
+                    config.detector.finger = true;
+                    continue;
+                }
                 const auto kind = name.is_string() ? parse_knock_kind(name.get<std::string>()) : std::nullopt;
-                if (!kind) fail("knock_types accepts together, surface, and headset");
+                if (!kind) fail("knock_types accepts together, surface, headset, and finger");
                 config.detector.enabled[static_cast<int>(*kind)] = true;
             }
         } else if (key == "blocked_apps") {
@@ -221,10 +228,11 @@ void update_user_config(const std::string& key, const json& value) {
 
 void save_paused(bool paused) { update_user_config("paused", paused); }
 
-void save_knock_types(const std::array<bool, 3>& enabled) {
+void save_knock_types(const std::array<bool, 3>& enabled, bool finger) {
     json kinds = json::array();
     for (int k = 0; k < 3; ++k)
         if (enabled[k]) kinds.push_back(to_string(static_cast<KnockKind>(k)));
+    if (finger) kinds.push_back("finger");
     update_user_config("knock_types", kinds);
 }
 

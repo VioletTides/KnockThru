@@ -205,6 +205,9 @@ private:
     double restart_started_ = -1; // when knockthru-ctl was asked to restart into the update
 
     double next_slow_check_ = 0;
+    HeadsetIdle headset_idle_;
+    bool idle_ = false; // the last answer from headset_idle_, false while finger knocks are off
+    double next_activity_check_ = 0;
     const fs::path binary_ = executable();
     double binary_missing_since_ = -1;
 
@@ -340,6 +343,31 @@ void App::run() {
             }
         }
 
+        // A knock recording for a report and the tour's practice act while paused, so they read too. Only a
+        // tour the panel shows, as practice needs, so one left open doesn't keep reads going.
+        const bool guided = recording_ || (tour_ && panel_ && panel_->visible());
+        const auto& detector = detector_.config();
+        const bool finger = detector.finger && detector.enabled[static_cast<int>(KnockKind::Headset)];
+        // A blocked game ignores every knock, so it needs no fast reads either.
+        const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
+        // Nobody knocks on a headset that is off, so finger reads stop while HeadsetIdle says it is idle. In
+        // use is openvr.h's definition, and an unknown level counts as in use. SteamVR is asked at most every
+        // 90 ms, so a 100 ms loop step that wakes a little early still asks every pass.
+        if (!finger)
+            idle_ = false;
+        else if (t >= next_activity_check_) {
+            const auto activity =
+                vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+            const bool idle_level = activity != vr::k_EDeviceActivityLevel_Unknown
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
+            const bool idle = headset_idle_.update(t, idle_level);
+            if (idle != idle_)
+                log(idle ? "Headset idle: finger reads stopped" : "Headset in use: finger reads started");
+            idle_ = idle;
+            next_activity_check_ = t + 0.09;
+        }
+        poses_.set_finger(finger && (guided || (!idle_ && !config_.paused && !blocked)));
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);
@@ -347,7 +375,7 @@ void App::run() {
         bool controllers = false;
         for (const auto& sample : samples_) {
             controllers |= sample.device != Device::Hmd;
-            detector_.push(sample.device, sample.t, sample.position, sample.velocity);
+            detector_.push(sample.device, sample.t, sample.position, sample.velocity, sample.angular);
             if (debug_.open) debug_.model.push({sample.device, sample.t, sample.position, sample.velocity});
             if (recording_) recording_->samples.push_back(sample);
         }
@@ -367,9 +395,10 @@ void App::run() {
         // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
         // pulse spacing.
         // A view transition gets 1 ms, so each frame lands close to the display's.
-        // With no controller tracked, as in standby, no knock can start, so 100 ms is enough.
+        // With no controller tracked, as in standby, no controller knock can start, so 100 ms is enough. A
+        // finger knock can, and then the set gets 20 ms, so its action waits no longer than with controllers.
         const bool busy = (panel_ && panel_->visible()) || haptics_.pending();
-        int step = busy ? 5 : controllers ? 20 : 100;
+        int step = busy ? 5 : (controllers || (finger && !detector_.sequence().empty())) ? 20 : 100;
         if (panel_ && panel_->transitioning()) step = 1;
         clock_.tick(std::chrono::milliseconds(step));
     }
@@ -506,7 +535,7 @@ void App::toggle_kind(KnockKind kind) {
     const auto i = static_cast<int>(kind);
     auto enabled = config_.detector.enabled;
     enabled[i] = !enabled[i];
-    if (save([&] { save_knock_types(enabled); }))
+    if (save([&] { save_knock_types(enabled, config_.detector.finger); }))
         show(std::string(to_string(kind)) + " knocks " + (config_.detector.enabled[i] ? "on" : "off"));
 }
 
@@ -678,12 +707,12 @@ void App::record_knocks(double t, const std::deque<Knock>& knocks, const std::op
     char line[160];
     for (const auto& knock : knocks) {
         std::snprintf(line, sizeof line, "%6.2f s  %s knock, peak %.0f m/s^2", knock.t - recording_->start,
-            to_string(knock.kind), knock.peak);
+            to_string(knock.kind, knock.finger), knock.peak);
         recording_->heard.push_back(line);
     }
     if (event) {
         std::snprintf(line, sizeof line, "%6.2f s  %s %s knock", event->t - recording_->start,
-            sequence_name(*event), to_string(event->kind));
+            sequence_name(*event), to_string(event->kind, event->finger));
         recording_->heard.push_back(line);
     }
     state_.recording_knocks += static_cast<int>(knocks.size());
@@ -745,7 +774,7 @@ Handled App::handle_knocks(
     }
     if (!event) return {};
     const std::string what =
-        std::string(" (") + sequence_name(*event) + " " + to_string(event->kind) + " knock)";
+        std::string(" (") + sequence_name(*event) + " " + to_string(event->kind, event->finger) + " knock)";
     if (calibrator_ && calibration_ && calibration_->phase == Phase::Trying) {
         // The try step judges knocks at the new threshold and never switches passthrough.
         const bool passed = event->kind == calibrator_->kind() && event->count == 2;
@@ -1138,14 +1167,15 @@ void App::run_test_command(
                 std::stringstream row(buffer);
                 std::vector<std::string> f;
                 for (std::string field; std::getline(row, field, ',');) f.push_back(field);
-                if (f.size() < 9 || f[2] != "1") continue; // the header, or an untracked pose
+                if (f.size() < 12 || f[2] != "1") continue; // the header, or an untracked pose
                 const double at = std::stod(f[0]);
                 if (at < from || at > to) continue;
                 const Device device = f[1] == "hmd" ? Device::Hmd
                     : f[1] == "left"                ? Device::Left
                                                     : Device::Right;
                 replay_.push_back({device, at - from + t, {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
-                    {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])}});
+                    {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])},
+                    {std::stod(f[9]), std::stod(f[10]), std::stod(f[11])}});
             }
             pclose(pipe);
             log("Replaying " + std::to_string(replay_.size()) + " poses");

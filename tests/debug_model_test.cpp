@@ -138,6 +138,15 @@ void feed_tests() {
     check(model.feed().back().detail == "45 m/s² (min 60)", "BelowPeak detail has the peak and the minimum");
     check(!model.feed().back().good, "a near miss is not good");
 
+    auto finger = spike(Verdict::BelowPeak, 3.0, static_cast<int>(Device::Hmd));
+    finger.knock.kind = KnockKind::Headset;
+    finger.knock.finger = true;
+    finger.threshold = 3.3;
+    model.add_candidate(finger);
+    check(
+        model.feed().back().title == "Headset (finger)" && model.feed().back().detail == "3.0 m/s² (min 3.3)",
+        "a finger knock is titled Headset (finger), with one decimal");
+
     model.add_candidate(spike(Verdict::FastBefore, 80, static_cast<int>(Device::Left)));
     check(model.feed().back().title == "Left controller" && model.feed().back().verdict == "Came in too fast",
         "FastBefore on the left controller");
@@ -167,6 +176,11 @@ void feed_tests() {
     check(model.feed().back().title == "Headset knock twice"
             && model.feed().back().verdict == "Performance graph",
         "a headset double that opened the perf graph");
+    auto finger_set = set(SequenceVerdict::Uneven, 2, KnockKind::Headset);
+    for (auto& k : finger_set.knocks) k.finger = true;
+    model.add_set(finger_set, SetOutcome::NoAction, KnockAction::None);
+    check(model.feed().back().title == "Headset (finger) knock twice",
+        "a finger set is titled Headset (finger)");
 
     model.add_set(set(SequenceVerdict::Action, 2), SetOutcome::Failed, KnockAction::Passthrough);
     check(model.feed().back().verdict == "Failed" && !model.feed().back().good, "an action that did not run");
@@ -185,7 +199,8 @@ void feed_tests() {
 
     const std::pair<SequenceVerdict, const char*> words[] = {{SequenceVerdict::NotQuiet, "Too soon"},
         {SequenceVerdict::MixedKinds, "Mixed kinds"}, {SequenceVerdict::MixedSources, "Mixed hands"},
-        {SequenceVerdict::MixedSpots, "Moved between knocks"}, {SequenceVerdict::TooSlow, "Too slow"},
+        {SequenceVerdict::MixedSpots, "Moved between knocks"}, {SequenceVerdict::HeadMoved, "Head moved"},
+        {SequenceVerdict::Uneven, "Uneven knocks"}, {SequenceVerdict::TooSlow, "Too slow"},
         {SequenceVerdict::KindOff, "Kind is off"}};
     for (const auto& [verdict, word] : words) {
         model.add_set(set(verdict, 2), SetOutcome::NoAction, KnockAction::None);

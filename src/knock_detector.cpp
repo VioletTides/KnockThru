@@ -20,11 +20,11 @@ int index(KnockKind kind) { return static_cast<int>(kind); }
 
 } // namespace
 
-const char* to_string(KnockKind kind) {
+const char* to_string(KnockKind kind, bool finger) {
     switch (kind) {
     case KnockKind::Together: return "together";
     case KnockKind::Surface: return "surface";
-    case KnockKind::Headset: return "headset";
+    case KnockKind::Headset: return finger ? "headset (finger)" : "headset";
     }
     return "unknown";
 }
@@ -45,6 +45,8 @@ const char* to_string(Verdict verdict) {
     case Verdict::Untracked: return "untracked";
     case Verdict::Bounce: return "bounce";
     case Verdict::Rebound: return "rebound";
+    case Verdict::NoSpin: return "no rotation jolt";
+    case Verdict::MovingHead: return "head changed course";
     }
     return "unknown";
 }
@@ -57,6 +59,8 @@ const char* to_string(SequenceVerdict verdict) {
     case SequenceVerdict::MixedKinds: return "mixed kinds";
     case SequenceVerdict::MixedSources: return "mixed sources";
     case SequenceVerdict::MixedSpots: return "mixed spots";
+    case SequenceVerdict::HeadMoved: return "head moved";
+    case SequenceVerdict::Uneven: return "uneven knocks";
     case SequenceVerdict::TooSlow: return "approach too slow";
     case SequenceVerdict::KindOff: return "kind off";
     }
@@ -65,17 +69,25 @@ const char* to_string(SequenceVerdict verdict) {
 
 KnockDetector::KnockDetector(DetectorConfig config) : config_(config) {}
 
-void KnockDetector::push(Device device, double t, const Vec3& position, const Vec3& velocity) {
+void KnockDetector::push(
+    Device device, double t, const Vec3& position, const Vec3& velocity, const Vec3& angular) {
     auto& history = history_[index(device)];
     // SteamVR repeats the last pose between controller updates. Only a changed
     // velocity is a new measurement.
     if (!history.empty() && (history.back().velocity == velocity || t <= history.back().t)) return;
-    double accel = 0;
+    double accel = 0, finger_accel = 0, spin = 0;
     if (!history.empty()) {
         const auto& last = history.back();
         accel = acceleration(last.velocity, velocity, t - last.t);
     }
-    history.push_back({t, position, velocity, accel});
+    if (device == Device::Hmd)
+        for (auto it = history.rbegin(); it != history.rend(); ++it)
+            if (t - it->t >= kFingerSpan) {
+                finger_accel = acceleration(it->velocity, velocity, t - it->t);
+                spin = acceleration(it->angular, angular, t - it->t);
+                break;
+            }
+    history.push_back({t, position, velocity, angular, accel, finger_accel, spin});
     while (!history.empty() && history.front().t < t - kKeep) history.pop_front();
 }
 
@@ -112,11 +124,29 @@ double KnockDetector::max_speed(const History& history, double from, double to) 
     return fastest;
 }
 
-double KnockDetector::peak_in(const History& history, double from, double to) {
+double KnockDetector::peak_in(const History& history, double from, double to, double Sample::* field) {
     double peak = 0;
     for (auto it = first_from(history, from); it != history.end() && it->t <= to; ++it)
-        peak = std::max(peak, it->accel);
+        peak = std::max(peak, (*it).*field);
     return peak;
+}
+
+// m/s, how far the head's velocity 40 ms after `t` is from where its course over the 80 ms before says it
+// should be. A knock leaves the head on its course, whether or not it was moving. Nothing if dropped poses
+// leave too few samples around `t` to trust.
+std::optional<double> KnockDetector::course_change(const History& history, double t) {
+    constexpr double kStep = 0.04;
+    const auto* far = nearest(history, t - 3 * kStep);
+    const auto* near = nearest(history, t - kStep);
+    const auto* after = nearest(history, t + kStep);
+    if (!far || !near || !after || far->t >= near->t || near->t >= after->t || t - far->t > 0.25
+        || after->t - t > 0.1)
+        return std::nullopt;
+    Vec3 off;
+    for (std::size_t axis = 0; axis < 3; ++axis)
+        off[axis] = after->velocity[axis] - near->velocity[axis]
+            - (near->velocity[axis] - far->velocity[axis]) * (after->t - near->t) / (near->t - far->t);
+    return norm(off);
 }
 
 // Decides whether the controller sample at `i` is a knock: a local peak above
@@ -170,6 +200,64 @@ std::optional<Candidate> KnockDetector::judge(Device device, std::size_t i) cons
     return candidate;
 }
 
+// Decides whether the headset sample at `i` is a finger knock: a local peak with no controller spike beside
+// it, a head that keeps its course, and a rotation jolt as the second witness. Returns nothing for a sample
+// that is not a local peak or is under half of finger_peak.
+std::optional<Candidate> KnockDetector::judge_finger(std::size_t i) const {
+    const auto& history = history_[index(Device::Hmd)];
+    const auto& sample = history[i];
+    if (sample.finger_accel < (explain_ ? config_.finger_peak / 2 : config_.finger_peak)) return std::nullopt;
+    // Neighbours within 9 ms, three reads at the finger rate.
+    if (peak_in(history, sample.t - 0.009, sample.t + 0.009, &Sample::finger_accel) > sample.finger_accel)
+        return std::nullopt;
+    // A controller spike makes it a controller knock, which judge() decides. A Headset strength lowered under
+    // kFingerQuiet must not leave spikes that both accept.
+    const double quiet = std::min(kFingerQuiet, config_.headset_knock_peak);
+    for (const auto device : {Device::Left, Device::Right})
+        if (peak_in(history_[index(device)], sample.t - 0.04, sample.t + 0.04) >= quiet) return std::nullopt;
+
+    Knock knock{sample.t, KnockKind::Headset, index(Device::Hmd), sample.position, sample.finger_accel};
+    knock.finger = true;
+    Candidate candidate{knock, Verdict::Counted, config_.finger_peak};
+    const auto course = course_change(history, sample.t);
+    // Without finger knocks the pose thread reads the headset every 10 or 50 ms. A spike across such a gap
+    // is a head movement. Finger reads leave gaps under 7 ms in every recording.
+    constexpr double kSlowRead = 0.008; // s
+    const bool slow_read = i > 0 && sample.t - history[i - 1].t > kSlowRead;
+    if (sample.finger_accel < config_.finger_peak)
+        candidate.verdict = Verdict::BelowPeak;
+    else if (!course || slow_read)
+        candidate.verdict = Verdict::Untracked;
+    else if (*course >= config_.finger_jolt)
+        candidate.verdict = Verdict::MovingHead;
+    else if (peak_in(history, sample.t - 0.01, sample.t + 0.01, &Sample::spin) < config_.finger_spin)
+        candidate.verdict = Verdict::NoSpin;
+    return candidate;
+}
+
+// Handling the headset gives spikes that pass every finger check beside spikes that fail them for the head's
+// motion. Taking it off changes the head's course after the grip: 21 to 23 ms after the last knock in
+// finger-remove. Setting it down shakes it: within merge_s of a knock, motion spikes reached 1.08 of its peak
+// or more around handling, and 0.32 at most around a real finger knock.
+void KnockDetector::shaken(const Candidate& candidate) {
+    const auto& spike = candidate.knock;
+    while (!shakes_.empty() && spike.t - shakes_.front().t >= config_.merge_s) shakes_.pop_front();
+    const auto strong = [](const Knock& shake, const Knock& knock) {
+        return shake.peak >= kFingerAlone * knock.peak;
+    };
+    if (candidate.verdict == Verdict::Counted) {
+        if (std::any_of(
+                shakes_.begin(), shakes_.end(), [&](const Knock& shake) { return strong(shake, spike); }))
+            mix(SequenceVerdict::HeadMoved);
+    } else if (candidate.verdict == Verdict::NoSpin || candidate.verdict == Verdict::MovingHead) {
+        shakes_.push_back(spike);
+        // Knocks of a set are fast_gap_s apart, more than merge_s, so only the last one can be this close.
+        if (!sequence_.empty() && sequence_.back().finger && spike.t - sequence_.back().t < config_.merge_s
+            && (candidate.verdict == Verdict::MovingHead || strong(spike, sequence_.back())))
+            mix(SequenceVerdict::HeadMoved);
+    }
+}
+
 void KnockDetector::mix(SequenceVerdict reason) {
     if (mixed_ == SequenceVerdict::Action) mixed_ = reason;
 }
@@ -191,7 +279,7 @@ Verdict KnockDetector::add(const Knock& knock) {
         // together and headset doubles can sit closer than surface ones.
         const double gap = knock.kind == KnockKind::Surface ? config_.min_gap_s : config_.fast_gap_s;
         if (knock.t - last.t < gap) return Verdict::Rebound;
-        if (knock.kind != last.kind)
+        if (knock.kind != last.kind || knock.finger != last.finger)
             mix(SequenceVerdict::MixedKinds);
         else if (knock.source != last.source)
             mix(SequenceVerdict::MixedSources);
@@ -211,15 +299,22 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
     // slow. Slow knocks still join their sequence, so they keep clapping runs
     // and busy bursts from reading as actions. Dropping them sooner would let two
     // leftover spikes in the play and noise recordings form false doubles.
-    double fastest = 0;
-    for (const auto& knock : sequence_) fastest = std::max(fastest, knock.approach_speed);
-    const double needed = config_.min_approach[index(last.kind)];
+    double fastest = 0, strongest = 0, weakest = 1e9;
+    for (const auto& knock : sequence_) {
+        fastest = std::max(fastest, knock.approach_speed);
+        strongest = std::max(strongest, knock.peak);
+        weakest = std::min(weakest, knock.peak);
+    }
+    // A finger knock approaches at the head's speed, so it has no approach to check.
+    const double needed = last.finger ? 0 : config_.min_approach[index(last.kind)];
     burst_end_t_ = last.t;
     auto verdict = SequenceVerdict::Action;
     if (count != 2 && count != 3)
         verdict = SequenceVerdict::WrongCount;
     else if (mixed_ != SequenceVerdict::Action)
         verdict = mixed_;
+    else if (last.finger && weakest < config_.finger_even * strongest)
+        verdict = SequenceVerdict::Uneven;
     else if (fastest < needed)
         verdict = SequenceVerdict::TooSlow;
     else if (!config_.enabled[index(last.kind)])
@@ -228,28 +323,35 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
     sequence_.clear();
     mixed_ = SequenceVerdict::Action;
     if (verdict != SequenceVerdict::Action) return std::nullopt;
-    return KnockEvent{last.t, last.kind, count};
+    return KnockEvent{last.t, last.kind, count, last.finger};
 }
 
 std::optional<KnockEvent> KnockDetector::poll(double now) {
     const double horizon = now - kJudgeDelay;
     std::deque<Candidate> found;
-    for (const auto device : {Device::Left, Device::Right}) {
+    for (const auto device : {Device::Left, Device::Right, Device::Hmd}) {
         const auto& history = history_[index(device)];
         auto& judged = judged_until_[index(device)];
+        if (device == Device::Hmd && !config_.finger) {
+            judged = horizon; // turning finger knocks on must not judge old samples
+            continue;
+        }
         // Samples up to `judged` were judged by an earlier call.
         auto i = static_cast<std::size_t>(std::upper_bound(history.begin(), history.end(), judged,
                                               [](double t, const Sample& s) { return t < s.t; })
             - history.begin());
         for (; i < history.size() && history[i].t <= horizon; ++i) {
-            if (auto candidate = judge(device, i)) found.push_back(*candidate);
+            if (auto candidate = device == Device::Hmd ? judge_finger(i) : judge(device, i))
+                found.push_back(*candidate);
             judged = history[i].t;
         }
     }
     std::sort(found.begin(), found.end(),
         [](const Candidate& a, const Candidate& b) { return a.knock.t < b.knock.t; });
     for (auto& candidate : found) {
-        if (candidate.verdict == Verdict::Counted) candidate.verdict = add(candidate.knock);
+        const auto& knock = candidate.knock;
+        if (candidate.verdict == Verdict::Counted) candidate.verdict = add(knock);
+        if (knock.finger) shaken(candidate);
         if (explain_) candidates_.push_back(candidate);
     }
 
