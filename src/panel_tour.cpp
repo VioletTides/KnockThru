@@ -33,10 +33,12 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     const bool triple = tour.step == TourView::Step::Triple;
     canvas_.text(bold_, triple ? "Knock thrice" : "Knock twice", kMargin, 68, 38, kText);
     const Rect box{kMargin, 128, 420, 500};
-    // The scene shows each knock kind left on in turn, one per loop.
+    // The scene shows each knock kind left on in turn, one per loop. Finger knocks have no scene of their
+    // own, so they show the headset's.
+    const auto headset = static_cast<int>(KnockKind::Headset);
     std::vector<KnockKind> shown;
     for (int k = 0; k < 3; ++k)
-        if (state.enabled[k]) shown.push_back(static_cast<KnockKind>(k));
+        if (state.enabled[k] || (k == headset && state.finger)) shown.push_back(static_cast<KnockKind>(k));
     if (shown.empty()) shown = {KnockKind::Together, KnockKind::Surface, KnockKind::Headset};
     const double loop = 2.6;
     const auto kind = shown[static_cast<std::size_t>(now_ / loop) % shown.size()];
@@ -52,8 +54,14 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     static constexpr const char* kWays[3] = {
         "controllers together", "a controller on a surface like your leg", "a controller on the headset"};
     std::vector<std::string> ways;
-    for (int k = 0; k < 3; ++k)
+    for (int k = 0; k < 2; ++k)
         if (state.enabled[k]) ways.push_back(kWays[k]);
+    if (state.enabled[headset] && state.finger)
+        ways.push_back("a controller or finger on the headset");
+    else if (state.enabled[headset])
+        ways.push_back(kWays[headset]);
+    else if (state.finger)
+        ways.push_back("a finger on the headset");
     // "a", "a or b", "a, b, or c"
     std::string list;
     for (std::size_t i = 0; i < ways.size(); ++i) {
@@ -120,14 +128,16 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
     case Step::Kinds: {
         canvas_.text(bold_, "Pick your knocks", kMargin, 68, 38, kText);
         const float w = kWidth - 2 * kMargin;
-        canvas_.rounded_rect({kMargin, 128, w, 352}, kRadius, kSurface);
-        for (int k = 0; k < 3; ++k)
-            switch_row({kMargin, 136 + k * 112.0f, w, 112},
+        canvas_.rounded_rect({kMargin, 128, w, 440}, kRadius, kSurface);
+        for (int k = 0; k < 2; ++k)
+            switch_row({kMargin, 136 + k * 104.0f, w, 104},
                 PanelClick{PanelCommand::Kind, static_cast<KnockKind>(k)}, state.enabled[k], kKindTitles[k],
                 k == 0 ? "" : kKindOnce[k], true, k > 0);
-        const bool any_kind = state.enabled[0] || state.enabled[1] || state.enabled[2];
+        canvas_.rounded_rect({kMargin + 24, 344, w - 48, 1.5f}, 0, kHairline);
+        headset_group({kMargin, 344, w, 56}, 80, state, true, true);
+        const bool any_kind = state.enabled[0] || state.enabled[1] || state.enabled[2] || state.finger;
         if (!any_kind)
-            canvas_.text(regular_, "Turn on at least one knock to continue", kMargin, 530, 28, kError);
+            canvas_.text(regular_, "Turn on at least one knock to continue", kMargin, 612, 28, kError);
         tour_buttons(false, false, any_kind);
         break;
     }

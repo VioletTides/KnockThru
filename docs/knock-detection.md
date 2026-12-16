@@ -31,7 +31,7 @@ A together or headset knock has a second device backing it up, so its spike only
 
 ## Finger knocks on the headset
 
-A headset knock can also come from a finger or your knuckles on the side of the headset, with no controller at all. These **finger knocks** are headset knocks, and they do what headset knocks do. They're off by default. To turn them on, add `finger` to `knock_types` in [Settings](settings.md), next to `headset`: `"knock_types": ["together", "surface", "headset", "finger"]`. With `headset` left out, finger knocks do nothing.
+A headset knock can also come from a finger or your knuckles on the side of the headset, with no controller at all. These **finger knocks** are headset knocks, and they do what headset knocks do. They're off by default. To turn them on, open the KnockThru tab and turn on **With a finger** under **Knock on the headset**. That adds `finger` to `knock_types` in [Settings](settings.md). Finger knocks and controller knocks on the headset each have their own switch, so either works without the other.
 
 A finger knock has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a finger knock only when:
 

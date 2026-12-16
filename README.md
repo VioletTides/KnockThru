@@ -103,7 +103,7 @@ Open the SteamVR dashboard and pick the **KnockThru** tab to do everything by ha
 
 - **Passthrough** and **Style**: switch passthrough by hand, and pick **Translucent** (the room through your game) or **Opaque** (only the room)
 - **KnockThru On**: turns knocking off for a while without quitting the app
-- **Controllers together**, **Controller on a surface**, **Knock on the headset**: pick which knock kinds count
+- **Controllers together**, **Controller on a surface**, **Knock on the headset**: pick which knock kinds count. Knock on the headset has a switch for **With a controller** and one for **With a finger**. Finger knocks are off by default.
 - **Knocks in** your game: turns knocks off only in the game you're playing, for games where you knock things on purpose
 - **Settings**: updates, Calibrate, Knock actions, Sounds, Guided tour, Report, Advanced, and Factory reset
 

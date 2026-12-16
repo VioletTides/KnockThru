@@ -110,17 +110,35 @@ void Panel::message(const PanelState& state, float y) {
 }
 
 void Panel::switch_row(Rect rect, std::optional<PanelClick> click, bool on, const std::string& title,
-    const std::string& detail, bool enabled, bool divider) {
+    const std::string& detail, bool enabled, bool divider, bool small) {
     if (enabled && hovered(rect)) canvas_.rounded_rect(rect, kRadius, kSurfaceHover);
     if (divider) canvas_.rounded_rect({rect.x + 24, rect.y, rect.w - 48, 1.5f}, 0, kHairline);
-    const float title_y = detail.empty() ? rect.y + rect.h / 2 : rect.y + rect.h / 2 - 17;
-    canvas_.text(
-        bold_, canvas_.fit(bold_, title, 30, rect.w - 150), rect.x + 24, title_y, 30, enabled ? kText : kDim);
+    // A small row sits under a group title, so its text and switch are a step smaller.
+    const float title_size = small ? 26 : 30, detail_size = small ? 24 : 26;
+    const float title_y = detail.empty() ? rect.y + rect.h / 2 : rect.y + rect.h / 2 - (small ? 15 : 17);
+    canvas_.text(bold_, canvas_.fit(bold_, title, title_size, rect.w - 150), rect.x + 24, title_y, title_size,
+        enabled ? kText : kDim);
     if (!detail.empty())
-        canvas_.text(regular_, canvas_.fit(regular_, detail, 26, rect.w - 150), rect.x + 24,
-            rect.y + rect.h / 2 + 21, 26, kDim);
-    switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, on, enabled, 1);
+        canvas_.text(regular_, canvas_.fit(regular_, detail, detail_size, rect.w - 150), rect.x + 24,
+            rect.y + rect.h / 2 + (small ? 18 : 21), detail_size, kDim);
+    switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, on, enabled, small ? 0.8f : 1);
     if (enabled && click) targets_.push_back({rect, click, std::nullopt});
+}
+
+// "Knock on the headset" with what is on at the right, then an indented small row for each way to knock on
+// it. Each way has its own switch, so finger knocks work with controller knocks on the headset off. Returns
+// the y under the group.
+float Panel::headset_group(Rect title, float row_h, const PanelState& state, bool details, bool enabled) {
+    const bool controller = state.enabled[static_cast<int>(KnockKind::Headset)], finger = state.finger;
+    canvas_.text(bold_, kKindTitles[static_cast<int>(KnockKind::Headset)], title.x + 24,
+        title.y + title.h / 2, 30, enabled ? kText : kDim);
+    const Rect rows[2] = {{title.x + 48, title.y + title.h, title.w - 48, row_h},
+        {title.x + 48, title.y + title.h + row_h, title.w - 48, row_h}};
+    switch_row(rows[0], PanelClick{PanelCommand::Kind, KnockKind::Headset}, controller, kHeadsetWays[0],
+        details ? kHeadsetWaysOnce[0] : "", enabled, false, true);
+    switch_row(rows[1], PanelClick{PanelCommand::Finger}, finger, kHeadsetWays[1],
+        details ? kHeadsetWaysOnce[1] : "", enabled, false, true);
+    return rows[1].y + row_h;
 }
 
 // A settings row with a title and a button at the right.

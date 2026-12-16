@@ -538,6 +538,12 @@ void finger_replay_tests() {
     only_doubles("finger without controllers",
         tally(replay_rows(as_read(controllers_off, nullptr, true), config)), 19);
     check(replay_events("finger", off).empty(), "finger: no actions with finger off");
+    // Finger knocks have their own switch, so they count with every controller kind off, and controller
+    // knocks on the headset stay off.
+    auto finger_only = config;
+    finger_only.enabled = {false, false, false};
+    only_doubles("finger with every controller kind off", replay("finger", finger_only), 19);
+    check(total(replay("headset", finger_only)) == 0, "headset: no actions with only finger on");
     // 12 doubles and 12 triples, alternating, so a miscounted set breaks the pattern.
     replay("finger-mixed", config); // the only finger triples through the explain mode check
     const auto sets = replay_events("finger-mixed", config);
