@@ -29,6 +29,26 @@ KnockThru tells the kinds apart by what the other devices did at the same moment
 
 A together or headset knock has a second device backing it up, so its spike only needs to reach 40 m/s². A surface knock has nothing to confirm it, so it needs 60 m/s². Shaking your head doesn't jolt the headset enough to count.
 
+## Finger knocks on the headset
+
+A headset knock can also come from a finger or your knuckles on the side of the headset, with no controller at all. These **finger knocks** are headset knocks, and they do what headset knocks do. They're off by default. To turn them on, add `finger` to `knock_types` in [Settings](settings.md), next to `headset`: `"knock_types": ["together", "surface", "headset", "finger"]`. With `headset` left out, finger knocks do nothing.
+
+A finger knock has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a finger knock only when:
+
+1. The spike is at least 3.3 m/s² (`finger_peak`), and it's the biggest within 9 ms either side. A finger knock is light: in the finger recordings, read every 3 ms as the app does, finger knocks peaked from 3.45 to 22 m/s². A spike is a change in speed divided by the time it took, so the same knock measures lower the slower KnockThru reads. For a finger knock, KnockThru measures that change over at least 2.4 ms. While a controller moves, KnockThru reads every 1 ms, and without the 2.4 ms span the same knocks measured 68% stronger at the median, so touching the headset could pass as a double. Measured over 2.4 ms, they're about 12% stronger, and touching the headset makes no double at either rate.
+2. No controller spiked by 20 m/s² or more within 40 ms of it, or by the headset knock strength (`headset_knock_peak`) if that's set lower. If one did, it's a controller knock, and the controller rules decide.
+3. The knock didn't change how the head was moving. A finger knock is a short jolt that leaves the head going the way it already was, so KnockThru compares the headset's velocity 40 ms after the spike with where its own trend over the 80 ms before says it should be. The difference has to stay under 0.1 m/s (`finger_jolt`). What matters is the change, not the speed. Knocking while you walk or turn is fine, even with the head moving at up to 0.55 m/s, because the head keeps its course through the knock. Lifting, reseating, or pushing the headset changes that course. Finger knocks stayed under 0.09 m/s off the trend, and touching the headset strays 0.04 to 0.16. At 0.12, one pair of touches makes a double.
+4. The headset also jolted in rotation, by at least 55 rad/s² (`finger_spin`) within 10 ms of the spike. Finger knocks gave 56 to 353 rad/s². With no second device, this rotation jolt is the second witness.
+
+A spike measured across a gap of more than 8 ms between two headset reads never counts, and the debug view says it wasn't tracked. Finger reads leave gaps under 7 ms in every recording. With finger knocks off, KnockThru reads the headset only every 10 or 50 ms while the controllers are still or off, and a spike across such a gap is a head movement.
+
+Finger knocks follow the same rules for sets as other headset knocks, including the 105 ms gap. A set can't mix finger knocks with controller knocks on the headset. Two more rules apply:
+
+- The knocks of a set must be of similar strength. The weakest has to reach 0.4 (`finger_even`) of the strongest. Pushing or reseating the headset gives a strong spike and then, as it settles, a weak one that can pass every check above. In the recordings those pairs came out at 0.22 and 0.35, while 122 real doubles and 12 triples never went under 0.45. That's a margin of about 0.05 either way, and the triples all come from one recording, so a triple with a much lighter middle knock may not count. This rule lets `finger_peak` sit as low as 3.3 m/s². The debug view calls such a set "Uneven knocks".
+- Within 80 ms (`merge_s`) after one of its knocks, the headset must not spike in a way that changes the head's course (check 3 above). Taking the headset off starts like a finger knock. In `finger-remove`, the hands gave two even spikes that passed every check, and then lifted the headset. The spikes that changed course came 21 to 23 ms after the second one. After a real finger knock, the closest such spike came 248 ms later, while walking in `finger-sway`, and the other finger recordings have none. This rests on one removal that made a double. A removal that lifts more than 80 ms after the grip still counts, and a step or a fast turn within 80 ms of a finger knock loses that set. The debug view calls such a set "Head changed course".
+
+A finger knock moves the head too little to check how fast it came in, so finger knocks skip that check, and headset calibration ignores them. The thresholds come from one person's finger knocks. Finger knocks stay off by default until recordings from more people agree with them.
+
 ## From knocks to a double or a triple
 
 One knock on its own does nothing. KnockThru gathers knocks into a set, and when the set ends, it acts on 2 or 3 knocks.
