@@ -23,12 +23,12 @@ namespace knockthru {
 
 Vec3 position_of(const vr::TrackedDevicePose_t& pose);
 Vec3 velocity_of(const vr::TrackedDevicePose_t& pose);
+Vec3 angular_of(const vr::TrackedDevicePose_t& pose);
 
 constexpr const char* kCsvHeader = "t_s,device,valid,px,py,pz,vx,vy,vz,wx,wy,wz\n";
 
-// One row of the tests/data CSV format. Without `angular`, its columns are zero.
-void write_csv_row(
-    std::ostream& out, double t, Device device, const Vec3& p, const Vec3& v, const float* angular = nullptr);
+// One row of the tests/data CSV format.
+void write_csv_row(std::ostream& out, double t, Device device, const Vec3& p, const Vec3& v, const Vec3& w);
 
 // Reads headset and controller poses once per call. SteamVR poses are only
 // valid in the standing universe on the Frame.
@@ -125,7 +125,7 @@ private:
             std::size_t count = 0;
             sampler.sample(
                 [&](Device device, const vr::TrackedDevicePose_t& pose) {
-                    read[count++] = {device, t, position_of(pose), velocity_of(pose)};
+                    read[count++] = {device, t, position_of(pose), velocity_of(pose), angular_of(pose)};
                 },
                 now);
             {

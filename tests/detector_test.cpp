@@ -120,7 +120,7 @@ void moving_after_test() {
 struct Row {
     double t;
     Device device;
-    Vec3 position, velocity;
+    Vec3 position, velocity, angular{};
 };
 
 // KNOCKTHRU_TEST_DECIMATE=N keeps every Nth sample of each device, to try a
@@ -147,11 +147,12 @@ std::vector<Row> load(const std::string& path) {
         std::string field;
         std::vector<std::string> f;
         while (std::getline(line, field, ',')) f.push_back(field);
-        if (f.size() < 9 || f[2] != "1") continue;
+        if (f.size() < 12 || f[2] != "1") continue;
         const Device device = f[1] == "hmd" ? Device::Hmd : f[1] == "left" ? Device::Left : Device::Right;
         if (seen[device]++ % every) continue;
         rows.push_back({std::stod(f[0]), device, {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
-            {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])}});
+            {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])},
+            {std::stod(f[9]), std::stod(f[10]), std::stod(f[11])}});
     }
     pclose(pipe);
     return rows;
@@ -206,7 +207,7 @@ std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr) {
         double fastest = 0;
         for (const auto& row : latest) {
             if (!row) continue;
-            out.push_back({t, row->device, row->position, row->velocity});
+            out.push_back({t, row->device, row->position, row->velocity, row->angular});
             if (row->device == Device::Hmd) continue;
             ++controllers;
             const auto& v = row->velocity;
@@ -305,7 +306,7 @@ std::vector<KnockEvent> replay_rows(
     detector.set_explain(explain);
     std::vector<KnockEvent> events;
     for (const auto& row : rows) {
-        detector.push(row.device, row.t, row.position, row.velocity);
+        detector.push(row.device, row.t, row.position, row.velocity, row.angular);
         const auto event = detector.poll(row.t);
         if (verbose) {
             for (const auto& knock : detector.take_knocks())
