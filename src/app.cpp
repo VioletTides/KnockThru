@@ -506,7 +506,7 @@ void App::toggle_kind(KnockKind kind) {
     const auto i = static_cast<int>(kind);
     auto enabled = config_.detector.enabled;
     enabled[i] = !enabled[i];
-    if (save([&] { save_knock_types(enabled); }))
+    if (save([&] { save_knock_types(enabled, config_.detector.finger); }))
         show(std::string(to_string(kind)) + " knocks " + (config_.detector.enabled[i] ? "on" : "off"));
 }
 
@@ -678,12 +678,12 @@ void App::record_knocks(double t, const std::deque<Knock>& knocks, const std::op
     char line[160];
     for (const auto& knock : knocks) {
         std::snprintf(line, sizeof line, "%6.2f s  %s knock, peak %.0f m/s^2", knock.t - recording_->start,
-            to_string(knock.kind), knock.peak);
+            to_string(knock.kind, knock.finger), knock.peak);
         recording_->heard.push_back(line);
     }
     if (event) {
         std::snprintf(line, sizeof line, "%6.2f s  %s %s knock", event->t - recording_->start,
-            sequence_name(*event), to_string(event->kind));
+            sequence_name(*event), to_string(event->kind, event->finger));
         recording_->heard.push_back(line);
     }
     state_.recording_knocks += static_cast<int>(knocks.size());
@@ -745,7 +745,7 @@ Handled App::handle_knocks(
     }
     if (!event) return {};
     const std::string what =
-        std::string(" (") + sequence_name(*event) + " " + to_string(event->kind) + " knock)";
+        std::string(" (") + sequence_name(*event) + " " + to_string(event->kind, event->finger) + " knock)";
     if (calibrator_ && calibration_ && calibration_->phase == Phase::Trying) {
         // The try step judges knocks at the new threshold and never switches passthrough.
         const bool passed = event->kind == calibrator_->kind() && event->count == 2;

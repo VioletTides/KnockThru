@@ -117,6 +117,41 @@ void moving_after_test() {
     check(detector.take_knocks().empty() && events.empty(), "a spike followed by motion is not a knock");
 }
 
+// Without finger reads, the pose thread reads the headset every 50 ms with no controller tracked, or every
+// 10 ms with still controllers. Two head jolts across those slow reads must not make a finger double, and
+// finger knocks once 1 ms reads resume must still count. A 7 ms read stall before the second knock must not
+// lose it either, though the sample after the knock, 1 ms later, is the one that counts there.
+void slow_read_finger_test() {
+    for (const int slow_ms : {50, 10}) {
+        DetectorConfig config;
+        config.finger = true;
+        KnockDetector detector(config);
+        std::vector<KnockEvent> events;
+        int reads = 0;
+        const auto push = [&](double t, double speed, double turn) {
+            const double jitter = 0.001 * (reads++ % 2 ? 1 : -1); // so every read is a new pose
+            detector.push(Device::Hmd, t, {0, 1.6, 0}, {speed, jitter, 0}, {turn, 0, 0});
+            if (slow_ms == 10) {
+                detector.push(Device::Left, t, {-0.2, 0.8, -0.3}, {0, jitter, 0});
+                detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {0, jitter, 0});
+            }
+            drain(detector, t, events);
+        };
+        for (int ms = 0; ms < 1000; ms += slow_ms) {
+            const bool jolt = ms == 500 || ms == 750;
+            push(ms / 1000.0, jolt ? 0.5 : 0, jolt ? 5 : 0);
+        }
+        for (int ms = 1000; ms < 3000; ++ms) {
+            if (ms > 2243 && ms < 2250) continue; // the 7 ms stall before the second knock
+            const bool knock = ms == 2000 || ms == 2250;
+            push(ms / 1000.0, knock ? 0.12 : 0, knock ? 1.5 : 0);
+        }
+        check(events.size() == 1 && events[0].finger && events[0].count == 2 && events[0].t >= 2,
+            "slow reads every " + std::to_string(slow_ms)
+                + " ms: head jolts across them make no finger double, knocks after fast reads resume do");
+    }
+}
+
 struct Row {
     double t;
     Device device;
@@ -281,6 +316,11 @@ DetectorConfig test_config() {
     std::string item;
     while (std::getline(list, item, ',')) {
         const auto eq = item.find('=');
+        // finger=1 turns finger knocks on, which are off by default.
+        if (item.substr(0, eq) == "finger" && eq != std::string::npos) {
+            config.finger = std::stod(item.substr(eq + 1)) != 0;
+            continue;
+        }
         double* const field = field_of(item.substr(0, eq));
         if (eq == std::string::npos || !field) {
             std::cerr << "Unknown setting in KNOCKTHRU_TEST_SET: " << item << "\n";
@@ -291,11 +331,15 @@ DetectorConfig test_config() {
     return config;
 }
 
-// The rows the pose thread would push for a recording: a name in tests/data, or a path
-// to any .csv.gz recording.
-std::vector<Row> read_recording(const std::string& name, int* reads = nullptr) {
+// A name in tests/data, or a path to any .csv.gz recording.
+std::string recording_path(const std::string& name) {
     const bool path = name.find('/') != std::string::npos || name.find(".csv") != std::string::npos;
-    return as_read(load(path ? name : std::string(KNOCKTHRU_TEST_DATA) + "/" + name + ".csv.gz"), reads);
+    return path ? name : std::string(KNOCKTHRU_TEST_DATA) + "/" + name + ".csv.gz";
+}
+
+// The rows the pose thread would push for a recording.
+std::vector<Row> read_recording(const std::string& name, int* reads = nullptr) {
+    return as_read(load(recording_path(name)), reads);
 }
 
 // Feeds rows to a detector, with explain mode on if `explain`. `verbose` prints every knock, spike, sequence,
@@ -310,18 +354,18 @@ std::vector<KnockEvent> replay_rows(
         const auto event = detector.poll(row.t);
         if (verbose) {
             for (const auto& knock : detector.take_knocks())
-                std::cout << "    knock " << knock.t << " " << to_string(knock.kind) << " source "
-                          << knock.source << " peak " << knock.peak << "\n";
+                std::cout << "    knock " << knock.t << " " << to_string(knock.kind, knock.finger)
+                          << " source " << knock.source << " peak " << knock.peak << "\n";
             for (const auto& c : detector.take_candidates())
-                std::cout << "    spike " << c.knock.t << " " << to_string(c.knock.kind) << " source "
-                          << c.knock.source << " peak " << c.knock.peak << " of " << c.threshold << ": "
-                          << to_string(c.verdict) << "\n";
+                std::cout << "    spike " << c.knock.t << " " << to_string(c.knock.kind, c.knock.finger)
+                          << " source " << c.knock.source << " peak " << c.knock.peak << " of " << c.threshold
+                          << ": " << to_string(c.verdict) << "\n";
             for (const auto& sequence : detector.take_sequences())
                 std::cout << "    sequence of " << sequence.knocks.size() << ": "
                           << to_string(sequence.verdict) << "\n";
             if (event)
-                std::cout << "    " << event->t << " " << to_string(event->kind) << "x" << event->count
-                          << "\n";
+                std::cout << "    " << event->t << " " << to_string(event->kind, event->finger) << "x"
+                          << event->count << "\n";
         }
         if (event) events.push_back(*event);
     }
@@ -334,19 +378,23 @@ std::vector<KnockEvent> replay_events(const std::string& name, const DetectorCon
     return replay_rows(read_recording(name), config);
 }
 
-std::map<std::string, int> replay(const std::string& name) {
+std::map<std::string, int> tally(const std::vector<KnockEvent>& events) {
+    std::map<std::string, int> counts;
+    for (const auto& event : events)
+        ++counts[std::string(to_string(event.kind, event.finger)) + "x" + std::to_string(event.count)];
+    return counts;
+}
+
+std::map<std::string, int> replay(const std::string& name, const DetectorConfig& config = test_config()) {
     int reads = 0;
     const auto rows = read_recording(name, &reads);
-    std::map<std::string, int> counts;
-    const auto events = replay_rows(rows, test_config());
-    for (const auto& event : events)
-        ++counts[std::string(to_string(event.kind)) + "x" + std::to_string(event.count)];
+    const auto events = replay_rows(rows, config);
+    const auto counts = tally(events);
     // Explain mode only records verdicts, so it finds the same actions.
-    const auto explained =
-        replay_rows(rows, test_config(), true, std::getenv("KNOCKTHRU_TEST_VERBOSE") != nullptr);
+    const auto explained = replay_rows(rows, config, true, std::getenv("KNOCKTHRU_TEST_VERBOSE") != nullptr);
     check(std::equal(events.begin(), events.end(), explained.begin(), explained.end(),
               [](const KnockEvent& a, const KnockEvent& b) {
-                  return a.t == b.t && a.kind == b.kind && a.count == b.count;
+                  return a.t == b.t && a.kind == b.kind && a.count == b.count && a.finger == b.finger;
               }),
         name + ": explain mode finds the same actions");
     std::cout << "  " << name << " (" << rows.size() << " samples, " << reads << " reads):";
@@ -387,11 +435,11 @@ std::pair<int, int> mixed_score(const DetectorConfig& config, bool verbose) {
         const Expected* match = nullptr;
         for (const auto& e : expected)
             if (event.t >= e.start && event.t <= e.start + 1.0) match = &e;
-        const bool ok = match && match->kind == event.kind && match->count == event.count;
+        const bool ok = match && match->kind == event.kind && match->count == event.count && !event.finger;
         ok ? ++right : ++wrong;
         if (verbose && (!ok || std::getenv("KNOCKTHRU_TEST_VERBOSE")))
-            std::cout << "    " << (ok ? "right" : "WRONG") << " " << event.t << " " << to_string(event.kind)
-                      << "x" << event.count << "\n";
+            std::cout << "    " << (ok ? "right" : "WRONG") << " " << event.t << " "
+                      << to_string(event.kind, event.finger) << "x" << event.count << "\n";
     }
     return {right, wrong};
 }
@@ -401,6 +449,60 @@ void mixed_test() {
     std::cout << "  mixed: " << right << " of 24 right, " << wrong << " wrong\n";
     check(wrong == 0, "mixed: no wrong actions");
     check(right >= 20, "mixed: at least 20 of 24 right");
+}
+
+// The finger recordings: finger knocks with a finger or knuckles on the side of the headset, controllers on
+// the table. They replay every 1 ms poll, as recorded, as the pose thread reads for 0.5 s after a controller
+// moves.
+void finger_replay_tests() {
+    std::cout << "finger knocks\n";
+    auto config = test_config();
+    config.finger = true;
+    auto off = config;
+    off.finger = false;
+    const auto every_poll = [&](const std::string& name) {
+        return replay_rows(load(recording_path(name)), config);
+    };
+    // `least` doubles and nothing else, or no actions when `least` is 0.
+    const auto only_doubles = [&](const std::string& name, int least) {
+        auto counts = tally(every_poll(name));
+        const int doubles = counts["headset (finger)x2"];
+        check(least ? doubles >= least && doubles == total(counts) : total(counts) == 0,
+            least ? name + ": at least " + std::to_string(least)
+                    + " finger doubles, nothing else: " + std::to_string(doubles)
+                  : name + ": no actions, got " + std::to_string(total(counts)));
+    };
+    // finger: 21 doubles, left side then right. finger-soft: 23, the softest that should still count.
+    // finger-soft2 and finger-soft3: 20 each, made later and not tuned on, finger-soft3 the lightest, from
+    // 3.45 m/s². finger-sway: 30 while walking and turning, the head moving at up to 0.55 m/s at each knock.
+    for (const auto& [name, least] : {std::pair{"finger", 19}, {"finger-soft", 20}, {"finger-soft2", 17},
+             {"finger-soft3", 17}, {"finger-sway", 27}})
+        only_doubles(name, least);
+    check(replay_events("finger", off).empty(), "finger: no actions with finger off");
+    // 12 doubles and 12 triples, alternating, so a miscounted set breaks the pattern.
+    const auto sets = every_poll("finger-mixed");
+    bool alternating = sets.size() >= 20;
+    for (std::size_t i = 0; i < sets.size(); ++i)
+        alternating = alternating && sets[i].finger && sets[i].count == (i % 2 ? 3 : 2);
+    check(
+        alternating, "finger-mixed: every set found in order, doubles and triples alternating, at least 20");
+    for (const auto* name :
+        {"finger-noise", "finger-handling", "finger-handling2", "finger-idle", "finger-remove"})
+        only_doubles(name, 0);
+    // A stray finger knock next to a controller knock would spoil its set, so the controller recordings keep
+    // their bars with finger on.
+    for (const auto& [name, least] : {std::pair{"fast", 12}, {"together", 18}, {"surface", 16},
+             {"headset", 15}, {"leg", 14}, {"leg-doubles", 23}}) {
+        auto counts = replay(name, config);
+        check(total(counts) >= least && counts["headset (finger)x2"] + counts["headset (finger)x3"] == 0,
+            std::string(name) + ": at least " + std::to_string(least)
+                + " actions and no finger ones with finger on");
+    }
+    for (const auto* name : {"play", "noise", "straps"})
+        check(total(replay(name, config)) == 0, std::string(name) + ": no actions with finger on");
+    const auto [right, wrong] = mixed_score(config, true);
+    std::cout << "  mixed with finger on: " << right << " of 24 right, " << wrong << " wrong\n";
+    check(wrong == 0 && right >= 20, "mixed: at least 20 right and no wrong actions with finger on");
 }
 
 // The wearer knocked in pairs for all 45 s of each knock recording, about 20
@@ -433,6 +535,7 @@ void replay_tests() {
     check(total(replay("straps")) == 0, "straps: no actions");
     replay("mixed"); // mixed_score judges its actions. This runs its explain mode check.
     mixed_test();
+    finger_replay_tests();
 }
 
 // Runs a calibration of `kind` on a recording, as the app would.
@@ -543,6 +646,7 @@ int main(int argc, char** argv) {
     }
     synthetic_tests();
     moving_after_test();
+    slow_read_finger_test();
     pose_rate_tests();
     replay_tests();
     calibration_tests();

@@ -13,6 +13,7 @@ Calibrator::Calibrator(KnockKind kind, const DetectorConfig& base, double start)
     config_.headset_knock_peak = std::min(config_.headset_knock_peak, 12.0);
     config_.partner_peak = std::min(config_.partner_peak, 8.0);
     config_.enabled = {true, true, true};
+    config_.finger = false; // a finger knock is a Headset knock, but Headset calibration is for controllers
 }
 
 void Calibrator::hear(const Knock& knock) {
@@ -94,6 +95,7 @@ DetectorConfig Calibrator::trial_config(const DetectorConfig& base) const {
     only[kind_] = result();
     apply_calibration(only, config);
     config.enabled = {true, true, true};
+    config.finger = false;
     return config;
 }
 

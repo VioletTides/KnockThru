@@ -51,11 +51,13 @@ int detect(double seconds, const std::string& save_path) {
             detector.push(device, t, position_of(pose), velocity_of(pose), angular_of(pose));
         });
         const auto event = detector.poll(t);
+        // A finger knock's peak gets a decimal, as its threshold is 3.3 m/s².
         for (const auto& knock : detector.take_knocks())
-            std::printf("%8.3f  knock    %-8s peak %5.0f m/s²\n", knock.t, to_string(knock.kind), knock.peak);
+            std::printf("%8.3f  knock    %-8s peak %5.*f m/s²\n", knock.t,
+                to_string(knock.kind, knock.finger), knock.finger ? 1 : 0, knock.peak);
         if (event)
             std::printf("%8.3f  ACTION   %-8s x%d  (reported %.0f ms after the last knock)\n", event->t,
-                to_string(event->kind), event->count, (t - event->t) * 1000);
+                to_string(event->kind, event->finger), event->count, (t - event->t) * 1000);
         std::fflush(stdout);
         clock.tick();
     }
