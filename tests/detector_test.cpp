@@ -546,8 +546,8 @@ void finger_replay_tests() {
         alternating = alternating && sets[i].finger && sets[i].count == (i % 2 ? 3 : 2);
     check(
         alternating, "finger-mixed: every set found in order, doubles and triples alternating, at least 20");
-    for (const auto* name :
-        {"finger-noise", "finger-handling", "finger-handling2", "finger-idle", "finger-remove"}) {
+    for (const auto* name : {"finger-noise", "finger-handling", "finger-handling2", "finger-idle",
+             "finger-remove", "finger-desk", "finger-desk2"}) {
         check(total(replay(name, config)) == 0, std::string(name) + ": no actions with finger on");
         other_reads(name, 0);
     }

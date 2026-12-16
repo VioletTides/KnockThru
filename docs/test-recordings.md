@@ -1,6 +1,6 @@
 # The test recordings
 
-`tests/data/` holds 21 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
+`tests/data/` holds 23 recordings of real motion from a Steam Frame: every headset and controller pose SteamVR reported, about once a millisecond. The tests replay all of them whenever the code changes, so a change that misses real knocks, or hears knocks that aren't there, fails the build.
 
 ## What's in each recording
 
@@ -27,6 +27,8 @@
 | `finger-handling2` | 60 s | No knocks: strap, head pad, pushing the front, reseating it once, resting a hand on it |
 | `finger-idle` | 60 s | No knocks: worn, sitting still, looking straight ahead |
 | `finger-remove` | 60 s | No knocks: taking the headset off and putting it back on about 6 times, two hands, one hand, by the strap, set down and picked up |
+| `finger-desk` | 7 s | No knocks: taking the headset off and setting it down on a desk, which once made a finger double |
+| `finger-desk2` | 6 s | No knocks: taking the headset off on another take, which also once made a finger double |
 
 ## What the tests check
 
@@ -43,7 +45,7 @@ Each test sets a minimum, a little under what the detector finds now:
 | `finger-soft`, `finger-soft2`, `finger-soft3` | With finger knocks on, at least 20, 17, and 17 finger doubles, and nothing else |
 | `finger-mixed` | With finger knocks on, every set found in order, doubles and triples alternating, at least 20 sets |
 | `finger-sway` | With finger knocks on, at least 27 finger doubles, and nothing else |
-| `finger-noise`, `finger-handling`, `finger-handling2`, `finger-idle`, `finger-remove` | With finger knocks on, no actions |
+| `finger-noise`, `finger-handling`, `finger-handling2`, `finger-idle`, `finger-remove`, `finger-desk`, `finger-desk2` | With finger knocks on, no actions |
 
 The first three allow a few doubles of the wrong kind, since those still switch passthrough. The same tests also run calibration on the recordings.
 
