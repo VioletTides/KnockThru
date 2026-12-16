@@ -54,7 +54,7 @@ const char* verdict_word(SequenceVerdict verdict) {
     case SequenceVerdict::MixedKinds: return "Mixed kinds";
     case SequenceVerdict::MixedSources: return "Mixed hands";
     case SequenceVerdict::MixedSpots: return "Moved between knocks";
-    case SequenceVerdict::HeadMoved: return "Head changed course";
+    case SequenceVerdict::HeadMoved: return "Head moved";
     case SequenceVerdict::Uneven: return "Uneven knocks";
     case SequenceVerdict::TooSlow: return "Too slow";
     case SequenceVerdict::KindOff: return "Kind is off";

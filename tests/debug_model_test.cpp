@@ -199,9 +199,9 @@ void feed_tests() {
 
     const std::pair<SequenceVerdict, const char*> words[] = {{SequenceVerdict::NotQuiet, "Too soon"},
         {SequenceVerdict::MixedKinds, "Mixed kinds"}, {SequenceVerdict::MixedSources, "Mixed hands"},
-        {SequenceVerdict::MixedSpots, "Moved between knocks"},
-        {SequenceVerdict::HeadMoved, "Head changed course"}, {SequenceVerdict::Uneven, "Uneven knocks"},
-        {SequenceVerdict::TooSlow, "Too slow"}, {SequenceVerdict::KindOff, "Kind is off"}};
+        {SequenceVerdict::MixedSpots, "Moved between knocks"}, {SequenceVerdict::HeadMoved, "Head moved"},
+        {SequenceVerdict::Uneven, "Uneven knocks"}, {SequenceVerdict::TooSlow, "Too slow"},
+        {SequenceVerdict::KindOff, "Kind is off"}};
     for (const auto& [verdict, word] : words) {
         model.add_set(set(verdict, 2), SetOutcome::NoAction, KnockAction::None);
         check(model.feed().back().verdict == word, std::string("sequence verdict reads ") + word);

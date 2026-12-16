@@ -59,7 +59,7 @@ const char* to_string(SequenceVerdict verdict) {
     case SequenceVerdict::MixedKinds: return "mixed kinds";
     case SequenceVerdict::MixedSources: return "mixed sources";
     case SequenceVerdict::MixedSpots: return "mixed spots";
-    case SequenceVerdict::HeadMoved: return "head changed course";
+    case SequenceVerdict::HeadMoved: return "head moved";
     case SequenceVerdict::Uneven: return "uneven knocks";
     case SequenceVerdict::TooSlow: return "approach too slow";
     case SequenceVerdict::KindOff: return "kind off";
@@ -235,6 +235,29 @@ std::optional<Candidate> KnockDetector::judge_finger(std::size_t i) const {
     return candidate;
 }
 
+// Handling the headset gives spikes that pass every finger check beside spikes that fail them for the head's
+// motion. Taking it off changes the head's course after the grip: 21 to 23 ms after the last knock in
+// finger-remove. Setting it down shakes it: within merge_s of a knock, motion spikes reached 1.08 of its peak
+// or more around handling, and 0.32 at most around a real finger knock.
+void KnockDetector::shaken(const Candidate& candidate) {
+    const auto& spike = candidate.knock;
+    while (!shakes_.empty() && spike.t - shakes_.front().t >= config_.merge_s) shakes_.pop_front();
+    const auto strong = [](const Knock& shake, const Knock& knock) {
+        return shake.peak >= kFingerAlone * knock.peak;
+    };
+    if (candidate.verdict == Verdict::Counted) {
+        if (std::any_of(
+                shakes_.begin(), shakes_.end(), [&](const Knock& shake) { return strong(shake, spike); }))
+            mix(SequenceVerdict::HeadMoved);
+    } else if (candidate.verdict == Verdict::NoSpin || candidate.verdict == Verdict::MovingHead) {
+        shakes_.push_back(spike);
+        // Knocks of a set are fast_gap_s apart, more than merge_s, so only the last one can be this close.
+        if (!sequence_.empty() && sequence_.back().finger && spike.t - sequence_.back().t < config_.merge_s
+            && (candidate.verdict == Verdict::MovingHead || strong(spike, sequence_.back())))
+            mix(SequenceVerdict::HeadMoved);
+    }
+}
+
 void KnockDetector::mix(SequenceVerdict reason) {
     if (mixed_ == SequenceVerdict::Action) mixed_ = reason;
 }
@@ -326,12 +349,9 @@ std::optional<KnockEvent> KnockDetector::poll(double now) {
     std::sort(found.begin(), found.end(),
         [](const Candidate& a, const Candidate& b) { return a.knock.t < b.knock.t; });
     for (auto& candidate : found) {
-        if (candidate.verdict == Verdict::Counted) candidate.verdict = add(candidate.knock);
-        // Taking the headset off starts like two finger knocks, then changes the head's course: 21 to 23 ms
-        // later in finger-remove, and no sooner than 248 ms after a real finger knock.
-        else if (candidate.verdict == Verdict::MovingHead && !sequence_.empty() && sequence_.back().finger
-            && candidate.knock.t - sequence_.back().t < config_.merge_s)
-            mix(SequenceVerdict::HeadMoved);
+        const auto& knock = candidate.knock;
+        if (candidate.verdict == Verdict::Counted) candidate.verdict = add(knock);
+        if (knock.finger) shaken(candidate);
         if (explain_) candidates_.push_back(candidate);
     }
 

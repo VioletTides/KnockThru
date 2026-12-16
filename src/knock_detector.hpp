@@ -115,7 +115,7 @@ enum class SequenceVerdict {
     MixedKinds,
     MixedSources, // surface knocks from different hands
     MixedSpots, // surface knocks further apart than same_spot
-    HeadMoved, // within merge_s after a finger knock of the set, a spike changed the head's course
+    HeadMoved, // near a finger knock of the set, a spike changed the head's course or was too strong a shake
     Uneven, // a finger set whose weakest knock is under finger_even of its strongest
     TooSlow, // no knock approached at min_approach
     KindOff,
@@ -176,6 +176,10 @@ private:
     static constexpr double kFingerSpan = 0.0024;
     // m/s^2. A controller spike this big beside a headset spike makes it a controller knock.
     static constexpr double kFingerQuiet = 20;
+    // Within merge_s of a finger knock, a headset spike that fails the finger checks for motion (NoSpin or
+    // MovingHead) must stay under this share of its peak. Any share from 0.35 to 1 judges the recordings
+    // the same.
+    static constexpr double kFingerAlone = 0.5;
 
     DetectorConfig config_;
     std::array<History, 3> history_;
@@ -188,12 +192,15 @@ private:
     std::deque<Candidate> candidates_;
     std::deque<Sequence> sequences_;
     double last_knock_t_ = -1e9;
+    // Headset spikes from the last merge_s that failed the finger checks for motion, oldest first.
+    std::deque<Knock> shakes_;
     bool explain_ = false;
 
     std::optional<Candidate> judge(Device device, std::size_t index) const;
     std::optional<Candidate> judge_finger(std::size_t index) const;
     Verdict add(const Knock& knock);
     void mix(SequenceVerdict reason);
+    void shaken(const Candidate& candidate);
     std::optional<KnockEvent> finish_sequence();
     static History::const_iterator first_from(const History& history, double t);
     static const Sample* nearest(const History& history, double t);
