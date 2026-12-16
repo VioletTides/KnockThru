@@ -46,4 +46,18 @@ private:
     double moved_t_ = -1e9;
 };
 
+// Whether the headset has been idle long enough to stop finger reads. A worn Frame once reported idle for
+// about 1 s, so it takes 5 s of idle. Any in-use answer counts at once, and so does idle at launch.
+class HeadsetIdle {
+public:
+    // `idle_level` is SteamVR's answer at `t`.
+    bool update(double t, bool idle_level) {
+        if (!idle_level) used_t_ = t;
+        return idle_level && t - used_t_ >= 5;
+    }
+
+private:
+    double used_t_ = -1e9; // the last answer that found the headset in use
+};
+
 } // namespace knockthru

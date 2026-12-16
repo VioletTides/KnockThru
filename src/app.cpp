@@ -205,6 +205,9 @@ private:
     double restart_started_ = -1; // when knockthru-ctl was asked to restart into the update
 
     double next_slow_check_ = 0;
+    HeadsetIdle headset_idle_;
+    bool idle_ = false; // the last answer from headset_idle_, false while finger knocks are off
+    double next_activity_check_ = 0;
     const fs::path binary_ = executable();
     double binary_missing_since_ = -1;
 
@@ -347,7 +350,24 @@ void App::run() {
         const bool finger = detector.finger && detector.enabled[static_cast<int>(KnockKind::Headset)];
         // A blocked game ignores every knock, so it needs no fast reads either.
         const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
-        poses_.set_finger(finger && (guided || (!config_.paused && !blocked)));
+        // Nobody knocks on a headset that is off, so finger reads stop while HeadsetIdle says it is idle. In
+        // use is openvr.h's definition, and an unknown level counts as in use. SteamVR is asked at most every
+        // 90 ms, so a 100 ms loop step that wakes a little early still asks every pass.
+        if (!finger)
+            idle_ = false;
+        else if (t >= next_activity_check_) {
+            const auto activity =
+                vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+            const bool idle_level = activity != vr::k_EDeviceActivityLevel_Unknown
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction
+                && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
+            const bool idle = headset_idle_.update(t, idle_level);
+            if (idle != idle_)
+                log(idle ? "Headset idle: finger reads stopped" : "Headset in use: finger reads started");
+            idle_ = idle;
+            next_activity_check_ = t + 0.09;
+        }
+        poses_.set_finger(finger && (guided || (!idle_ && !config_.paused && !blocked)));
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);
