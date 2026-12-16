@@ -113,11 +113,15 @@ public:
         samples.swap(samples_);
     }
 
+    // Finger knocks need the headset read every 3 ms, even with the controllers still or off.
+    void set_finger(bool on) { finger_ = on; }
+
 private:
     void loop(const Clock& clock) {
         PoseSampler sampler;
         PoseRate rate;
         Clock ticker;
+        auto due = std::chrono::steady_clock::now();
         while (!stop_) {
             const auto now = std::chrono::steady_clock::now();
             const double t = clock.seconds_at(now);
@@ -139,13 +143,16 @@ private:
                 ++controllers;
                 fastest = std::max(fastest, norm(read[i].velocity));
             }
-            ticker.tick(rate.next(t, controllers, fastest), now);
+            rate.finger = finger_;
+            due = rate.after(due, now, rate.next(t, controllers, fastest));
+            ticker.tick(std::chrono::milliseconds(0), due);
         }
     }
 
     std::mutex mutex_;
     std::vector<PoseSample> samples_;
     std::atomic<bool> stop_{false};
+    std::atomic<bool> finger_{false};
     std::thread thread_; // last, so it starts after the members it uses
 };
 

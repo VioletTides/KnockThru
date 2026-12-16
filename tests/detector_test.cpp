@@ -226,8 +226,9 @@ std::optional<PoseRate> test_rate() {
 // picks. Each read returns the latest pose of each device, stamped with the
 // read time. The recordings keep only changed controller poses, so a read
 // between two of them returns the earlier one again, as SteamVR does.
-std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr) {
+std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, bool finger = false) {
     auto rate = test_rate();
+    if (rate) rate->finger = finger;
     std::array<std::optional<Row>, 3> latest;
     std::vector<Row> out;
     double next = -1e9;
@@ -253,6 +254,36 @@ std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr) {
     }
     if (reads) *reads = count;
     return out;
+}
+
+// Returns the rows the pose thread would push with finger knocks on, wake by wake, timed by PoseRate::after
+// as PoseThread does. Every 7th finger wake is 1 ms late. A late 1 ms wake would read twice at one time, so
+// those stay on time.
+std::vector<Row> as_read_on_schedule(const std::vector<Row>& rows) {
+    PoseRate rate;
+    rate.finger = true;
+    std::array<std::optional<Row>, 3> latest;
+    std::vector<Row> out;
+    using Seconds = std::chrono::duration<double>;
+    Seconds due(rows.front().t);
+    std::chrono::milliseconds step{0};
+    std::size_t i = 0;
+    for (int wakes = 0;; ++wakes) {
+        const double t = due.count() + (wakes % 7 == 6 && step == rate.finger_fast ? 0.001 : 0);
+        if (t > rows.back().t) return out;
+        for (; i < rows.size() && rows[i].t <= t; ++i) latest[static_cast<int>(rows[i].device)] = rows[i];
+        int controllers = 0;
+        double fastest = 0;
+        for (const auto& row : latest) {
+            if (!row) continue;
+            out.push_back({t, row->device, row->position, row->velocity, row->angular});
+            if (row->device == Device::Hmd) continue;
+            ++controllers;
+            fastest = std::max(fastest, norm(row->velocity));
+        }
+        step = rate.next(t, controllers, fastest);
+        due = rate.after(due, Seconds(t), step);
+    }
 }
 
 // The headset alone reads at the idle rate. Once a controller turns on, the
@@ -287,16 +318,21 @@ void pose_rate_tests() {
     drain(detector, 4, events);
     check(events.size() == 1 && events[0].count == 2, "a double after the controller turns on counts");
     if (std::getenv("KNOCKTHRU_TEST_RATE")) return;
-    const auto reads_between = [&](double from, double to) {
+    const auto reads_between = [](const std::vector<Row>& rows_read, double from, double to) {
         std::vector<double> times;
-        for (const auto& row : read)
+        for (const auto& row : rows_read)
             if (row.t >= from && row.t < to && (times.empty() || times.back() != row.t))
                 times.push_back(row.t);
         return times.size();
     };
-    check(reads_between(0, 1) <= 21, "the headset alone reads at 20 Hz");
-    check(reads_between(1.05, 1.4) <= 36, "a still controller reads at 100 Hz");
-    check(reads_between(1.5, 2.2) >= 690, "a moving controller reads at 1 kHz, and for 0.5 s after");
+    check(reads_between(read, 0, 1) <= 21, "the headset alone reads at 20 Hz");
+    check(reads_between(read, 1.05, 1.4) <= 36, "a still controller reads at 100 Hz");
+    check(reads_between(read, 1.5, 2.2) >= 690, "a moving controller reads at 1 kHz, and for 0.5 s after");
+    const auto finger_read = as_read(rows, nullptr, true);
+    check(reads_between(finger_read, 0, 1) >= 325 && reads_between(finger_read, 0, 1) <= 340,
+        "with finger knocks on, the headset alone reads at 333 Hz");
+    check(reads_between(finger_read, 1.05, 1.4) >= 110 && reads_between(finger_read, 1.05, 1.4) <= 120,
+        "with finger knocks on, a still controller reads at 333 Hz");
 }
 
 // KNOCKTHRU_TEST_SET="controller_peak=60,max_speed_after=0.4" overrides
@@ -337,9 +373,9 @@ std::string recording_path(const std::string& name) {
     return path ? name : std::string(KNOCKTHRU_TEST_DATA) + "/" + name + ".csv.gz";
 }
 
-// The rows the pose thread would push for a recording.
-std::vector<Row> read_recording(const std::string& name, int* reads = nullptr) {
-    return as_read(load(recording_path(name)), reads);
+// The rows the pose thread would push for a recording, at the finger rate if `finger`.
+std::vector<Row> read_recording(const std::string& name, int* reads = nullptr, bool finger = false) {
+    return as_read(load(recording_path(name)), reads, finger);
 }
 
 // Feeds rows to a detector, with explain mode on if `explain`. `verbose` prints every knock, spike, sequence,
@@ -374,8 +410,9 @@ std::vector<KnockEvent> replay_rows(
     return events;
 }
 
+// Reads at the finger rate when `config` has finger knocks on, as the app does.
 std::vector<KnockEvent> replay_events(const std::string& name, const DetectorConfig& config) {
-    return replay_rows(read_recording(name), config);
+    return replay_rows(read_recording(name, nullptr, config.finger), config);
 }
 
 std::map<std::string, int> tally(const std::vector<KnockEvent>& events) {
@@ -387,7 +424,7 @@ std::map<std::string, int> tally(const std::vector<KnockEvent>& events) {
 
 std::map<std::string, int> replay(const std::string& name, const DetectorConfig& config = test_config()) {
     int reads = 0;
-    const auto rows = read_recording(name, &reads);
+    const auto rows = read_recording(name, &reads, config.finger);
     const auto events = replay_rows(rows, config);
     const auto counts = tally(events);
     // Explain mode only records verdicts, so it finds the same actions.
@@ -452,43 +489,58 @@ void mixed_test() {
 }
 
 // The finger recordings: finger knocks with a finger or knuckles on the side of the headset, controllers on
-// the table. They replay every 1 ms poll, as recorded, as the pose thread reads for 0.5 s after a controller
-// moves.
+// the table, read every 3 ms as the app does with finger knocks on.
 void finger_replay_tests() {
     std::cout << "finger knocks\n";
     auto config = test_config();
     config.finger = true;
     auto off = config;
     off.finger = false;
-    const auto every_poll = [&](const std::string& name) {
-        return replay_rows(load(recording_path(name)), config);
-    };
     // `least` doubles and nothing else, or no actions when `least` is 0.
-    const auto only_doubles = [&](const std::string& name, int least) {
-        auto counts = tally(every_poll(name));
+    const auto only_doubles = [](const std::string& what, std::map<std::string, int> counts, int least) {
         const int doubles = counts["headset (finger)x2"];
         check(least ? doubles >= least && doubles == total(counts) : total(counts) == 0,
-            least ? name + ": at least " + std::to_string(least)
+            least ? what + ": at least " + std::to_string(least)
                     + " finger doubles, nothing else: " + std::to_string(doubles)
-                  : name + ": no actions, got " + std::to_string(total(counts)));
+                  : what + ": no actions, got " + std::to_string(total(counts)));
+    };
+    // The pose thread reads every 1 ms for 0.5 s after a controller moves, so a finger knock must judge the
+    // same at 1 ms: every 1 ms poll, as recorded. It also keeps the pose thread's schedule, late wakes
+    // included.
+    const auto other_reads = [&](const std::string& name, int least) {
+        const auto rows = load(recording_path(name));
+        only_doubles(name + " read every 1 ms", tally(replay_rows(rows, config)), least);
+        only_doubles(name + " on the pose thread's schedule",
+            tally(replay_rows(as_read_on_schedule(rows), config)), least);
     };
     // finger: 21 doubles, left side then right. finger-soft: 23, the softest that should still count.
     // finger-soft2 and finger-soft3: 20 each, made later and not tuned on, finger-soft3 the lightest, from
     // 3.45 m/s². finger-sway: 30 while walking and turning, the head moving at up to 0.55 m/s at each knock.
     for (const auto& [name, least] : {std::pair{"finger", 19}, {"finger-soft", 20}, {"finger-soft2", 17},
-             {"finger-soft3", 17}, {"finger-sway", 27}})
-        only_doubles(name, least);
+             {"finger-soft3", 17}, {"finger-sway", 27}}) {
+        only_doubles(name, replay(name, config), least);
+        other_reads(name, least);
+    }
+    auto controllers_off = load(recording_path("finger"));
+    controllers_off.erase(std::remove_if(controllers_off.begin(), controllers_off.end(),
+                              [](const Row& row) { return row.device != Device::Hmd; }),
+        controllers_off.end());
+    only_doubles("finger without controllers",
+        tally(replay_rows(as_read(controllers_off, nullptr, true), config)), 19);
     check(replay_events("finger", off).empty(), "finger: no actions with finger off");
     // 12 doubles and 12 triples, alternating, so a miscounted set breaks the pattern.
-    const auto sets = every_poll("finger-mixed");
+    replay("finger-mixed", config); // the only finger triples through the explain mode check
+    const auto sets = replay_events("finger-mixed", config);
     bool alternating = sets.size() >= 20;
     for (std::size_t i = 0; i < sets.size(); ++i)
         alternating = alternating && sets[i].finger && sets[i].count == (i % 2 ? 3 : 2);
     check(
         alternating, "finger-mixed: every set found in order, doubles and triples alternating, at least 20");
     for (const auto* name :
-        {"finger-noise", "finger-handling", "finger-handling2", "finger-idle", "finger-remove"})
-        only_doubles(name, 0);
+        {"finger-noise", "finger-handling", "finger-handling2", "finger-idle", "finger-remove"}) {
+        check(total(replay(name, config)) == 0, std::string(name) + ": no actions with finger on");
+        other_reads(name, 0);
+    }
     // A stray finger knock next to a controller knock would spoil its set, so the controller recordings keep
     // their bars with finger on.
     for (const auto& [name, least] : {std::pair{"fast", 12}, {"together", 18}, {"surface", 16},

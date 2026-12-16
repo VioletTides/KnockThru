@@ -340,6 +340,14 @@ void App::run() {
             }
         }
 
+        // A knock recording for a report and the tour's practice act while paused, so they read too. Only a
+        // tour the panel shows, as practice needs, so one left open doesn't keep reads going.
+        const bool guided = recording_ || (tour_ && panel_ && panel_->visible());
+        const auto& detector = detector_.config();
+        const bool finger = detector.finger && detector.enabled[static_cast<int>(KnockKind::Headset)];
+        // A blocked game ignores every knock, so it needs no fast reads either.
+        const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
+        poses_.set_finger(finger && (guided || (!config_.paused && !blocked)));
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);
@@ -367,9 +375,10 @@ void App::run() {
         // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
         // pulse spacing.
         // A view transition gets 1 ms, so each frame lands close to the display's.
-        // With no controller tracked, as in standby, no knock can start, so 100 ms is enough.
+        // With no controller tracked, as in standby, no controller knock can start, so 100 ms is enough. A
+        // finger knock can, and then the set gets 20 ms, so its action waits no longer than with controllers.
         const bool busy = (panel_ && panel_->visible()) || haptics_.pending();
-        int step = busy ? 5 : controllers ? 20 : 100;
+        int step = busy ? 5 : (controllers || (finger && !detector_.sequence().empty())) ? 20 : 100;
         if (panel_ && panel_->transitioning()) step = 1;
         clock_.tick(std::chrono::milliseconds(step));
     }
