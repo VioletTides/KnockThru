@@ -66,7 +66,7 @@ void Panel::button(Rect rect, const std::string& label, std::optional<PanelClick
         fill = hover ? kErrorHover : kError;
         ink = kOnError;
     } else if (look == Look::Primary) {
-        fill = hover ? kAccentHover : kAccent;
+        fill = hover ? kAccentFillHover : kAccentFill;
     }
     canvas_.rounded_rect(rect, kRadius, fill);
     canvas_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, size, ink, Align::Center);
