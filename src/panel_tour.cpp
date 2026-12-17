@@ -2,6 +2,7 @@
 #include "panel_style.hpp"
 
 #include <cmath>
+#include <utility>
 
 namespace knockthru {
 
@@ -33,16 +34,17 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     const bool triple = tour.step == TourView::Step::Triple;
     canvas_.text(bold_, triple ? "Knock thrice" : "Knock twice", kMargin, 68, 38, kText);
     const Rect box{kMargin, 128, 420, 500};
-    // The scene shows each knock kind left on in turn, one per loop. Finger knocks have no scene of their
-    // own, so they show the headset's.
+    // The scene shows each knock left on in turn, one per loop: the kinds, then a finger on the headset.
     const auto headset = static_cast<int>(KnockKind::Headset);
-    std::vector<KnockKind> shown;
+    std::vector<std::pair<KnockKind, bool>> shown; // the kind, and whether a finger knocks
     for (int k = 0; k < 3; ++k)
-        if (state.enabled[k] || (k == headset && state.finger)) shown.push_back(static_cast<KnockKind>(k));
-    if (shown.empty()) shown = {KnockKind::Together, KnockKind::Surface, KnockKind::Headset};
+        if (state.enabled[k]) shown.push_back({static_cast<KnockKind>(k), false});
+    if (state.finger) shown.push_back({KnockKind::Headset, true});
+    if (shown.empty())
+        shown = {{KnockKind::Together, false}, {KnockKind::Surface, false}, {KnockKind::Headset, false}};
     const double loop = 2.6;
-    const auto kind = shown[static_cast<std::size_t>(now_ / loop) % shown.size()];
-    knock_card(kind, box, static_cast<float>(std::fmod(now_, loop)), triple ? 3 : 2);
+    const auto [kind, finger] = shown[static_cast<std::size_t>(now_ / loop) % shown.size()];
+    knock_card(kind, box, static_cast<float>(std::fmod(now_, loop)), triple ? 3 : 2, finger);
 
     const float x = box.x + box.w + 48, w = kWidth - kMargin - x;
     float y = 190;

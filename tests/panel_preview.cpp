@@ -221,6 +221,12 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 34, out / "tour-3-calibrate-saved.png");
     state.tour->step = TourView::Step::Double;
     shot(panel, state, 40, out / "tour-4-double.png");
+    const auto kinds = state.enabled;
+    state.enabled = {false, false, false};
+    state.finger = true;
+    shot(panel, state, 42.12, out / "tour-4-double-finger.png"); // just as the finger lands
+    state.enabled = kinds;
+    state.finger = false;
     state.tour->double_t = 49;
     state.room_view = true;
     shot(panel, state, 50, out / "tour-4-double-heard.png");

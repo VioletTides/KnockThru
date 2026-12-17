@@ -62,8 +62,9 @@ void burst(Canvas& canvas, float x, float y, std::optional<float> played, float 
 } // namespace
 
 // One knock kind on the shared knock timeline, fit into `box`. The layout is on
-// a 340 by 240 grid, the same as the README's knock kind cards.
-void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks) {
+// a 340 by 240 grid, the same as the README's knock kind cards. `finger` swaps the
+// controller in the headset scene for a hand.
+void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks, bool finger) {
     const float s = std::min(box.w / 340, box.h / 240);
     const float ox = box.x + (box.w - 340 * s) / 2, oy = box.y + (box.h - 240 * s) / 2;
     const auto X = [&](float x) { return ox + x * s; };
@@ -89,15 +90,23 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks) {
         const float h = 130, cx = 170, cy = 120, hw = 160, hx = cx + 70, edge = hx - hw / 2;
         burst(canvas_, X(edge), Y(cy), played, s);
         draw_sprite(canvas_, sprites::kHeadset, X(hx), Y(cy), hw / sprites::kHeadset.aspect * s, 0);
-        draw_sprite(canvas_, sprites::kControllerLeft, X(edge - head_radius(h) * 0.95f - 30 * gap) + shake,
-            Y(cy), h * s, -30 - 8 * gap);
+        if (finger) {
+            // The finger points up at the headset's edge and pulls back along itself, so the knock is a
+            // poke. A finger feels no buzz, so the hand does not shake.
+            const float tilt = 40, a = tilt * anim::kPi / 180;
+            draw_sprite(canvas_, sprites::kHand, X(edge + 1 - 30 * gap * std::cos(a)),
+                Y(cy + 30 * gap * std::sin(a)), 84 * s, tilt + 4 * gap);
+        } else {
+            draw_sprite(canvas_, sprites::kControllerLeft,
+                X(edge - head_radius(h) * 0.95f - 30 * gap) + shake, Y(cy), h * s, -30 - 8 * gap);
+        }
     }
 }
 
 // A card with the knock kind's scene above its name.
-void Panel::knock_card(KnockKind kind, Rect box, float t, int knocks) {
+void Panel::knock_card(KnockKind kind, Rect box, float t, int knocks, bool finger) {
     canvas_.rounded_rect(box, kRadius, kSurface);
-    knock_scene(kind, {box.x + 20, box.y + 40, box.w - 40, 340}, t, knocks);
+    knock_scene(kind, {box.x + 20, box.y + 40, box.w - 40, 340}, t, knocks, finger);
     canvas_.text(
         bold_, kKindTitles[static_cast<int>(kind)], box.x + box.w / 2, box.y + 440, 28, kText, Align::Center);
 }

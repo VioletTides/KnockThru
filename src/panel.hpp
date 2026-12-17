@@ -255,8 +255,8 @@ private:
         Screen confirm_to, bool danger, bool cancel_primary = false, float height = 390, int max_lines = 3);
     void steps(int current, int total);
     void check_mark(float cx, float cy, float radius, float pop, std::optional<Color> fill = std::nullopt);
-    void knock_scene(KnockKind kind, Rect box, float t, int knocks);
-    void knock_card(KnockKind kind, Rect box, float t, int knocks);
+    void knock_scene(KnockKind kind, Rect box, float t, int knocks, bool finger = false);
+    void knock_card(KnockKind kind, Rect box, float t, int knocks, bool finger = false);
     void listening(Rect status);
     void scrim();
     void settings_screen(const PanelState& state);

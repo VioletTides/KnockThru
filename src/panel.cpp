@@ -125,9 +125,9 @@ void Panel::switch_row(Rect rect, std::optional<PanelClick> click, bool on, cons
     if (enabled && click) targets_.push_back({rect, click, std::nullopt});
 }
 
-// "Knock on the headset" with what is on at the right, then an indented small row for each way to knock on
-// it. Each way has its own switch, so finger knocks work with controller knocks on the headset off. Returns
-// the y under the group.
+// The "Knock on the headset" title, then an indented small row for each way to knock on it. Each way has
+// its own switch, so finger knocks work with controller knocks on the headset off. Returns the y under the
+// group.
 float Panel::headset_group(Rect title, float row_h, const PanelState& state, bool details, bool enabled) {
     const bool controller = state.enabled[static_cast<int>(KnockKind::Headset)], finger = state.finger;
     canvas_.text(bold_, kKindTitles[static_cast<int>(KnockKind::Headset)], title.x + 24,
