@@ -112,10 +112,12 @@ def seconds(s):
     return round(s * FPS)
 
 
-# Controller and headset sprites, rendered from Valve's CAD by scripts/cad_sprites.py.
+# Controller and headset sprites, rendered from Valve's CAD by scripts/cad_sprites.py, and the
+# hand, rendered from images/icons/hand-pointing.svg.
 
 CAD = IMAGES / "cad"
 HEAD = (0.5, 0.29)  # controller head center, as a fraction of the sprite size
+FINGERTIP = (1.0, 0.4167)  # on the hand, as in scripts/trace_sprites.py
 _sprites = {}
 
 
@@ -135,15 +137,16 @@ def solid(image):
 def sprite(name, height, angle=0.0):
     """Returns a sprite scaled to a height and rotated about its anchor, plus that anchor.
 
-    The anchor is the head center on a controller and the middle on the headset.
-    angle is in degrees, counterclockwise.
+    The anchor is the head center on a controller, the middle on the headset, and the
+    fingertip on the hand. angle is in degrees, counterclockwise.
     """
     key = (name, height, round(angle, 1))
     if key not in _sprites:
-        image = solid(Image.open(CAD / f"{name}.png").convert("RGBA"))
+        path = IMAGES / "icons" / "hand-pointing.png" if name == "hand" else CAD / f"{name}.png"
+        image = solid(Image.open(path).convert("RGBA"))
         scale = height / image.height
         image = image.resize((round(image.width * scale), height), Image.LANCZOS)
-        fx, fy = HEAD if name.startswith("controller") else (0.5, 0.5)
+        fx, fy = HEAD if name.startswith("controller") else FINGERTIP if name == "hand" else (0.5, 0.5)
         ax, ay = fx * image.width, fy * image.height
         # Pad to a square centered on the anchor so rotation keeps every corner.
         side = 2 * math.ceil(max(math.hypot(x - ax, y - ay) for x in (0, image.width) for y in (0, image.height)))
@@ -923,24 +926,24 @@ def report_gif(panel_dir):
     loop_fade(out)
     write_gif(out, IMAGES / "report.gif", step=2)
 
-# Knock kinds: three small loops side by side, on the shared timeline.
+# Knock kinds: four small loops side by side, on the shared timeline.
 
 def knock_kinds():
-    cell, height, header = 340, 300, 56
+    cell, height, header, cells = 340, 300, 56, 4
     label, title = font(22, bold=True), font(24, bold=True)
     titles = {2: "Knock twice: passthrough turns on or off", 3: "Knock three times: the style switches"}
     frames = []
     for i in range(seconds(LOOP)):
         count, t, length = pass_at(i / FPS)
-        image = Image.new("RGB", (cell * 3, height + header), BACKGROUND)
+        image = Image.new("RGB", (cell * cells, height + header), BACKGROUND)
         draw = ImageDraw.Draw(image)
         shown = pass_fade(t, length)
         w = draw.textlength(titles[count], font=title)
-        draw.text(((cell * 3 - w) / 2, 14 + 6 * (1 - shown)), titles[count], font=title, fill=mix(TEXT, shown))
+        draw.text(((cell * cells - w) / 2, 14 + 6 * (1 - shown)), titles[count], font=title, fill=mix(TEXT, shown))
 
-        cards = Image.new("RGB", (cell * 3, height), BACKGROUND)
+        cards = Image.new("RGB", (cell * cells, height), BACKGROUND)
         draw = ImageDraw.Draw(cards)
-        for c in range(3):
+        for c in range(cells):
             draw.rounded_rectangle([c * cell + 10, 10, c * cell + cell - 10, height - 10], radius=18, fill=SURFACE)
         gap, played, shake = knock_motion(t, count), impact(t, count), buzz(t, action_time(count), count - 1)
 
@@ -963,7 +966,17 @@ def knock_kinds():
         place(cards, "controller-left", edge - head_radius(h) * 0.95 - 30 * gap + shake, cy, h,
               angle=round(-30 - 8 * gap))
 
-        for c, text in enumerate(("Controllers together", "Controller on a surface", "Knock on the headset")):
+        # A finger pokes the same spot, pulling back along itself. It feels no buzz, so it does not shake.
+        edge += cell
+        tilt = math.radians(40)
+        burst(cards, edge, cy, played)
+        place(cards, "headset-front", hx + cell, cy, round(hw * 600 / 1110))
+        place(cards, "hand", edge + 1 - 30 * gap * math.cos(tilt), cy + 30 * gap * math.sin(tilt), 84,
+              angle=round(40 + 4 * gap))
+
+        labels = ("Controllers together", "Controller on a surface", "Controller on the headset",
+                  "Finger on the headset")
+        for c, text in enumerate(labels):
             w = draw.textlength(text, font=label)
             draw.text((c * cell + (cell - w) / 2, 248), text, font=label, fill=TEXT)
         image.paste(cards, (0, header))

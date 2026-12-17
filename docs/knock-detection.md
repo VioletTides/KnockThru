@@ -19,7 +19,7 @@ To see what happens after each spike, KnockThru waits about 50 ms before it deci
 
 ## Three kinds of knock
 
-![Three ways to knock: knock the controllers together, knock one controller on a table, or knock on the headset](../images/knock-kinds.gif)
+![Four ways to knock: knock the controllers together, knock one controller on a table, knock a controller on the headset, or knock a finger on the headset](../images/knock-kinds.gif)
 
 KnockThru tells the kinds apart by what the other devices did at the same moment:
 

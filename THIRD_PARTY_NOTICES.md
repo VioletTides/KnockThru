@@ -143,8 +143,8 @@ SOFTWARE.
 - Source: [phosphor-icons/core](https://github.com/phosphor-icons/core) 2.1.1, the `hand-pointing-fill` icon
 - Copyright (c) 2023 Phosphor Icons
 - License: MIT, the same text as under "Projects KnockThru adapts code from" above.
-- Used in `images/icons/hand-pointing.svg`, `images/icons/hand-pointing.png`, and the `kHand` outline in
-  `src/sprite_shapes.hpp`.
+- Used in `images/icons/hand-pointing.svg`, `images/icons/hand-pointing.png`, the `kHand` outline in
+  `src/sprite_shapes.hpp`, and the hand in `images/knock-kinds.gif`.
 
 ## Logo and Steam Frame drawings
 
