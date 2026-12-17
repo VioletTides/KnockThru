@@ -140,7 +140,8 @@ SOFTWARE.
 
 ## Phosphor Icons
 
-- Source: [phosphor-icons/core](https://github.com/phosphor-icons/core) 2.1.1, the `hand-pointing-fill` icon
+- Source: [phosphor-icons/core](https://github.com/phosphor-icons/core) 2.1.1, the `hand-pointing-fill` icon,
+  redrawn with four fingers and thin gaps between them
 - Copyright (c) 2023 Phosphor Icons
 - License: MIT, the same text as under "Projects KnockThru adapts code from" above.
 - Used in `images/icons/hand-pointing.svg`, `images/icons/hand-pointing.png`, the `kHand` outline in
