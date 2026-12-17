@@ -138,11 +138,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Phosphor Icons
+## Tabler Icons
 
-- Source: [phosphor-icons/core](https://github.com/phosphor-icons/core) 2.1.1, the `hand-pointing-fill` icon,
-  redrawn with four fingers and thin gaps between them
-- Copyright (c) 2023 Phosphor Icons
+- Source: [tabler/tabler-icons](https://github.com/tabler/tabler-icons), the `hand-finger-right` icon,
+  with a closed body filled in and the icon's lines cut out of it as gaps. Nurffe drew the body outline.
+- Copyright (c) 2020-2026 Paweł Kuna
 - License: MIT, the same text as under "Projects KnockThru adapts code from" above.
 - Used in `images/icons/hand-pointing.svg`, `images/icons/hand-pointing.png`, the `kHand` outline in
   `src/sprite_shapes.hpp`, and the hand in `images/knock-kinds.gif`.

@@ -117,7 +117,7 @@ def seconds(s):
 
 CAD = IMAGES / "cad"
 HEAD = (0.5, 0.29)  # controller head center, as a fraction of the sprite size
-FINGERTIP = (1.0, 0.4167)  # on the hand, as in scripts/trace_sprites.py
+FINGERTIP = (1.0, 0.3567)  # on the hand, as in scripts/trace_sprites.py
 _sprites = {}
 
 
