@@ -189,13 +189,56 @@ void calibration(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 75.6, out / "calibrate-4-try-pass.png");
 
     state.calibration.reset();
-    state.calibration_saved = KnockKind::Surface;
+    state.calibration_saved = CalibrationTarget{KnockKind::Surface};
     shot(panel, state, 80, out / "calibrate-saved.png");
     state.enabled[static_cast<int>(KnockKind::Surface)] = false;
     shot(panel, state, 81, out / "calibrate-saved-kind-off.png");
     state.enabled[static_cast<int>(KnockKind::Surface)] = true;
     state.paused = true;
     shot(panel, state, 82, out / "calibrate-saved-paused.png");
+}
+
+// Finger knock calibration: the Learn screen, recording with a controller knock on the headset ignored,
+// a missed try, and the Saved banner with finger knocks off.
+void finger_calibration(const std::filesystem::path& out, const PanelState& idle) {
+    Panel panel(KNOCKTHRU_FONTS);
+    panel.render(idle, std::nullopt, 10);
+    panel.click(460, 60); // Settings on the main screen
+    panel.render(idle, std::nullopt, 10.2);
+    panel.click(1050, 184); // Calibrate in Settings
+    panel.render(idle, std::nullopt, 10.4);
+    panel.click(964, 560); // the finger card, under controller on the headset
+    shot(panel, idle, 30.6, out / "calibrate-finger-2-learn.png");
+
+    PanelState state = idle;
+    state.message.clear();
+    CalibrationView view;
+    view.kind = KnockKind::Headset;
+    view.finger = true;
+    view.peaks = {9.9, 6.5, 13.0};
+    view.speeds = {0, 0, 0};
+    view.counted_t = 50;
+    view.knocked_t = 49.7;
+    view.seconds_left = 74;
+    view.ignored = KnockKind::Headset;
+    view.ignored_t = 51.5;
+    state.calibration = view;
+    shot(panel, state, 51.8, out / "calibrate-finger-3-record-hint.png");
+
+    view.peaks = {9.9, 6.5, 13.0, 7.4, 11.2, 8.8, 17.5, 10.1, 7.9, 12.6};
+    view.speeds.assign(10, 0);
+    view.ignored.reset();
+    view.phase = CalibrationView::Phase::Trying;
+    view.trial_passed = false;
+    view.trial_heard = "a finger knock thrice";
+    view.trial_t = 74;
+    state.calibration = view;
+    shot(panel, state, 74.6, out / "calibrate-finger-4-try-miss.png");
+
+    state.calibration.reset();
+    state.calibration_saved = CalibrationTarget{KnockKind::Headset, true};
+    state.finger = false;
+    shot(panel, state, 81, out / "calibrate-saved-finger-off.png");
 }
 
 // The tour's six steps, with the knock and calibrate steps before and after they finish.
@@ -211,7 +254,6 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 20, out / "tour-2-kinds.png");
     state.finger = true;
     shot(panel, state, 21, out / "tour-2-kinds-finger.png");
-    state.finger = false;
     state.tour->step = TourView::Step::Calibrate;
     shot(panel, state, 30, out / "tour-3-calibrate.png", std::make_pair(600.0f, 400.0f));
     panel.click(600, 400); // the surface card opens the Learn screen
@@ -219,6 +261,7 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     panel.click(100, 60); // Back returns to the tour
     state.tour->calibrated[static_cast<int>(KnockKind::Surface)] = true;
     shot(panel, state, 34, out / "tour-3-calibrate-saved.png");
+    state.finger = false;
     state.tour->step = TourView::Step::Double;
     shot(panel, state, 40, out / "tour-4-double.png");
     const auto kinds = state.enabled;
@@ -384,7 +427,7 @@ void readme_calibration(const std::filesystem::path& dir) {
     rec.play(state, 1.2);
     rec.click();
     state.calibration.reset();
-    state.calibration_saved = KnockKind::Surface;
+    state.calibration_saved = CalibrationTarget{KnockKind::Surface};
     rec.play(state, 0.8);
     rec.aim(1043, 632); // Done on the Saved banner, back to Settings
     rec.play(state, 1.2);
@@ -619,6 +662,7 @@ int main(int argc, char** argv) {
     panel.render(broken).write_png(out / "panel-dashboard-changed.png");
 
     calibration(out, idle);
+    finger_calibration(out, idle);
 
     PanelState none = idle;
     none.enabled = {false, false, false};

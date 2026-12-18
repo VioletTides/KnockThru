@@ -6,18 +6,18 @@ Everyone knocks a little differently. Some people knock hard, and some barely to
 
 ![Calibrating a surface knock: pick the kind, read how to knock, knock 10 times while the bars fill, then knock twice to try it and save](../images/calibrate.gif)
 
-1. **Pick** the kind of knock to calibrate: together, surface, or headset.
+1. **Pick** the kind of knock to calibrate: together, surface, a controller on the headset, or a finger on the headset.
 2. **Learn** how to knock it, then press Start.
 3. **Record** 10 single knocks within 90 s. A ring fills before each one, and one buzz means the knock counted.
 4. **Try** the new thresholds by knocking twice. Save only unlocks once the try works, and the try never switches passthrough.
 
 The first 3 s after Start don't count, so your hand coming down from the Start button isn't taken for a knock. After each counted knock, the next one waits 1 s, while the ring fills.
 
-You can also calibrate from a terminal on the Frame with `knockthru --calibrate together` (or `surface`, or `headset`). The result goes to `~/.config/knockthru/calibration.json`.
+You can also calibrate from a terminal on the Frame with `knockthru --calibrate together` (or `surface`, or `headset`). The result goes to `~/.config/knockthru/calibration.json`. Finger knocks calibrate only from the dashboard tab.
 
 ## How it hears soft knocks
 
-While it records, calibration lowers the spike thresholds a long way: surface knocks need 30 m/s² instead of 60, and together and headset knocks need 12 instead of 40. That low, almost any movement looks like a knock, so calibration is much pickier about which spikes it counts.
+While it records, calibration lowers the spike thresholds a long way: surface knocks need 30 m/s² instead of 60, and together and headset knocks need 12 instead of 40. Finger knocks need 2 m/s² instead of 3.3. That low, almost any movement looks like a knock, so calibration is much pickier about which spikes it counts.
 
 Spikes less than 0.25 s apart are treated as one burst, and KnockThru judges the burst by its fastest knock. A burst counts when:
 
@@ -28,13 +28,15 @@ Spikes less than 0.25 s apart are treated as one burst, and KnockThru judges the
 
 Together and headset knocks skip the stillness check, because a headset knock starts with your arm rising.
 
+Finger knocks skip the approach and stillness checks, because a finger knock barely moves the head. The other finger checks in [knock detection](knock-detection.md) still apply, and a burst of finger spikes is judged by its strongest one. Calibrating controller knocks on the headset ignores finger knocks, and the other way round.
+
 ## Why approach speed matters
 
 The spike alone is a rough measure of how hard you knocked. The spike divides a change in speed by the time between two controller updates, and that time wobbles between 2 and 7 ms, so the same knock can give quite different spikes. How fast the controller came in is much steadier, and slow hand movements fall well under it. That's why calibration sets an approach threshold as well as a spike threshold.
 
 ## Turning 10 knocks into thresholds
 
-Each kind of knock gets two thresholds:
+Each kind of knock gets two thresholds, and finger knocks get only the spike threshold:
 
 - **Spike threshold:** 60 percent of your weakest recorded spike. It never goes below the floor for that kind, and never above 150 m/s².
 - **Approach threshold:** 55 percent of your second slowest approach. Using the second slowest means one odd knock can't drag it down.
@@ -46,7 +48,10 @@ The floors stop calibration from setting a threshold so low that everyday moveme
 | Surface | 50 m/s² | Real surface doubles split apart |
 | Together | 30 m/s² | Fitting the controller straps can bump them together into a double |
 | Headset | 20 m/s² | Soft rebounds count as an extra knock and turn doubles into triples |
+| Finger | 2.7 m/s² | Rebounds between soft finger knocks count and split doubles apart |
 
 If a saved threshold is below its floor, KnockThru uses the floor.
+
+In the recordings, handling or taking off the headset during a finger calibration can still give spikes that count. At the finger floor, none of the recordings without finger knocks trigger anything, so even that calibration is safe.
 
 Only one knock in a set has to reach the approach threshold. The second knock of a quick double starts from the rebound of the first, so it often comes in slow.

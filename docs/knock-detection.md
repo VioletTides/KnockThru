@@ -50,7 +50,7 @@ Finger knocks follow the same rules for sets as other headset knocks, including 
 
 The debug view calls a set that breaks either of these two rules "Head moved".
 
-A finger knock moves the head too little to check how fast it came in, so finger knocks skip that check, and headset calibration ignores them. The thresholds come from one person's finger knocks. Finger knocks stay off by default until recordings from more people agree with them.
+A finger knock moves the head too little to check how fast it came in, so finger knocks skip that check. They have their own [calibration](calibration.md), which sets `finger_peak` alone. The thresholds come from one person's finger knocks. Finger knocks stay off by default until recordings from more people agree with them.
 
 ## From knocks to a double or a triple
 

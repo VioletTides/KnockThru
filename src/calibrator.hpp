@@ -11,7 +11,8 @@
 namespace knockthru {
 
 // Records 10 knocks of one kind at lowered thresholds and sets that kind's spike
-// and approach thresholds. docs/calibration.md explains the rules and where each
+// and approach thresholds. With `finger`, it records finger knocks on the headset and
+// sets finger_peak alone. docs/calibration.md explains the rules and where each
 // number comes from.
 class Calibrator {
 public:
@@ -24,6 +25,7 @@ public:
     static constexpr double kQuietBefore = 0.6; // s without another knock before a burst
     static constexpr double kMinApproach = 0.25; // m/s
     static constexpr double kStillSpeed = 0.6;  // m/s, mean speed before a surface swing
+    static constexpr double kFingerPeak = 2; // m/s^2, finger_peak while recording finger knocks
 
     // TooSoon: before kGetReady, or within kPace of the last counted knock.
     // TooLight: the right kind, but its spike is under floor().
@@ -34,7 +36,7 @@ public:
         Knock knock; // the burst's knock with the fastest approach
     };
 
-    Calibrator(KnockKind kind, const DetectorConfig& base, double start);
+    Calibrator(KnockKind kind, bool finger, const DetectorConfig& base, double start);
 
     const DetectorConfig& detector_config() const { return config_; }
 
@@ -44,6 +46,7 @@ public:
     std::optional<Result> next(double now);
 
     KnockKind kind() const { return kind_; }
+    bool finger() const { return finger_; }
     int count() const { return static_cast<int>(peaks_.size()); }
     bool done() const { return count() >= kWanted; }
     double seconds_left(double now) const;
@@ -51,7 +54,7 @@ public:
     const std::vector<double>& peaks() const { return peaks_; }
     const std::vector<double>& speeds() const { return speeds_; } // approach speeds, m/s
 
-    static double floor(KnockKind kind); // the lowest spike threshold calibration sets
+    static double floor(KnockKind kind, bool finger = false); // the lowest spike threshold calibration sets
 
     KindCalibration result() const; // call after done()
 
@@ -61,10 +64,11 @@ public:
     KindCalibration save() const; // writes calibration.json
 
 private:
-    static double peak_threshold(KnockKind kind, const std::vector<double>& peaks); // m/s^2
+    static double peak_threshold(KnockKind kind, bool finger, const std::vector<double>& peaks); // m/s^2
     static double approach_threshold(const std::vector<double>& speeds); // m/s
 
     KnockKind kind_;
+    bool finger_;
     DetectorConfig config_;
     double start_;
     std::vector<Knock> burst_;
@@ -78,7 +82,7 @@ private:
     std::vector<double> peaks_, speeds_;
 };
 
-// One line for the log and the terminal.
-std::string thresholds_text(const KindCalibration& calibration);
+// One line for the log and the terminal. A finger calibration sets only the spike.
+std::string thresholds_text(const KindCalibration& calibration, bool finger = false);
 
 } // namespace knockthru

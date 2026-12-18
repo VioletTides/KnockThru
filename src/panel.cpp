@@ -318,7 +318,7 @@ std::optional<PanelClick> Panel::click(float x, float y) {
             screen_ = *target.go_to;
             if (screen_ == Screen::AdvancedWarning) dont_remind_ = false;
             if (screen_ == Screen::WhatsNew) whats_new_page_ = 0;
-            if (target.learn) learn_kind_ = *target.learn;
+            if (target.learn) learn_ = *target.learn;
         }
         if (target.tab) debug_tab_ = *target.tab;
         if (target.all_settings) debug_all_ = *target.all_settings;

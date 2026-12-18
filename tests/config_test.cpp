@@ -205,6 +205,25 @@ int main() {
     }
 
     {
+        // A finger calibration sets finger_peak alone, and tuning finger_peak keeps it in calibration.json.
+        auto calibrated = load_calibration();
+        calibrated.finger = KindCalibration{4.5, 0, {4.5, 7.5}, {}};
+        save_calibration(calibrated);
+        const auto loaded = load_config(install);
+        check(load_calibration().finger->peaks.size() == 2 && loaded.detector.finger_peak == 4.5
+                && loaded.detector_sources.at("finger_peak") == Source::Calibration
+                && loaded.detector_sources.at("headset_peak") == Source::Default,
+            "a finger calibration saves, loads, and sets finger_peak alone");
+        auto tuned = loaded.detector;
+        tuned.finger_peak = 1;
+        save_detector(tuned, loaded);
+        check(read(user / "config.json").find("finger_peak") == std::string::npos
+                && load_config(install).detector.finger_peak == Calibrator::floor(KnockKind::Headset, true),
+            "a tuned finger_peak goes to calibration.json and loads back at the finger floor");
+        check(load_calibration().surface->approach == 0.5, "a finger calibration keeps the other kinds");
+    }
+
+    {
         // A bad file is skipped, and the files that load still count.
         std::ofstream(user / "config.json", std::ios::trunc) << R"({"sounds": false})";
         std::ofstream(user / "calibration.json", std::ios::trunc) << R"({"surface": {)";

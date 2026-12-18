@@ -18,9 +18,17 @@ namespace knockthru {
 
 // The app fills these in. Times are seconds on the clock render() gets, and -1 is "not yet".
 
+// What a calibration is for: a knock kind, or with `finger`, finger knocks on the headset.
+struct CalibrationTarget {
+    KnockKind kind = KnockKind::Together;
+    bool finger = false;
+    int card() const { return finger ? 3 : static_cast<int>(kind); } // the kinds, then finger knocks
+};
+
 struct CalibrationView {
     enum class Phase { Recording, Trying };
     KnockKind kind = KnockKind::Together;
+    bool finger = false; // finger knocks on the headset, of kind Headset
     Phase phase = Phase::Recording;
     int wanted = 10, seconds_left = 0;
     std::vector<double> peaks, speeds; // counted knocks, oldest first: m/s^2 and m/s
@@ -28,6 +36,7 @@ struct CalibrationView {
     double counted_t = -1;
     double knocked_t = -1; // when the counted knock happened. The pacing ring runs from here.
     std::optional<KnockKind> ignored;
+    bool ignored_finger = false;
     double ignored_t = -1;
     double too_light_t = -1;
     double too_soon_t = -1;
@@ -40,7 +49,7 @@ struct CalibrationView {
 struct TourView {
     enum class Step { Welcome, Kinds, Calibrate, Double, Triple, Done };
     Step step = Step::Welcome;
-    std::array<bool, 3> calibrated{}; // per KnockKind, before or during this tour
+    std::array<bool, 4> calibrated{}; // by CalibrationTarget::card(), before or during this tour
     double double_t = -1;
     double triple_t = -1;
 };
@@ -86,7 +95,7 @@ struct PanelState {
     bool advanced_warning_off = false; // Advanced opens without its warning
     std::optional<CalibrationView> calibration;
     std::optional<TourView> tour;
-    std::optional<KnockKind> calibration_saved;
+    std::optional<CalibrationTarget> calibration_saved;
     std::string version;
     UpdateView update;
     float update_progress = 0;
@@ -153,6 +162,7 @@ enum class PanelCommand {
 struct PanelClick {
     PanelCommand command;
     KnockKind kind = KnockKind::Together; // for Kind, Calibrate, and TurnOnKind
+    bool finger = false; // for Calibrate and TurnOnKind: finger knocks on the headset
     int count = 0; // for SetKnockAction
     KnockAction action = KnockAction::None;
     int tunable = 0; // for TuneDown and TuneUp
@@ -214,7 +224,7 @@ private:
         Rect rect;
         std::optional<PanelClick> click = {};
         std::optional<Screen> go_to = {};
-        std::optional<KnockKind> learn = {};
+        std::optional<CalibrationTarget> learn = {};
         std::optional<DebugTab> tab = {};
         std::optional<bool> all_settings = {};
         std::optional<bool> dont_remind = {};
@@ -224,7 +234,7 @@ private:
     Font bold_, regular_;
     Canvas canvas_, scratch_, background_;
     Screen screen_ = Screen::Main;
-    KnockKind learn_kind_ = KnockKind::Together;
+    CalibrationTarget learn_;
     DebugTab debug_tab_ = DebugTab::Live;
     bool debug_all_ = false; // the Tuning tab shows every detector number
     bool dont_remind_ = false; // the switch on the Advanced warning
@@ -249,6 +259,7 @@ private:
         float width, int max_lines, Color color);
     void back_header(const std::string& title, Screen back_to);
     void main_screen(const PanelState& state);
+    bool calibrate_cards(const PanelState& state, float card_h, const TourView* tour);
     void pick_screen(const PanelState& state);
     void learn_screen(const PanelState& state);
     void record_screen(const PanelState& state, const CalibrationView& view);
@@ -262,7 +273,8 @@ private:
     void steps(int current, int total);
     void check_mark(float cx, float cy, float radius, float pop, std::optional<Color> fill = std::nullopt);
     void knock_scene(KnockKind kind, Rect box, float t, int knocks, bool finger = false);
-    void knock_card(KnockKind kind, Rect box, float t, int knocks, bool finger = false);
+    void knock_card(
+        KnockKind kind, Rect box, float t, int knocks, bool finger = false, std::string title = {});
     void listening(Rect status);
     void scrim();
     void settings_screen(const PanelState& state);

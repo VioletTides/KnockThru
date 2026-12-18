@@ -145,26 +145,7 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
     }
     case Step::Calibrate: {
         canvas_.text(bold_, "Calibrate", kMargin, 68, 38, kText);
-        const float t = static_cast<float>(std::fmod(now_, 2.6));
-        const float card_h = 500;
-        bool complete = true; // every kind that is on has a calibration
-        for (int k = 0; k < 3; ++k) {
-            const Rect card{kMargin + k * 384.0f, 128, 352, card_h};
-            // A kind turned off on the previous step has nothing to calibrate.
-            const bool on = state.enabled[k];
-            canvas_.rounded_rect(card, kRadius, on && hovered(card) ? kSurfaceHover : kSurface);
-            knock_scene(
-                static_cast<KnockKind>(k), {card.x + 16, card.y + 16, card.w - 32, card_h - 100}, t, 2);
-            if (!on) canvas_.rounded_rect(card, kRadius, faded(kBackground, 0.7f));
-            canvas_.text(bold_, kKindTitles[k], card.x + card.w / 2, card.y + card_h - 60, 28,
-                on ? kText : kFaint, Align::Center);
-            if (on && !tour.calibrated[k]) complete = false;
-            const std::string note = !on ? "Off" : tour.calibrated[k] ? "Calibrated" : "Select to calibrate";
-            canvas_.text(regular_, note, card.x + card.w / 2, card.y + card_h - 24, 24,
-                tour.calibrated[k] ? kAccent : kFaint, Align::Center);
-            if (tour.calibrated[k]) check_mark(card.x + card.w - 40, card.y + 40, 22, 1);
-            if (on) targets_.push_back({card, std::nullopt, Screen::Learn, static_cast<KnockKind>(k)});
-        }
+        const bool complete = calibrate_cards(state, 500, &tour);
         tour_buttons(false, false, complete);
         break;
     }
