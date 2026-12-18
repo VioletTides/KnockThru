@@ -966,13 +966,14 @@ def knock_kinds():
         place(cards, "controller-left", edge - head_radius(h) * 0.95 - 30 * gap + shake, cy, h,
               angle=round(-30 - 8 * gap))
 
-        # A finger pokes the same spot, pulling back along itself. It feels no buzz, so it does not shake.
-        edge += cell
-        tilt = math.radians(40)
-        burst(cards, edge, cy, played)
+        # A finger pokes higher up the edge, so the hand sits where the controller does. It pulls back
+        # along itself, and it feels no buzz, so it does not shake.
+        kx, ky = edge + cell + 6, cy - 22
+        tilt = math.radians(20)
+        burst(cards, kx, ky, played)
         place(cards, "headset-front", hx + cell, cy, round(hw * 600 / 1110))
-        place(cards, "hand", edge + 1 - 30 * gap * math.cos(tilt), cy + 30 * gap * math.sin(tilt), 95,
-              angle=round(40 + 4 * gap))
+        place(cards, "hand", kx + 1 - 30 * gap * math.cos(tilt), ky + 30 * gap * math.sin(tilt), 95,
+              angle=round(20 + 4 * gap))
 
         labels = ("Controllers together", "Controller on a surface", "Controller on the headset",
                   "Finger on the headset")

@@ -88,15 +88,17 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks, bool fing
         canvas_.rounded_rect({X(cx - 130), Y(table_y), 260 * s, 16 * s}, 3 * s, kTable);
     } else {
         const float h = 130, cx = 170, cy = 120, hw = 160, hx = cx + 70, edge = hx - hw / 2;
-        burst(canvas_, X(edge), Y(cy), played, s);
+        // A finger knocks higher up the headset's edge, so the hand sits where the controller does.
+        const float kx = finger ? edge + 6 : edge, ky = finger ? cy - 22 : cy;
+        burst(canvas_, X(kx), Y(ky), played, s);
         draw_sprite(canvas_, sprites::kHeadset, X(hx), Y(cy), hw / sprites::kHeadset.aspect * s, 0);
         if (finger) {
             // The finger points up at the headset's edge and pulls back along itself, so the knock is a
             // poke. A finger feels no buzz, so the hand does not shake. At height 95 the hand covers
             // about the same area as the controller.
-            const float tilt = 40, a = tilt * anim::kPi / 180;
-            draw_sprite(canvas_, sprites::kHand, X(edge + 1 - 30 * gap * std::cos(a)),
-                Y(cy + 30 * gap * std::sin(a)), 95 * s, tilt + 4 * gap);
+            const float tilt = 20, a = tilt * anim::kPi / 180;
+            draw_sprite(canvas_, sprites::kHand, X(kx + 1 - 30 * gap * std::cos(a)),
+                Y(ky + 30 * gap * std::sin(a)), 95 * s, tilt + 4 * gap);
         } else {
             draw_sprite(canvas_, sprites::kControllerLeft,
                 X(edge - head_radius(h) * 0.95f - 30 * gap) + shake, Y(cy), h * s, -30 - 8 * gap);
