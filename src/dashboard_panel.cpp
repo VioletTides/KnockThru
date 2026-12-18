@@ -61,11 +61,11 @@ std::vector<PanelClick> DashboardPanel::poll(bool& shown) {
     return clicks;
 }
 
-void DashboardPanel::set_bar_icon(bool classic) {
-    if (bar_icon_classic_ == classic) return;
-    bar_icon_classic_ = classic;
+void DashboardPanel::set_bar_icon(bool classic, bool santa_hat) {
+    if (bar_icon_ == std::make_pair(classic, santa_hat)) return;
+    bar_icon_ = std::make_pair(classic, santa_hat);
     Canvas icon(256, 256);
-    Panel::draw_icon(icon, classic ? IconStyle::BarColor : IconStyle::BarWhite);
+    Panel::draw_icon(icon, classic ? IconStyle::BarColor : IconStyle::BarWhite, santa_hat);
     vr::VROverlay()->SetOverlayRaw(thumbnail_, const_cast<std::uint8_t*>(icon.pixels().data()), 256, 256, 4);
 }
 

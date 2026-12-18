@@ -1,5 +1,6 @@
 #include "panel.hpp"
 #include "panel_style.hpp"
+#include "hat_shapes.hpp"
 #include "logo_shapes.hpp"
 
 #include <algorithm>
@@ -20,9 +21,13 @@ const Canvas& Panel::icon(int size) {
     auto found = icons_.find(size);
     if (found == icons_.end()) {
         found = icons_.emplace(size, Canvas(size, size)).first;
-        draw_icon(found->second);
+        draw_icon(found->second, IconStyle::Tile, santa_hat_);
     }
     return found->second;
+}
+
+bool santa_hat_day(const std::tm& local) {
+    return (local.tm_mon == 11 && local.tm_mday >= 20) || (local.tm_mon == 0 && local.tm_mday == 1);
 }
 
 // Draws `text` wrapped to `width` in at most `max_lines` lines, `leading` pixels apart.
@@ -191,6 +196,10 @@ const Canvas& Panel::render(
     const PanelState& state, std::optional<std::pair<float, float>> hover, double now) {
     hover_ = hover;
     now_ = now;
+    if (santa_hat_ != state.santa_hat) {
+        santa_hat_ = state.santa_hat;
+        icons_.clear();
+    }
     targets_.clear();
     canvas_ = background_;
     const auto& calibration = state.calibration;
@@ -302,34 +311,55 @@ std::optional<PanelClick> Panel::click(float x, float y) {
     return std::nullopt;
 }
 
-void Panel::draw_icon(Canvas& canvas, IconStyle style) {
+void Panel::draw_icon(Canvas& canvas, IconStyle style, bool santa_hat) {
     const bool tile = style == IconStyle::Tile;
     const float s = static_cast<float>(canvas.width());
     canvas.clear({0, 0, 0, 0});
     if (tile) canvas.rounded_rect({0, 0, s, s}, s * 0.22f, {kBackground.r, kBackground.g, kBackground.b});
     // Two Steam Frame controllers knocking heads, from logo_shapes.hpp on a 64 by 64 grid. The
-    // mark spans x 7.3 to 56.7 and y 8.1 to 56.2. Without the tile, it fills the canvas.
-    const float k = tile ? s / 64 : s / 50;
-    const float shift = tile ? 0 : 7;
+    // mark spans x 7.3 to 56.7 and y 8.1 to 56.2. Without the tile, it fills the canvas. The
+    // hat reaches left to x 1.9, so with the hat it fills a wider square.
+    const float k = tile ? s / 64 : santa_hat ? s / 55.5f : s / 50;
+    const Point shift = tile ? Point{0, 0} : santa_hat ? Point{1.6f, 4.4f} : Point{7, 7};
+    const auto rings_of = [&](int first, int count, const int* ring_sizes, const float*& point) {
+        std::vector<std::vector<Point>> rings;
+        for (int r = first; r < first + count; ++r) {
+            auto& ring = rings.emplace_back();
+            for (int i = 0; i < ring_sizes[r]; ++i, point += 2)
+                ring.push_back({(point[0] - shift.x) * k, (point[1] - shift.y) * k});
+        }
+        return rings;
+    };
+    // The white bar icon takes Steam's tint: grey when idle, and white on hover. Its colored
+    // parts are half transparent, so they stay apart from the white parts like the blue does.
+    const auto bar_white = [&](Color color, bool colored) {
+        return style == IconStyle::BarWhite
+            ? Color{255, 255, 255, static_cast<std::uint8_t>(colored ? 128 : 255)}
+            : color;
+    };
     // The bar version has wider gaps, so they stay visible at the bar's 38 px.
     const int* ring_sizes = tile ? logo::kRingSizes : logo::bar::kRingSizes;
     const float* point = tile ? logo::kPoints : logo::bar::kPoints;
     static_assert(std::size(logo::kShapes) == std::size(logo::bar::kShapes));
     for (std::size_t n = 0; n < std::size(logo::kShapes); ++n) {
         const auto& shape = tile ? logo::kShapes[n] : logo::bar::kShapes[n];
-        std::vector<std::vector<Point>> rings;
-        for (int r = shape.first_ring; r < shape.first_ring + shape.ring_count; ++r) {
-            auto& ring = rings.emplace_back();
-            for (int i = 0; i < ring_sizes[r]; ++i, point += 2)
-                ring.push_back({(point[0] - shift) * k, (point[1] - shift) * k});
-        }
-        // The white bar icon takes Steam's tint: grey when idle, and white on hover. Its accent
-        // parts are half transparent, so they stay apart from the controllers like the blue does.
         const bool accent = shape.fill == logo::Fill::Accent;
-        Color color = accent ? kAccent : kText;
-        if (style == IconStyle::BarWhite)
-            color = {255, 255, 255, static_cast<std::uint8_t>(accent ? 128 : 255)};
-        canvas.polygon(rings, color);
+        canvas.polygon(rings_of(shape.first_ring, shape.ring_count, ring_sizes, point),
+            bar_white(accent ? kAccent : kText, accent));
+    }
+    if (!santa_hat) return;
+    constexpr Color kHatRed{216, 52, 63};
+    const float* hat_point = hat::kPoints;
+    for (const auto& shape : hat::kShapes) {
+        const auto rings = rings_of(shape.first_ring, shape.ring_count, hat::kRingSizes, hat_point);
+        // On the tile, a gap shows the tile. Elsewhere it shows whatever is behind the icon.
+        if (shape.fill == hat::Fill::Gap && tile)
+            canvas.polygon(rings, {kBackground.r, kBackground.g, kBackground.b});
+        else if (shape.fill == hat::Fill::Gap)
+            canvas.erase(rings);
+        else
+            canvas.polygon(rings,
+                bar_white(shape.fill == hat::Fill::Red ? kHatRed : kText, shape.fill == hat::Fill::Red));
     }
 }
 

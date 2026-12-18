@@ -407,7 +407,7 @@ void App::run() {
     log("KnockThru stopped");
 }
 
-// Runs every 2 s: the bar icon tint, the app in front, the daily update check,
+// Runs every 2 s: the bar icon tint, the Santa hat date, the app in front, the daily update check,
 // changed settings files, and a removed install folder.
 bool App::slow_check(double t) {
     next_slow_check_ = t + 2;
@@ -425,8 +425,10 @@ bool App::slow_check(double t) {
     }
     state_.app_key = scene_app_key();
     state_.app_name = app_name(state_.app_key);
+    const std::time_t now_time = std::time(nullptr);
+    state_.santa_hat = santa_hat_day(*std::localtime(&now_time));
     // The daily check waits a minute after start, for the Wi-Fi. It fails quietly.
-    const auto now_epoch = static_cast<long long>(std::time(nullptr));
+    const auto now_epoch = static_cast<long long>(now_time);
     if (config_.check_updates && t > 60 && !check_job_.valid() && !install_job_.valid()
         && (state_.update.status == UpdateStatus::Idle || state_.update.status == UpdateStatus::Updated)
         && now_epoch - app_state_.last_update_check >= 24 * 3600) {
@@ -934,7 +936,7 @@ void App::draw_panel(double t) {
     state_.sounds = config_.sounds;
     state_.knock_actions = config_.knock_actions;
     state_.tour = tour_;
-    panel_->set_bar_icon(config_.classic_bar_icon);
+    panel_->set_bar_icon(config_.classic_bar_icon, state_.santa_hat);
     state_.enabled = config_.detector.enabled;
     state_.app_blocked = config_.blocked_apps.count(state_.app_key) > 0;
     state_.debug = &debug_.view;

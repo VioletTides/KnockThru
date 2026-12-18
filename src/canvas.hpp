@@ -59,6 +59,8 @@ public:
     void circle(float cx, float cy, float radius, Color color);
     // Fills closed rings with the even-odd rule, so a ring inside another cuts a hole.
     void polygon(const std::vector<std::vector<Point>>& rings, Color color);
+    // Clears what the rings cover to transparent, with the same edges as polygon.
+    void erase(const std::vector<std::vector<Point>>& rings);
     // A straight line `width` pixels thick with flat ends.
     void line(Point from, Point to, float width, Color color);
     // A ring between two radii, limited to angles from `from` to `to` (radians,
@@ -92,6 +94,8 @@ private:
     void blend(int x, int y, Color color, float coverage);
     // Blends `color` at full coverage over pixels `from` to `to` (exclusive) of row `y`.
     void fill_span(int y, int from, int to, Color color);
+    // Calls plot(x, y, coverage) for each pixel the rings touch, with the even-odd rule.
+    template <typename Plot> void cover(const std::vector<std::vector<Point>>& rings, Plot plot);
     float measure(Font& font, const std::u32string& text, float size);
 };
 
