@@ -158,6 +158,17 @@ void Canvas::fill_span(int y, int from, int to, Color color) {
 void Canvas::circle(float cx, float cy, float radius, Color color) { arc(cx, cy, 0, radius, 0, 7, color); }
 
 void Canvas::polygon(const std::vector<std::vector<Point>>& rings, Color color) {
+    cover(rings, [&](int x, int y, float coverage) { blend(x, y, color, coverage); });
+}
+
+void Canvas::erase(const std::vector<std::vector<Point>>& rings) {
+    cover(rings, [&](int x, int y, float coverage) {
+        auto& alpha = pixels_[(static_cast<std::size_t>(y) * width_ + x) * 4 + 3];
+        alpha = static_cast<std::uint8_t>(std::lround(alpha * (1 - coverage)));
+    });
+}
+
+template <typename Plot> void Canvas::cover(const std::vector<std::vector<Point>>& rings, Plot plot) {
     float top = static_cast<float>(height_), bottom = 0, left = static_cast<float>(width_), right = 0;
     for (const auto& ring : rings) {
         for (const auto& p : ring) {
@@ -199,7 +210,8 @@ void Canvas::polygon(const std::vector<std::vector<Point>>& rings, Color color) 
                 coverage[i1] += (x1 - i1) / kSamples;
             }
         }
-        for (int x = first_x; x < last_x; ++x) blend(x, y, color, anim::clamp(coverage[x]));
+        for (int x = first_x; x < last_x; ++x)
+            if (coverage[x] > 0) plot(x, y, anim::clamp(coverage[x]));
     }
 }
 

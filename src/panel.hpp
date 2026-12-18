@@ -7,6 +7,7 @@
 #include "update.hpp"
 
 #include <array>
+#include <ctime>
 #include <map>
 #include <optional>
 #include <string>
@@ -99,7 +100,11 @@ struct PanelState {
     bool recorded = false;
     std::string message;
     bool message_is_error = false;
+    bool santa_hat = false; // the logo wears a hat, from santa_hat_day
 };
+
+// True from December 20 to January 1, when the logo wears a Santa hat.
+bool santa_hat_day(const std::tm& local);
 
 enum class IconStyle {
     Tile, // on a dark rounded tile, for the app icon and the panel header
@@ -173,7 +178,7 @@ public:
     std::optional<PanelClick> click(float x, float y);
 
     // Fills a square canvas. The bar styles leave wider gaps, for the bar's small size.
-    static void draw_icon(Canvas& canvas, IconStyle style = IconStyle::Tile);
+    static void draw_icon(Canvas& canvas, IconStyle style = IconStyle::Tile, bool santa_hat = false);
 
     // The first version on each What's new page.
     std::vector<std::size_t> whats_new_pages(const std::vector<VersionNotes>& versions);
@@ -234,6 +239,7 @@ private:
     std::optional<TourView::Step> tour_step_;
     double view_t_ = 0;
     std::map<int, Canvas> icons_;
+    bool santa_hat_ = false; // what icons_ holds
 
     const Canvas& icon(int size);
     bool hovered(Rect rect) const;

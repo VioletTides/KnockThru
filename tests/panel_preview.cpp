@@ -706,5 +706,11 @@ int main(int argc, char** argv) {
     icon.write_png(out / "icon-dashboard.png");
     Panel::draw_icon(icon, IconStyle::BarColor);
     icon.write_png(out / "icon-dashboard-classic.png");
+    Panel::draw_icon(icon, IconStyle::Tile, true);
+    icon.write_png(out / "icon-santa-hat.png");
+    Panel::draw_icon(icon, IconStyle::BarWhite, true);
+    icon.write_png(out / "icon-dashboard-santa-hat.png");
+    Panel::draw_icon(icon, IconStyle::BarColor, true);
+    icon.write_png(out / "icon-dashboard-classic-santa-hat.png");
     std::cout << "Wrote panel previews to " << out << "\n";
 }

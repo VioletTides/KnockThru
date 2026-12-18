@@ -76,6 +76,11 @@ add_executable(panel_preview tests/panel_preview.cpp)
 target_link_libraries(panel_preview PRIVATE knockthru_ui)
 target_compile_definitions(panel_preview PRIVATE KNOCKTHRU_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts")
 
+add_executable(icon_test tests/icon_test.cpp)
+target_link_libraries(icon_test PRIVATE knockthru_ui)
+target_compile_options(icon_test PRIVATE -Wall -Wextra -Wpedantic)
+add_test(NAME icon COMMAND icon_test)
+
 add_executable(whats_new_test tests/whats_new_test.cpp)
 target_link_libraries(whats_new_test PRIVATE knockthru_ui)
 target_compile_options(whats_new_test PRIVATE -Wall -Wextra -Wpedantic)

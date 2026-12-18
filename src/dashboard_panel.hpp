@@ -33,7 +33,7 @@ public:
     void invalidate() { dirty_ = true; }
 
     // The mark in the logo colors when `classic`, or in white for Steam's tint.
-    void set_bar_icon(bool classic);
+    void set_bar_icon(bool classic, bool santa_hat);
 
     // Renders at the display rate while a new view rises in, 30 times a second while something moves, at most
     // 20 times a second after a change, and twice a second otherwise, for countdowns and changes made outside
@@ -63,7 +63,7 @@ private:
     double last_draw_ = -1;
     double frame_ = 1.0 / 90; // the headset's frame time
     std::optional<std::pair<float, float>> hover_;
-    std::optional<bool> bar_icon_classic_;
+    std::optional<std::pair<bool, bool>> bar_icon_; // classic, santa_hat
     std::optional<std::uint64_t> uploaded_hash_;
     std::unique_ptr<OverlayTexture> texture_; // unset after a Vulkan failure, so uploads use SetOverlayRaw
 #ifdef KNOCKTHRU_TEST_HOOK
