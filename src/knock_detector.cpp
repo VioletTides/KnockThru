@@ -317,7 +317,7 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
         verdict = SequenceVerdict::Uneven;
     else if (fastest < needed)
         verdict = SequenceVerdict::TooSlow;
-    else if (!config_.enabled[index(last.kind)])
+    else if (!last.finger && !config_.enabled[index(last.kind)]) // finger knocks have their own switch
         verdict = SequenceVerdict::KindOff;
     if (explain_) sequences_.push_back({std::move(sequence_), verdict, fastest, needed});
     sequence_.clear();

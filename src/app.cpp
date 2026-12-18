@@ -113,6 +113,7 @@ private:
     void handle_click(const PanelClick& click, double t);
     void set_knock_action(int count, KnockAction action);
     void toggle_kind(KnockKind kind);
+    void toggle_finger();
     void toggle_blocked_app();
     void factory_reset();
     void end_tour();
@@ -347,7 +348,7 @@ void App::run() {
         // tour the panel shows, as practice needs, so one left open doesn't keep reads going.
         const bool guided = recording_ || (tour_ && panel_ && panel_->visible());
         const auto& detector = detector_.config();
-        const bool finger = detector.finger && detector.enabled[static_cast<int>(KnockKind::Headset)];
+        const bool finger = detector.finger;
         // A blocked game ignores every knock, so it needs no fast reads either.
         const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
         // Nobody knocks on a headset that is off, so finger reads stop while HeadsetIdle says it is idle. In
@@ -481,6 +482,7 @@ void App::handle_click(const PanelClick& click, double t) {
         break;
     case PanelCommand::SetKnockAction: set_knock_action(click.count, click.action); break;
     case PanelCommand::Kind: toggle_kind(click.kind); break;
+    case PanelCommand::Finger: toggle_finger(); break;
     case PanelCommand::TurnOnKind:
         if (!config_.detector.enabled[static_cast<int>(click.kind)]) toggle_kind(click.kind);
         break;
@@ -539,6 +541,11 @@ void App::toggle_kind(KnockKind kind) {
     enabled[i] = !enabled[i];
     if (save([&] { save_knock_types(enabled, config_.detector.finger); }))
         show(std::string(to_string(kind)) + " knocks " + (config_.detector.enabled[i] ? "on" : "off"));
+}
+
+void App::toggle_finger() {
+    if (save([&] { save_knock_types(config_.detector.enabled, !config_.detector.finger); }))
+        show(std::string("Finger knocks ") + (config_.detector.finger ? "on" : "off"));
 }
 
 void App::toggle_blocked_app() {
@@ -938,6 +945,7 @@ void App::draw_panel(double t) {
     state_.tour = tour_;
     panel_->set_bar_icon(config_.classic_bar_icon, state_.santa_hat);
     state_.enabled = config_.detector.enabled;
+    state_.finger = config_.detector.finger;
     state_.app_blocked = config_.blocked_apps.count(state_.app_key) > 0;
     state_.debug = &debug_.view;
     state_.advanced_warning_off = config_.advanced_warning_off;
@@ -1107,8 +1115,9 @@ void App::run_test_command(
     const std::string& line, double t, std::deque<Knock>& knocks, std::optional<KnockEvent>& event) {
     static const std::map<std::string, PanelCommand> commands{{"RoomView", PanelCommand::RoomView},
         {"Style", PanelCommand::Style}, {"Pause", PanelCommand::Pause}, {"Kind", PanelCommand::Kind},
-        {"TurnOnKind", PanelCommand::TurnOnKind}, {"BlockApp", PanelCommand::BlockApp},
-        {"Calibrate", PanelCommand::Calibrate}, {"CancelCalibration", PanelCommand::CancelCalibration},
+        {"TurnOnKind", PanelCommand::TurnOnKind}, {"Finger", PanelCommand::Finger},
+        {"BlockApp", PanelCommand::BlockApp}, {"Calibrate", PanelCommand::Calibrate},
+        {"CancelCalibration", PanelCommand::CancelCalibration},
         {"SaveCalibration", PanelCommand::SaveCalibration}, {"Sounds", PanelCommand::Sounds},
         {"StartTour", PanelCommand::StartTour}, {"TourNext", PanelCommand::TourNext},
         {"TourBack", PanelCommand::TourBack}, {"TourSkip", PanelCommand::TourSkip},

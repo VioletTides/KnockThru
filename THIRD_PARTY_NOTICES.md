@@ -138,6 +138,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Tabler Icons
+
+- Source: [tabler/tabler-icons](https://github.com/tabler/tabler-icons), the `hand-finger-right` icon,
+  with a closed body filled in and the icon's lines cut out of it as gaps. Nurffe drew the body outline.
+- Copyright (c) 2020-2026 Paweł Kuna
+- License: MIT, the same text as under "Projects KnockThru adapts code from" above.
+- Used in `images/icons/hand-pointing.svg`, `images/icons/hand-pointing.png`, the `kHand` outline in
+  `src/sprite_shapes.hpp`, and the hand in `images/knock-kinds.gif`.
+
 ## Logo and Steam Frame drawings
 
 These files are traced or rendered from Valve's Steam Frame CAD files

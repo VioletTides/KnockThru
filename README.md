@@ -73,9 +73,9 @@ To pause knocks, turn off the **KnockThru On** switch at the top of the [dashboa
 
 ## How to knock
 
-Any of these three knocks works. Use the same kind for every knock in a set.
+Any of these knocks works. Finger knocks are off by default. Use the same kind for every knock in a set.
 
-![Three ways to knock: knock the controllers together, knock one controller on a table, or knock on the headset. Each one knocks twice, then thrice](images/knock-kinds.gif)
+![Four ways to knock: knock the controllers together, knock one controller on a table, knock a controller on the headset, or knock a finger on the headset. Each one knocks twice, then thrice](images/knock-kinds.gif)
 
 A surface knock also works on your leg. Keep the controller where the headset cameras can see it, because knocks out of view get missed more often.
 
@@ -103,7 +103,7 @@ Open the SteamVR dashboard and pick the **KnockThru** tab to do everything by ha
 
 - **Passthrough** and **Style**: switch passthrough by hand, and pick **Translucent** (the room through your game) or **Opaque** (only the room)
 - **KnockThru On**: turns knocking off for a while without quitting the app
-- **Controllers together**, **Controller on a surface**, **Knock on the headset**: pick which knock kinds count
+- **Controllers together**, **Controller on a surface**, **Knock on the headset**: pick which knock kinds count. Knock on the headset has a switch for **With a controller** and one for **With a finger**. Finger knocks are off by default.
 - **Knocks in** your game: turns knocks off only in the game you're playing, for games where you knock things on purpose
 - **Settings**: updates, Calibrate, Knock actions, Sounds, Guided tour, Report, Advanced, and Factory reset
 

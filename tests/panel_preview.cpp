@@ -209,6 +209,9 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     state.tour->step = TourView::Step::Kinds;
     state.enabled = {true, true, false};
     shot(panel, state, 20, out / "tour-2-kinds.png");
+    state.finger = true;
+    shot(panel, state, 21, out / "tour-2-kinds-finger.png");
+    state.finger = false;
     state.tour->step = TourView::Step::Calibrate;
     shot(panel, state, 30, out / "tour-3-calibrate.png", std::make_pair(600.0f, 400.0f));
     panel.click(600, 400); // the surface card opens the Learn screen
@@ -218,6 +221,12 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 34, out / "tour-3-calibrate-saved.png");
     state.tour->step = TourView::Step::Double;
     shot(panel, state, 40, out / "tour-4-double.png");
+    const auto kinds = state.enabled;
+    state.enabled = {false, false, false};
+    state.finger = true;
+    shot(panel, state, 42.12, out / "tour-4-double-finger.png"); // just as the finger lands
+    state.enabled = kinds;
+    state.finger = false;
     state.tour->double_t = 49;
     state.room_view = true;
     shot(panel, state, 50, out / "tour-4-double-heard.png");
@@ -596,6 +605,11 @@ int main(int argc, char** argv) {
     busy.app_key.clear();
     busy.app_name.clear();
     panel.render(busy).write_png(out / "panel-paused-no-game.png");
+
+    PanelState finger_only = idle;
+    finger_only.enabled = {true, true, false};
+    finger_only.finger = true;
+    panel.render(finger_only, std::make_pair(900.0f, 492.0f)).write_png(out / "panel-finger-only.png");
 
     PanelState broken;
     broken.room_view_error = "Turn on CEF Remote Debugging in the Frame's Developer settings.";

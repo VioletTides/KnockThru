@@ -59,7 +59,7 @@ struct DetectorConfig {
     // m/s, the slowest approach that counts, per KnockKind. Calibration sets these.
     std::array<double, 3> min_approach{0, 0, 0};
     std::array<bool, 3> enabled{true, true, true}; // indexed by KnockKind
-    bool finger = false; // finger knocks, "finger" in knock_types. They also need Headset enabled.
+    bool finger = false; // finger knocks, "finger" in knock_types, apart from enabled[Headset]
 };
 
 struct Knock {

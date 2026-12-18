@@ -63,7 +63,7 @@ void Panel::style_control(Rect rect, const PanelState& state) {
 }
 
 void Panel::knocks_row(Rect rect, const PanelState& state) {
-    const bool any_kind = state.enabled[0] || state.enabled[1] || state.enabled[2];
+    const bool any_kind = state.enabled[0] || state.enabled[1] || state.enabled[2] || state.finger;
     const bool active = !state.paused && any_kind;
     const bool hover = hovered(rect);
     canvas_.rounded_rect(
@@ -101,10 +101,11 @@ void Panel::main_screen(const PanelState& state) {
     y += 112;
 
     y += 24;
-    for (int k = 0; k < 3; ++k, y += 120)
-        switch_row({x, y, w, 120}, PanelClick{PanelCommand::Kind, static_cast<KnockKind>(k)},
-            state.enabled[k], kKindTitles[k], "", !state.paused, false);
-    y += 8;
+    for (int k = 0; k < 2; ++k, y += 84)
+        switch_row({x, y, w, 84}, PanelClick{PanelCommand::Kind, static_cast<KnockKind>(k)}, state.enabled[k],
+            kKindTitles[k], "", !state.paused, false);
+    // 12 px under the group keeps its last row's hover clear of the game row's divider.
+    y = headset_group({x, y, w, 68}, 60, state, false, !state.paused) + 12;
 
     if (state.app_key.empty()) {
         switch_row({x, y, w, 128}, std::nullopt, false, "No game running", "", false, true);

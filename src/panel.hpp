@@ -76,6 +76,7 @@ struct PanelState {
     bool paused = false;
     bool sounds = true;
     std::array<bool, 3> enabled{true, true, true}; // per KnockKind
+    bool finger = false; // finger knocks on the headset
     KnockActions knock_actions;
     std::string app_key, app_name; // the running game, empty when none
     // The name of the app in front, or its key when SteamVR gives no name.
@@ -118,6 +119,7 @@ enum class PanelCommand {
     Pause,
     Kind,
     TurnOnKind, // turns a kind on without toggling it off
+    Finger, // finger knocks on the headset
     BlockApp,
     Calibrate,
     CancelCalibration,
@@ -259,8 +261,8 @@ private:
         Screen confirm_to, bool danger, bool cancel_primary = false, float height = 390, int max_lines = 3);
     void steps(int current, int total);
     void check_mark(float cx, float cy, float radius, float pop, std::optional<Color> fill = std::nullopt);
-    void knock_scene(KnockKind kind, Rect box, float t, int knocks);
-    void knock_card(KnockKind kind, Rect box, float t, int knocks);
+    void knock_scene(KnockKind kind, Rect box, float t, int knocks, bool finger = false);
+    void knock_card(KnockKind kind, Rect box, float t, int knocks, bool finger = false);
     void listening(Rect status);
     void scrim();
     void settings_screen(const PanelState& state);
@@ -280,7 +282,8 @@ private:
     void passthrough_tile(Rect rect, const PanelState& state);
     void style_control(Rect rect, const PanelState& state);
     void switch_row(Rect rect, std::optional<PanelClick> click, bool on, const std::string& title,
-        const std::string& detail, bool enabled, bool divider);
+        const std::string& detail, bool enabled, bool divider, bool small = false);
+    float headset_group(Rect title, float row_h, const PanelState& state, bool details, bool enabled);
     void button_row(Rect rect, const std::string& title, const std::string& label,
         std::optional<PanelClick> click, std::optional<Screen> go_to, bool danger, bool divider = true);
     void button(Rect rect, const std::string& label, std::optional<PanelClick> click,

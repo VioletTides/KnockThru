@@ -9,7 +9,7 @@ Put your settings in `~/.config/knockthru/config.json`. This file survives updat
 }
 ```
 
-- `knock_types`: which knock kinds count: `together`, `surface`, and `headset`. The default is all three. Add `finger` to also count [finger knocks](knock-detection.md#finger-knocks-on-the-headset) on the headset, which need `headset` too. Finger knocks are off by default, and they do what headset knocks do in `knock_actions`.
+- `knock_types`: which knock kinds count: `together`, `surface`, and `headset`. The default is all three. Add `finger` to also count [finger knocks](knock-detection.md#finger-knocks-on-the-headset) on the headset. `headset` counts only controller knocks on the headset, so each works without the other. Finger knocks are off by default, and they do what headset knocks do in `knock_actions`.
 - `blocked_apps`: SteamVR app keys where knocks do nothing. Run `knockthru --current-app` while a game runs to get its key.
 - `debug_port`: the CEF Remote Debugging port, from 1 to 65535. The default is 8080.
 - `classic_bar_icon`: `true` shows the dashboard bar icon in the logo colors. The default `false` shows the logo in grey, and white on hover, like Steam's own icons.
