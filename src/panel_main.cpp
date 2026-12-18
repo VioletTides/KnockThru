@@ -27,7 +27,7 @@ void Panel::passthrough_tile(Rect rect, const PanelState& state) {
     const bool broken = !state.room_view_error.empty();
     const bool hover = hovered(rect);
     canvas_.rounded_rect(
-        rect, kRadius, on ? (hover ? kAccentHover : kAccent) : (hover ? kRaisedHover : kRaised));
+        rect, kRadius, on ? (hover ? kAccentFillHover : kAccentFill) : (hover ? kRaisedHover : kRaised));
     const float x = rect.x + 36, w = rect.w - 72;
     canvas_.text(bold_, "Passthrough", x, rect.y + 52, 30, kText);
     std::string value = on ? "On" : "Off";
@@ -122,9 +122,11 @@ void Panel::main_screen(const PanelState& state) {
 void Panel::settings_screen(const PanelState& state) {
     back_header("Settings", Screen::Main);
     update_control(state);
-    // Seven rows share the height of six, at 92 px each.
-    const float top = 128, w = kWidth - 2 * kMargin, card = 6 * 92, row = card / 7;
-    canvas_.rounded_rect({kMargin, top, w, card}, kRadius, kSurface);
+    // Everyday rows in one card. Advanced and Factory reset can stop knocks or wipe settings, so they get a
+    // second card below a gap. Both cards end where the single card did, at 680.
+    const float top = 128, w = kWidth - 2 * kMargin, row = 76, risky = top + 5 * row + 20;
+    canvas_.rounded_rect({kMargin, top, w, 5 * row}, kRadius, kSurface);
+    canvas_.rounded_rect({kMargin, risky, w, 2 * row}, kRadius, kSurface);
     button_row({kMargin, top, w, row}, "Knocks getting missed?", "Calibrate", std::nullopt, Screen::Pick,
         false, false);
     button_row({kMargin, top + row, w, row}, "Knock actions", "Change", std::nullopt, Screen::Actions, false);
@@ -134,10 +136,10 @@ void Panel::settings_screen(const PanelState& state) {
         std::nullopt, false);
     button_row({kMargin, top + 4 * row, w, row}, "Something wrong?", "Report",
         PanelClick{PanelCommand::ShowReport}, Screen::Report, false);
-    button_row({kMargin, top + 5 * row, w, row}, "Advanced", "Open", std::nullopt,
-        state.advanced_warning_off ? Screen::Debug : Screen::AdvancedWarning, false);
-    button_row({kMargin, top + 6 * row, w, row}, "Factory reset", "Reset", std::nullopt, Screen::Reset, true);
-    if (state.message_is_error) message(state, top + card + 40);
+    button_row({kMargin, risky, w, row}, "Advanced", "Open", std::nullopt,
+        state.advanced_warning_off ? Screen::Debug : Screen::AdvancedWarning, false, false);
+    button_row({kMargin, risky + row, w, row}, "Factory reset", "Reset", std::nullopt, Screen::Reset, true);
+    if (state.message_is_error) message(state, risky + 2 * row + 40);
 }
 
 // Knock twice and Knock thrice side by side, each a list of actions where one press picks.
@@ -157,7 +159,7 @@ void Panel::actions_screen(const PanelState& state) {
     if (state.message_is_error)
         message(state, 600);
     else
-        canvas_.text(regular_, note, kMargin, 620, 26, kDim);
+        canvas_.text(regular_, note, kMargin, 590, 26, kDim);
 }
 
 // A card titled "Knock twice" or "Knock thrice" with one row per action. The
@@ -181,7 +183,7 @@ void Panel::action_list(Rect rect, const PanelState& state, int count) {
         const auto name = action_name(action);
         canvas_.text(bold_, name, option.x + 18, cy, 27, kText);
         if (action == KnockActions::default_for(count))
-            canvas_.text(regular_, "(default)", option.x + 18 + canvas_.measure(bold_, name, 27) + 10, cy, 22,
+            canvas_.text(regular_, "(default)", option.x + 18 + canvas_.measure(bold_, name, 27) + 10, cy, 24,
                 selected ? kText : kDim);
         if (selected)
             check_mark(option.x + option.w - 18 - 20, cy, 20, 1);
