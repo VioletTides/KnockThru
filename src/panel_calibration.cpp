@@ -92,10 +92,11 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks, bool fing
         draw_sprite(canvas_, sprites::kHeadset, X(hx), Y(cy), hw / sprites::kHeadset.aspect * s, 0);
         if (finger) {
             // The finger points up at the headset's edge and pulls back along itself, so the knock is a
-            // poke. A finger feels no buzz, so the hand does not shake.
+            // poke. A finger feels no buzz, so the hand does not shake. At height 95 the hand covers
+            // about the same area as the controller.
             const float tilt = 40, a = tilt * anim::kPi / 180;
             draw_sprite(canvas_, sprites::kHand, X(edge + 1 - 30 * gap * std::cos(a)),
-                Y(cy + 30 * gap * std::sin(a)), 84 * s, tilt + 4 * gap);
+                Y(cy + 30 * gap * std::sin(a)), 95 * s, tilt + 4 * gap);
         } else {
             draw_sprite(canvas_, sprites::kControllerLeft,
                 X(edge - head_radius(h) * 0.95f - 30 * gap) + shake, Y(cy), h * s, -30 - 8 * gap);
