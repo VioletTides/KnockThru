@@ -606,13 +606,13 @@ void replay_tests() {
     finger_replay_tests();
 }
 
-// Runs a calibration of `kind` on a recording, as the app would.
-Calibrator calibrate(const std::string& name, KnockKind kind) {
-    const auto rows = read_recording(name);
-    Calibrator calibrator(kind, DetectorConfig{}, 0);
+// Runs a calibration of `kind`, or of finger knocks, on a recording, as the app would.
+Calibrator calibrate(const std::string& name, KnockKind kind, bool finger = false) {
+    const auto rows = read_recording(name, nullptr, finger);
+    Calibrator calibrator(kind, finger, DetectorConfig{}, 0);
     KnockDetector detector(calibrator.detector_config());
     for (const auto& row : rows) {
-        detector.push(row.device, row.t, row.position, row.velocity);
+        detector.push(row.device, row.t, row.position, row.velocity, row.angular);
         detector.poll(row.t);
         for (const auto& knock : detector.take_knocks()) calibrator.hear(knock);
         while (calibrator.next(row.t)) {}
@@ -620,10 +620,11 @@ Calibrator calibrate(const std::string& name, KnockKind kind) {
     return calibrator;
 }
 
-// Counts the knocks a calibration of `kind` would take from a recording.
-int calibration_count(const std::string& name, KnockKind kind) {
-    const int counted = calibrate(name, kind).count();
-    std::cout << "  calibrating " << to_string(kind) << " on " << name << ": " << counted << " counted\n";
+// Counts the knocks a calibration of `kind`, or of finger knocks, would take from a recording.
+int calibration_count(const std::string& name, KnockKind kind, bool finger = false) {
+    const int counted = calibrate(name, kind, finger).count();
+    std::cout << "  calibrating " << to_string(kind, finger) << " on " << name << ": " << counted
+              << " counted\n";
     return counted;
 }
 
@@ -636,7 +637,7 @@ void logged_calibration_test() {
         {41.084, 381, 1.09, .07}, {42.441, 37, .08, .02}, {42.584, 146, .96, .02}, {44.021, 67, .71, .02},
         {45.442, 90, .52, .03}, {46.985, 331, 1.82, .19}, {48.279, 37, .29, .03}, {48.364, 461, 1.26, .07},
         {49.758, 173, 1.65, .14}, {51.098, 76, .66, .05}};
-    Calibrator calibrator(KnockKind::Surface, DetectorConfig{}, 38);
+    Calibrator calibrator(KnockKind::Surface, false, DetectorConfig{}, 38);
     for (const auto& h : heard) {
         Knock knock{h[0], KnockKind::Surface, 2, {0, 0, 0}, h[1], h[3], h[2]};
         while (calibrator.next(knock.t)) {}
@@ -647,6 +648,35 @@ void logged_calibration_test() {
     const auto has = [&](double peak) { return std::find(peaks.begin(), peaks.end(), peak) != peaks.end(); };
     check(has(146) && has(461) && !has(37), "logged: hard knocks count, not the swing starts before them");
     check(!has(31), "logged: a slow hand movement does not count");
+}
+
+// Calibrates finger knocks on each finger recording and replays it, then checks the finger floor, the
+// lowest spike a calibration can set, on the recordings without finger knocks.
+void calibrated_finger_tests() {
+    for (const auto& [name, least] : {std::pair{"finger", 19}, {"finger-soft", 20}, {"finger-soft2", 17},
+             {"finger-soft3", 17}, {"finger-sway", 27}}) {
+        Calibration calibration;
+        calibration.finger = calibrate(name, KnockKind::Headset, true).result();
+        DetectorConfig config;
+        config.finger = true;
+        apply_calibration(calibration, config);
+        auto counts = replay(name, config);
+        const int doubles = counts["headset (finger)x2"];
+        std::cout << "  " << name << ": spike " << config.finger_peak << ", " << doubles << " doubles\n";
+        check(doubles >= least && doubles == total(counts),
+            std::string(name) + " calibrated: at least " + std::to_string(least)
+                + " finger doubles, nothing else");
+    }
+    Calibration lowest;
+    lowest.finger = KindCalibration{1, 0, {}, {}};
+    DetectorConfig config;
+    config.finger = true;
+    apply_calibration(lowest, config);
+    check(config.finger_peak == Calibrator::floor(KnockKind::Headset, true),
+        "finger calibration: floor applies");
+    for (const auto* name : {"finger-noise", "finger-handling", "finger-handling2", "finger-idle",
+             "finger-remove", "finger-desk", "finger-desk2", "play", "noise", "straps"})
+        check(total(replay(name, config)) == 0, std::string(name) + ": no actions at the finger floor");
 }
 
 // Calibrates each kind on its recording, applies the result, and replays
@@ -685,6 +715,21 @@ void calibrated_replay_tests() {
     check(config.confirmed_peak == Calibrator::floor(KnockKind::Together),
         "soft calibration: together floor applies");
     check(replay_events("straps", config).empty(), "soft calibration: no actions in straps");
+    calibrated_finger_tests();
+}
+
+// Finger calibration records at a lower spike than finger_peak. It counts 10 on each finger recording,
+// and none when the headset sits still or the controllers move. Handling or taking off the headset can
+// still give spikes that count, so the finger floor keeps any calibration from those safe.
+void finger_calibration_tests() {
+    for (const auto* name : {"finger", "finger-soft", "finger-soft2", "finger-soft3", "finger-sway"})
+        check(calibration_count(name, KnockKind::Headset, true) >= 10,
+            std::string(name) + ": 10 knocks counted");
+    int noise = 0;
+    for (const auto* name :
+        {"finger-noise", "finger-idle", "finger-desk2", "headset", "play", "noise", "straps"})
+        noise += calibration_count(name, KnockKind::Headset, true);
+    check(noise == 0, "finger calibration: no knocks counted without finger knocks");
 }
 
 // Calibration lowers the thresholds, so waving the controllers must not count.
@@ -699,6 +744,7 @@ void calibration_tests() {
     check(calibration_count("together", KnockKind::Together) >= 10, "together: 10 knocks counted");
     check(calibration_count("surface", KnockKind::Surface) >= 10, "surface: 10 knocks counted");
     check(calibration_count("headset", KnockKind::Headset) >= 10, "headset: 10 knocks counted");
+    finger_calibration_tests();
 }
 
 } // namespace

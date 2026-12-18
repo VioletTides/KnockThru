@@ -27,4 +27,4 @@ Put your settings in `~/.config/knockthru/config.json`. This file survives updat
 - `advanced_warning_off`: `true` once someone turns on "Don't remind me" in the Advanced warning. Advanced in Settings then opens without the warning. The default is `false`.
 - `tour_done`: `true` once the first-run tour is finished or skipped. Set it to `false` to see the tour the next time you open the KnockThru tab. Settings also has a Replay button.
 
-Calibration writes `~/.config/knockthru/calibration.json`, with one entry per calibrated kind. **Factory reset** in Settings deletes it along with `config.json`.
+Calibration writes `~/.config/knockthru/calibration.json`, with one entry per calibrated kind and one for finger knocks. **Factory reset** in Settings deletes it along with `config.json`.

@@ -52,6 +52,7 @@ struct KindCalibration {
 
 struct Calibration {
     std::optional<KindCalibration> surface, together, headset;
+    std::optional<KindCalibration> finger; // finger knocks on the headset, which set only finger_peak
     std::optional<KindCalibration>& operator[](KnockKind kind) {
         switch (kind) {
         case KnockKind::Surface: return surface;
@@ -59,6 +60,9 @@ struct Calibration {
         case KnockKind::Headset: break;
         }
         return headset;
+    }
+    std::optional<KindCalibration>& at(KnockKind kind, bool finger) {
+        return finger ? this->finger : (*this)[kind];
     }
 };
 

@@ -70,7 +70,7 @@ int calibrate(const std::string& kind_name) {
     if (!kind) throw std::runtime_error("--calibrate takes together, surface, or headset");
     VrSession session(vr::VRApplication_Background);
     Clock clock;
-    Calibrator calibrator(*kind, load_config(install_directory()).detector, clock.now());
+    Calibrator calibrator(*kind, false, load_config(install_directory()).detector, clock.now());
     KnockDetector detector(calibrator.detector_config());
     PoseSampler sampler;
     Haptics haptics;
