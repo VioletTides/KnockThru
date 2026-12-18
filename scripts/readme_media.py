@@ -972,7 +972,7 @@ def knock_kinds():
         tilt = math.radians(20)
         burst(cards, kx, ky, played)
         place(cards, "headset-front", hx + cell, cy, round(hw * 600 / 1110))
-        place(cards, "hand", kx + 1 - 30 * gap * math.cos(tilt), ky + 30 * gap * math.sin(tilt), 95,
+        place(cards, "hand", kx + 1 - 30 * gap * math.cos(tilt), ky + 30 * gap * math.sin(tilt), 88,
               angle=round(20 + 4 * gap))
 
         labels = ("Controllers together", "Controller on a surface", "Controller on the headset",
