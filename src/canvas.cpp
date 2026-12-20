@@ -276,11 +276,21 @@ void Canvas::cover(const Point* points, const std::uint32_t* ring_sizes, std::si
         for (int sample = 0; sample < kSamples; ++sample) {
             const float sy = sample_y(y, sample);
             while (next < edges.size() && edges[next].lo <= sy) active.push_back(edges[next++]);
-            active.erase(std::remove_if(active.begin(), active.end(), [sy](const Edge& e) { return e.hi <= sy; }),
-                active.end());
+            // Drops the edges that ended above this line and collects where the rest cross it, in order.
+            // A line crosses only a few edges, so insertion sort beats std::sort here.
             crossings.clear();
-            for (const auto& [a, b, lo, hi] : active) crossings.push_back(a.x + (sy - a.y) * (b.x - a.x) / (b.y - a.y));
-            std::sort(crossings.begin(), crossings.end());
+            std::size_t kept = 0;
+            for (const auto& edge : active) {
+                if (edge.hi <= sy) continue;
+                active[kept++] = edge;
+                const Point a = edge.a, b = edge.b;
+                const float x = a.x + (sy - a.y) * (b.x - a.x) / (b.y - a.y);
+                std::size_t at = crossings.size();
+                crossings.push_back(x);
+                for (; at > 0 && crossings[at - 1] > x; --at) crossings[at] = crossings[at - 1];
+                crossings[at] = x;
+            }
+            active.resize(kept);
             // Only pixels inside the clip are plotted, so only they collect coverage.
             for (std::size_t i = 0; i + 1 < crossings.size(); i += 2) {
                 const float c0 = std::clamp(crossings[i], 0.0f, static_cast<float>(width_));

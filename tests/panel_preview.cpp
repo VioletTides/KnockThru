@@ -634,6 +634,13 @@ int bench() {
     learn_panel.click(calibrate_button(1).first, calibrate_button(1).second);
     bench_screen(learn_panel, idle, 10, "learn");
 
+    Panel together_panel(KNOCKTHRU_FONTS);
+    together_panel.render(idle, std::nullopt, 1);
+    together_panel.click(kKnocks.first, kKnocks.second);
+    together_panel.render(idle, std::nullopt, 2);
+    together_panel.click(calibrate_button(0).first, calibrate_button(0).second);
+    bench_screen(together_panel, idle, 10, "together");
+
     PanelState recording = idle;
     CalibrationView view;
     view.kind = KnockKind::Surface;
