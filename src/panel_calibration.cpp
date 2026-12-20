@@ -120,7 +120,7 @@ void Panel::knock_card(KnockKind kind, Rect box, float t, int knocks, bool finge
 // The status card while a knock is awaited: a pulsing dot and "Listening".
 void Panel::listening(Rect status) {
     canvas_.rounded_rect(status, kRadius, kSurface);
-    const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(now_) * 2 * anim::kPi / 1.4f);
+    const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(clock()) * 2 * anim::kPi / 1.4f);
     const float cy = status.y + status.h / 2;
     canvas_.circle(status.x + kInset + 34, cy, 14 + 6 * pulse, faded(kAccent, 0.5f + 0.5f * pulse));
     canvas_.text(bold_, "Listening", status.x + 2 * kInset + 68, cy, kHeading, kText);
@@ -129,7 +129,7 @@ void Panel::listening(Rect status) {
 // The tour's Calibrate cards, each knocking twice on a loop. The two headset ways share the third column, a
 // half card each. A press opens Learn. A way that is off is faded and takes no press.
 void Panel::calibrate_cards(const PanelState& state, const TourView& tour) {
-    const float t = static_cast<float>(std::fmod(now_, 2.6));
+    const float t = static_cast<float>(std::fmod(clock(), 2.6));
     // One title size for all four cards, the largest up to 26 that fits the longest name.
     float size = 26;
     for (const char* name : kWayNames)
@@ -181,7 +181,7 @@ void Panel::learn_screen(const PanelState& state) {
     const Rect box = kSceneBox;
     canvas_.rounded_rect(box, kRadius, kSurface);
     knock_scene(learn_.kind, {box.x + 20, box.y + 50, box.w - 40, 400},
-        static_cast<float>(std::fmod(now_, 2.0)), 1, learn_.finger);
+        static_cast<float>(std::fmod(clock(), 2.0)), 1, learn_.finger);
 
     const float x = box.x + box.w + 48, w = kWidth - kMargin - x;
     canvas_.text(bold_, "Wait for the ring, then knock once", x, 190, kHeading, kText);
@@ -205,7 +205,7 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     calibration_header("Cancel", PanelClick{PanelCommand::CancelCalibration, view.kind}, std::nullopt,
         "Recording", 2, state.tour.has_value());
     const Rect box = kSceneBox;
-    knock_card(view.kind, box, static_cast<float>(std::fmod(now_, 2.0)), 1, view.finger,
+    knock_card(view.kind, box, static_cast<float>(std::fmod(clock(), 2.0)), 1, view.finger,
         target_title({view.kind, view.finger}));
     canvas_.text(regular_, "Wait for the ring, then knock once", box.x + box.w / 2, box.y + box.h - 28,
         kDetail, kDim, Align::Center);
@@ -220,7 +220,7 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     // One bar per knock above its dot, by how fast the controller moved into it. A full bar is 2 m/s, a
     // little faster than the hardest recorded knocks. A finger knock has no approach, so its bar is its
     // peak, full at 20 m/s^2, about the hardest recorded finger knocks.
-    const float since = static_cast<float>(now_ - view.counted_t);
+    const float since = static_cast<float>(clock() - view.counted_t);
     const float base = 470, tallest = 180, spacing = 64, r = 18;
     for (int i = 0; i < view.wanted; ++i) {
         const float cx = x + r + i * spacing;
@@ -250,8 +250,8 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     const bool getting_ready = count == 0;
     const float cy = 610,
                 ready = getting_ready
-        ? anim::clamp(static_cast<float>((now_ - view.started_t) / Calibrator::kGetReady))
-        : anim::clamp(static_cast<float>((now_ - view.knocked_t) / Calibrator::kPace));
+        ? anim::clamp(static_cast<float>((clock() - view.started_t) / Calibrator::kGetReady))
+        : anim::clamp(static_cast<float>((clock() - view.knocked_t) / Calibrator::kPace));
     canvas_.arc(x + 26, cy, 20, 28, 0, 7, kRaised);
     if (ready < 1)
         canvas_.arc(x + 26, cy, 20, 28, anim::kPi / 2 - ready * 2 * anim::kPi, anim::kPi / 2, kAccent);
@@ -266,7 +266,7 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     // A knock that did not count gets a hint for a few seconds: too soon, too
     // light, or another way. The newest one shows. Hints coach rather than report a fault, so they are white.
     const double latest = std::max({view.too_soon_t, view.too_light_t, view.ignored ? view.ignored_t : -1.0});
-    const float hint = static_cast<float>(now_ - latest);
+    const float hint = static_cast<float>(clock() - latest);
     if (latest >= 0 && hint < 3) {
         const float shown =
             std::min(anim::ease_out(hint / 0.25f), 1 - anim::ease_in_out((hint - 2.5f) / 0.5f));
@@ -285,7 +285,7 @@ void Panel::try_layout(CalibrationTarget target, bool saved, bool tour) {
     // Once saved, Done is the only way out, so the header drops Cancel.
     calibration_header(saved ? "" : "Cancel", PanelClick{PanelCommand::CancelCalibration, target.kind},
         std::nullopt, "Try it", 3, tour);
-    knock_card(target.kind, kSceneBox, static_cast<float>(std::fmod(now_, 2.6)), 2, target.finger,
+    knock_card(target.kind, kSceneBox, static_cast<float>(std::fmod(clock(), 2.6)), 2, target.finger,
         target_title(target));
     const float x = kSceneBox.x + kSceneBox.w + 48;
     // Once saved, the heading and the Saved card come from saved_screen.
@@ -301,7 +301,7 @@ void Panel::try_screen(const PanelState& state, const CalibrationView& view) {
     try_layout(target, false, state.tour.has_value());
     const float x = kSceneBox.x + kSceneBox.w + 48;
     const Rect status{x, 368, kWidth - kMargin - x, 240};
-    const float since = static_cast<float>(now_ - view.trial_t);
+    const float since = static_cast<float>(clock() - view.trial_t);
     // A failed save shows its reason under its title. Other errors, like a failed update check, wait for
     // Knocks.
     if (state.message_is_error && state.message.rfind("Calibration not saved: ", 0) == 0) {

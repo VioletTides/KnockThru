@@ -28,6 +28,7 @@ struct CalibrationTarget {
         return way < 3 ? CalibrationTarget{static_cast<KnockKind>(way)}
                        : CalibrationTarget{KnockKind::Headset, true};
     }
+    bool operator==(const CalibrationTarget&) const = default;
 };
 
 struct CalibrationView {
@@ -48,6 +49,7 @@ struct CalibrationView {
     std::optional<bool> trial_passed; // unset until the try step hears a sequence
     std::string trial_heard; // shown on a miss
     double trial_t = -1;
+    bool operator==(const CalibrationView&) const = default;
 };
 
 // The tour's knock steps really switch passthrough and style.
@@ -57,6 +59,7 @@ struct TourView {
     std::array<bool, 4> calibrated{}; // by CalibrationTarget::card(), before or during this tour
     double double_t = -1;
     double triple_t = -1;
+    bool operator==(const TourView&) const = default;
 };
 
 struct UpdateView {
@@ -74,12 +77,14 @@ struct UpdateView {
     Status status = Status::Idle;
     std::string latest; // the newest release. For Updated, the version before.
     std::string error;
+    bool operator==(const UpdateView&) const = default;
 };
 
 // After an update, the new process shows success and the old one shows a failure.
 struct UpdateNotice {
     bool failed = false;
     std::string text;
+    bool operator==(const UpdateNotice&) const = default;
 };
 
 struct PanelState {
@@ -123,6 +128,9 @@ struct PanelState {
     bool santa_day = false; // from santa_hat_day. Automatic wears the hat then.
 
     bool way_on(int way) const { return way < 3 ? enabled[way] : finger; } // way is from way_of
+    bool any_way_on() const { return enabled[0] || enabled[1] || enabled[2] || finger; }
+    // Compares every field, so Panel can tell when a frame would repeat the last one.
+    bool operator==(const PanelState&) const = default;
 };
 
 // True from December 20 to January 1, when the logo wears a Santa hat.
@@ -196,6 +204,8 @@ public:
         const PanelState& state, std::optional<std::pair<float, float>> hover = std::nullopt, double now = 0);
 
     bool animating() const { return animating_; }
+    // Changes whenever the image does. Cheaper than Canvas::hash, and the same for a repeated frame.
+    std::uint64_t frame_hash() const { return frame_hash_; }
     // True while Advanced is on screen, which stays so when the dashboard closes.
     bool debug_open() const { return screen_ == Screen::Debug || screen_ == Screen::RestoreDefaults; }
     // True during the 0.3 s rise of a new view, which wants every display frame.
@@ -277,10 +287,22 @@ private:
     std::optional<TourView::Step> tour_step_;
     double view_t_ = 0;
     std::map<std::pair<int, bool>, Canvas> icons_; // by size and Santa hat
+    // What the last frame depended on. A frame that read no clock, from the same state and hover tests, with
+    // no click since, is the same image.
+    PanelState drawn_state_;
+    std::vector<std::pair<Rect, bool>> hover_tests_; // each hovered() rectangle and its answer
+    bool reads_clock_ = true, clicked_ = true;
+    std::uint64_t frame_hash_ = 0;
 
     const Canvas& icon(int size, bool santa_hat);
     static Screen page_of(Screen screen, Screen warning_from);
-    bool hovered(Rect rect) const;
+    bool hovered(Rect rect);
+    // `now`, noting that this frame moves with the clock and cannot be repeated as it is.
+    double clock() {
+        reads_clock_ = true;
+        return now_;
+    }
+    bool repeats(const PanelState& state, std::optional<std::pair<float, float>> hover) const;
     float paragraph(Font& font, const std::string& text, float x, float y, float size, float leading,
         float width, int max_lines, Color color);
     void calibration_header(const std::string& label, std::optional<PanelClick> click,

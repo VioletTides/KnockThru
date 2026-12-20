@@ -204,7 +204,7 @@ void Panel::home_page(const PanelState& state) {
     style_control({kPage + card_w + kGroupGap, kTop, card_w, card_h}, state);
     // The KnockThru row is lit only while knocks can act: KnockThru on and at least one way on. On with
     // every way off, the row says why nothing happens.
-    const bool any_way = state.enabled[0] || state.enabled[1] || state.enabled[2] || state.finger;
+    const bool any_way = state.any_way_on();
     field_switch({kPage, rows, kPageWidth, kRowHeight}, PanelClick{PanelCommand::Pause}, !state.paused,
         "KnockThru", !state.paused && !any_way ? "No knocks are on" : "", true, true,
         !state.paused && any_way ? kActive : kSurface);

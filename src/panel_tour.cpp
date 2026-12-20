@@ -43,8 +43,8 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     if (shown.empty())
         shown = {{KnockKind::Together, false}, {KnockKind::Surface, false}, {KnockKind::Headset, false}};
     const double loop = 2.6;
-    const auto [kind, finger] = shown[static_cast<std::size_t>(now_ / loop) % shown.size()];
-    knock_card(kind, box, static_cast<float>(std::fmod(now_, loop)), triple ? 3 : 2, finger);
+    const auto [kind, finger] = shown[static_cast<std::size_t>(clock() / loop) % shown.size()];
+    knock_card(kind, box, static_cast<float>(std::fmod(clock(), loop)), triple ? 3 : 2, finger);
 
     const float x = box.x + box.w + 48, w = kWidth - kMargin - x;
     float y = 190;
@@ -88,7 +88,7 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     } else {
         canvas_.rounded_rect(status, kRadius, kActive);
         const float cx = status.x + kInset + 34;
-        check_mark(cx, cy, 34, anim::ease_out_back(static_cast<float>(now_ - heard_t) / 0.3f));
+        check_mark(cx, cy, 34, anim::ease_out_back(static_cast<float>(clock() - heard_t) / 0.3f));
         std::string title, detail;
         if (triple) {
             title = "Style switched";
@@ -144,7 +144,7 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
             targets_.push_back(
                 {rect, finger ? PanelClick{PanelCommand::Finger} : PanelClick{PanelCommand::Kind, kind}});
         }
-        const bool any_way = state.enabled[0] || state.enabled[1] || state.enabled[2] || state.finger;
+        const bool any_way = state.any_way_on();
         if (!any_way && !state.message_is_error) footer_note("Turn on at least one knock to continue");
         tour_buttons(false, false, any_way ? Look::Primary : Look::Off);
         break;

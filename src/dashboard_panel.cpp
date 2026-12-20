@@ -82,9 +82,8 @@ void DashboardPanel::draw(const PanelState& state, double now) {
     last_draw_ = now;
     dirty_ = false;
     const auto& canvas = panel_.render(state, hover_, now);
-    // Even animated screens repeat about half their frames. On the Frame the hash
-    // takes 0.2 ms, and an upload copies 3.7 MB to the GPU.
-    const auto hash = canvas.hash();
+    // Even animated screens repeat about half their frames, and an upload copies 3.7 MB to the GPU.
+    const auto hash = panel_.frame_hash();
     if (hash == uploaded_hash_) return;
     uploaded_hash_ = hash;
     upload(canvas);

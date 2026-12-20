@@ -17,6 +17,7 @@ constexpr const char* kLatestManifestUrl =
 struct VersionNotes {
     std::string version;
     std::vector<std::string> notes;
+    bool operator==(const VersionNotes&) const = default;
 };
 
 struct Release {

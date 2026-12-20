@@ -57,7 +57,22 @@ float Panel::paragraph(Font& font, const std::string& text, float x, float y, fl
     return y;
 }
 
-bool Panel::hovered(Rect rect) const { return hover_ && rect.contains(hover_->first, hover_->second); }
+bool Panel::hovered(Rect rect) {
+    const bool in = hover_ && rect.contains(hover_->first, hover_->second);
+    hover_tests_.push_back({rect, in});
+    return in;
+}
+
+// True when a render would draw the last frame again: it read no clock, nothing was clicked since, the
+// state is equal, and the pointer is inside the same hovered rectangles. Advanced reads a DebugView that
+// changes behind its pointer, so it never repeats.
+bool Panel::repeats(const PanelState& state, std::optional<std::pair<float, float>> hover) const {
+    if (reads_clock_ || clicked_ || debug_open() || !(state == drawn_state_)) return false;
+    if (hover == hover_) return true;
+    for (const auto& [rect, in] : hover_tests_)
+        if ((hover && rect.contains(hover->first, hover->second)) != in) return false;
+    return true;
+}
 
 void Panel::switch_control(float right, float cy, bool on, bool enabled, float scale) {
     const float h = 48 * scale, w = 80 * scale, r = h / 2;
@@ -240,10 +255,10 @@ void Panel::check_mark(float cx, float cy, float radius, float pop, std::optiona
     canvas_.circle(cx, cy, radius * pop, fill.value_or(kAccent));
     const float s = pop * radius / 34;
     canvas_.polygon({{{cx - 16 * s, cy}, {cx - 6 * s, cy + 11 * s}, {cx - 6 * s, cy + 20 * s},
-                        {cx - 21 * s, cy + 5 * s}}},
+                      {cx - 21 * s, cy + 5 * s}}},
         kText);
     canvas_.polygon({{{cx - 6 * s, cy + 11 * s}, {cx + 16 * s, cy - 13 * s}, {cx + 21 * s, cy - 8 * s},
-                        {cx - 6 * s, cy + 20 * s}}},
+                      {cx - 6 * s, cy + 20 * s}}},
         kText);
 }
 
@@ -273,15 +288,18 @@ void Panel::progress_button(Rect rect, const std::string& label, float progress)
 void Panel::alert_mark(float cx, float cy, float s, Color color) {
     const float top = cy - 8.37f * s;
     canvas_.polygon({{{cx - 3.37f * s, top}, {cx + 3.37f * s, top}, {cx + 2.22f * s, top + 8 * s},
-                        {cx - 2.22f * s, top + 8 * s}}},
+                      {cx - 2.22f * s, top + 8 * s}}},
         color);
     canvas_.circle(cx, top + 13.87f * s, 2.87f * s, color);
 }
 
 const Canvas& Panel::render(
     const PanelState& state, std::optional<std::pair<float, float>> hover, double now) {
+    if (repeats(state, hover)) return canvas_;
     hover_ = hover;
     now_ = now;
+    reads_clock_ = clicked_ = false;
+    hover_tests_.clear();
     targets_.clear();
     canvas_ = background_;
     const auto& calibration = state.calibration;
@@ -372,6 +390,9 @@ const Canvas& Panel::render(
             anim::ease_out(entering));
     }
     transitioning_ = entering < 1;
+    reads_clock_ |= transitioning_;
+    if (!(state == drawn_state_)) drawn_state_ = state;
+    frame_hash_ = canvas_.hash();
     // The knock pictures loop on these, and the Live graph moves.
     animating_ = view == Screen::Learn || view == Screen::Record || view == Screen::Try
         || view == Screen::Tour || debug_open() || entering < 1;
@@ -379,6 +400,7 @@ const Canvas& Panel::render(
 }
 
 std::optional<PanelClick> Panel::click(float x, float y) {
+    clicked_ = true;
     for (const auto& target : targets_) {
         if (!target.rect.contains(x, y)) continue;
         if (target.go_to) {

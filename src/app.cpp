@@ -308,7 +308,7 @@ void App::note_versions() {
 void App::load_haptics() {
     vr::VRActionSetHandle_t action_set = vr::k_ulInvalidActionSetHandle;
     vr::VRActionHandle_t left = vr::k_ulInvalidActionHandle, right = vr::k_ulInvalidActionHandle;
-    const auto actions = (install_directory() / "actions.json").u8string();
+    const auto actions = (install_directory() / "actions.json").string();
     if (vr::VRInput()->SetActionManifestPath(actions.c_str()) == vr::VRInputError_None
         && vr::VRInput()->GetActionSetHandle("/actions/knockthru", &action_set) == vr::VRInputError_None
         && vr::VRInput()->GetActionHandle("/actions/knockthru/out/haptic_left", &left)

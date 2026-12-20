@@ -4,7 +4,7 @@
 //        panel_preview --bench
 // The calibration steps also get frame sequences in OUTPUT_DIRECTORY/frames, at 25
 // frames a second, to review the animations. The --readme form writes clean states for
-// the README images instead. The --bench form prints milliseconds per frame for
+// the README images instead. The --bench form prints microseconds per frame for
 // the screens the headset redraws most.
 #include "debug_view.hpp"
 #include "panel.hpp"
@@ -588,25 +588,29 @@ void bench_screen(Panel& panel, const PanelState& state, double start, const cha
     std::vector<std::uint8_t> uploaded;
     std::uint64_t hash = 0;
     int changed = 0;
-    double render_s = 0, upload_s = 0, hash_s = 0;
+    double render_s = 0, hash_s = 0, copy_s = 0;
     for (int i = 0; i < kFrames; ++i) {
         const auto t0 = Clock::now();
         const auto& canvas = panel.render(state, std::make_pair(600.0f, 400.0f), start + i / 30.0);
         const auto t1 = Clock::now();
-        if (canvas.pixels() != uploaded) uploaded = canvas.pixels();
+        const auto frame_hash = panel.frame_hash();
         const auto t2 = Clock::now();
-        const auto frame_hash = canvas.hash();
-        if (frame_hash != hash) ++changed;
+        // As DashboardPanel::draw does, a changed frame is copied, as its upload would.
+        if (frame_hash != hash) {
+            ++changed;
+            uploaded = canvas.pixels();
+        }
         hash = frame_hash;
         const auto t3 = Clock::now();
         render_s += std::chrono::duration<double>(t1 - t0).count();
-        upload_s += std::chrono::duration<double>(t2 - t1).count();
-        hash_s += std::chrono::duration<double>(t3 - t2).count();
+        hash_s += std::chrono::duration<double>(t2 - t1).count();
+        copy_s += std::chrono::duration<double>(t3 - t2).count();
     }
-    std::cout << std::fixed << std::setprecision(2) << std::setw(10) << name << "  render "
-              << render_s * 1000 / kFrames << " ms  compare and copy " << upload_s * 1000 / kFrames
-              << " ms  hash " << hash_s * 1000 / kFrames << " ms  changed " << changed << " of " << kFrames
-              << "\n";
+    const auto us = [](double s) { return s * 1e6 / kFrames; };
+    std::cout << std::fixed << std::setprecision(2) << std::setw(10) << name << "  render " << std::setw(8)
+              << us(render_s) << " us  hash " << us(hash_s) << " us  copy " << std::setw(7) << us(copy_s)
+              << " us  total " << std::setw(8) << us(render_s + hash_s + copy_s) << " us  changed " << changed
+              << " of " << kFrames << "\n";
 }
 
 int bench() {
