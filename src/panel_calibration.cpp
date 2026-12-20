@@ -97,15 +97,20 @@ void buzz_arcs(DrawList& canvas, float x, float y, float radius, int side, float
     }
 }
 
-// One dot per knock, centered on `cx`. Each fills as its knock lands.
-void knock_pips(DrawList& canvas, float cx, float y, float t, int knocks, float scale) {
+// One dot per knock, centred on `cx`. Each fills as its knock lands, and all fade
+// out over the loop's last 0.4 s, so the loop starts where it ends.
+void knock_pips(DrawList& canvas, float cx, float y, float t, int knocks) {
+    const float shown = 1 - anim::ease_in_out((t - anim::kKnockLoop + 0.4f) / 0.4f);
     for (int i = 0; i < knocks; ++i) {
-        const float x = cx + (i - (knocks - 1) / 2.0f) * 18 * scale, landed = t - anim::knock_time(i);
-        canvas.arc(x, y, 4 * scale, 6 * scale, 0, 2 * anim::kPi, kHairline);
-        const float r = landed >= 0 ? 5 * scale * anim::ease_out_back(landed / 0.2f) : 0;
-        if (r > 0.1f) canvas.circle(x, y, r, kAccent);
+        const float x = cx + (i - (knocks - 1) / 2.0f) * 20, landed = t - anim::knock_time(i);
+        canvas.arc(x, y, 4.5f, 6.5f, 0, 2 * anim::kPi, kHairline);
+        const float r = landed >= 0 ? 5.5f * anim::ease_out_back(landed / 0.2f) : 0;
+        if (r > 0.1f) canvas.circle(x, y, r, faded(kAccent, shown));
     }
 }
+
+// How far above a card's name the knock dots sit.
+constexpr float kPipsAbove = 36;
 
 } // namespace
 
@@ -128,7 +133,6 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks, bool fing
     const auto arcs = [&](float x, float y, float h, int side) {
         buzz_arcs(draw_, X(x), Y(y), head_radius(h) * s, side, t, action, buzzes, s);
     };
-    if (knocks > 1) knock_pips(draw_, X(170), Y(230), t, knocks, s);
     if (kind == KnockKind::Together) {
         const float h = 150, cx = 170, cy = 105;
         const float offset = head_radius(h) * 0.95f + 30 * gap, tilt = 30 + 10 * gap;
@@ -171,7 +175,9 @@ void Panel::knock_card(KnockKind kind, Rect box, float t, int knocks, bool finge
     draw_.rounded_rect(box, kRadius, kSurface);
     knock_scene(kind, {box.x + 20, box.y + 40, box.w - 40, 340}, t, knocks, finger);
     if (title.empty()) title = kWayNames[way_of(kind, finger)];
-    draw_.text(bold_, title, box.x + box.w / 2, box.y + box.h - 60, kBody, kText, Align::Center);
+    const float cx = box.x + box.w / 2, title_y = box.y + box.h - 60;
+    if (knocks > 1) knock_pips(draw_, cx, title_y - kPipsAbove, t, knocks);
+    draw_.text(bold_, title, cx, title_y, kBody, kText, Align::Center);
 }
 
 // The status card while a knock is awaited: a pulsing dot and "Listening".
@@ -186,7 +192,7 @@ void Panel::listening(Rect status) {
 // The tour's Calibrate cards, each knocking twice on a loop. The two headset ways share the third column, a
 // half card each. A press opens Learn. A way that is off is faded and takes no press.
 void Panel::calibrate_cards(const PanelState& state, const TourView& tour) {
-    const float t = static_cast<float>(std::fmod(clock(), 2.6));
+    const float t = static_cast<float>(std::fmod(clock(), anim::kKnockLoop));
     // One title size for all four cards, the largest up to 26 that fits the longest name.
     float size = 26;
     for (const char* name : kWayNames)
@@ -201,6 +207,7 @@ void Panel::calibrate_cards(const PanelState& state, const TourView& tour) {
         const bool done = on && tour.calibrated[way];
         draw_.rounded_rect(r, kRadius, on && hovered(r) ? kSurfaceHover : kSurface);
         knock_scene(target.kind, {r.x + 16, r.y + 16, r.w - 32, r.h - 100}, t, 2, target.finger);
+        knock_pips(draw_, r.x + r.w / 2, r.y + r.h - 60 - kPipsAbove, t, 2);
         if (!on) draw_.rounded_rect(r, kRadius, faded(kSurface, 0.7f));
         const float cx = r.x + r.w / 2;
         draw_.text(bold_, kWayNames[way], cx, r.y + r.h - 60, size, on ? kText : kDim, Align::Center);
@@ -341,7 +348,7 @@ void Panel::try_layout(CalibrationTarget target, bool saved, bool tour) {
     // Once saved, Done is the only way out, so the header drops Cancel.
     calibration_header(saved ? "" : "Cancel", PanelClick{PanelCommand::CancelCalibration, target.kind},
         std::nullopt, "Try it", 3, tour);
-    knock_card(target.kind, kSceneBox, static_cast<float>(std::fmod(clock(), 2.6)), 2, target.finger,
+    knock_card(target.kind, kSceneBox, static_cast<float>(std::fmod(clock(), anim::kKnockLoop)), 2, target.finger,
         target_title(target));
     const float x = kSceneBox.x + kSceneBox.w + 48;
     // Once saved, the heading and the Saved card come from saved_screen.

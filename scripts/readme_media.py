@@ -319,8 +319,10 @@ def buzz_arcs(image, x, y, radius, side, t, action, count):
         smooth_mask(image, (x - reach, y - reach, x + reach, y + reach), ACCENT, paint)
 
 
-def knock_pips(image, cx, y, t, count):
-    """One dot per knock, centred on cx. Each fills as its knock lands."""
+def knock_pips(image, cx, y, t, count, length):
+    """One dot per knock, centred on cx. Each fills as its knock lands, and all fade out over the
+    pass's last 0.4 s, as in the app."""
+    shown = 1 - ease_in_out((t - length + 0.4) / 0.4)
     for i, contact in enumerate(knock_times(count)):
         x = cx + (i - (count - 1) / 2) * 18
 
@@ -335,7 +337,7 @@ def knock_pips(image, cx, y, t, count):
 
             def dot(draw, left, top, up):
                 px, py = (x - left) * up, (y - top) * up
-                draw.ellipse([px - r * up, py - r * up, px + r * up, py + r * up], fill=255)
+                draw.ellipse([px - r * up, py - r * up, px + r * up, py + r * up], fill=round(255 * shown))
 
             smooth_mask(image, (x - 8, y - 8, x + 8, y + 8), ACCENT, dot)
 
@@ -1081,7 +1083,7 @@ def knock_kinds():
         labels = ("Controllers together", "Controller on a surface", "Controller on the headset",
                   "Finger on the headset")
         for c, text in enumerate(labels):
-            knock_pips(cards, c * cell + cell / 2, 242, t, count)
+            knock_pips(cards, c * cell + cell / 2, 242, t, count, length)
             w = draw.textlength(text, font=label)
             draw.text((c * cell + (cell - w) / 2, 252), text, font=label, fill=TEXT)
         image.paste(cards, (0, header))

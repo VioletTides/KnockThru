@@ -42,7 +42,7 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     if (state.finger) shown.push_back({KnockKind::Headset, true});
     if (shown.empty())
         shown = {{KnockKind::Together, false}, {KnockKind::Surface, false}, {KnockKind::Headset, false}};
-    const double loop = 2.6;
+    const double loop = anim::kKnockLoop;
     const auto [kind, finger] = shown[static_cast<std::size_t>(clock() / loop) % shown.size()];
     knock_card(kind, box, static_cast<float>(std::fmod(clock(), loop)), triple ? 3 : 2, finger);
 

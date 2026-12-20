@@ -51,6 +51,9 @@ constexpr float kFirstKnock = 0.5f, kKnockGap = 0.3f;
 
 inline float knock_time(int i) { return kFirstKnock + i * kKnockGap; }
 
+// The length of a knock card's loop, in seconds.
+constexpr float kKnockLoop = 2.6f;
+
 // How far a controller is from the contact point, from 0 (touching) to 1 (rest).
 // Each knock pulls back most of the way, so every knock reads as its own, speeds up
 // into the contact, and rebounds. After the last knock it settles back to rest.
