@@ -9,25 +9,11 @@ Knock twice to turn on passthrough and see your room without taking off your Ste
 
 <sub>Simulated passthrough. [Photo](https://commons.wikimedia.org/wiki/File:Living_room_(Unsplash).jpg) by Jarosław Ceborski (CC0).</sub>
 
-## How it works
+## New in 1.4.0
 
-KnockThru runs on the Frame itself. It watches how your controllers and headset move, and when it hears a knock, it presses Room View on the SteamVR dashboard for you. Every change gets tested against real knocks recorded on a Frame.
-
-- [How the app fits together](docs/how-the-app-works.md): what runs where, with diagrams
-- [How knock detection works](docs/knock-detection.md): how it tells a knock from a swing of your arm
-- [The test recordings](docs/test-recordings.md): the real motion every change gets tested against
-
-## How well it works
-
-The tests replay 10 recordings from a Frame, 512 s of motion in all. With the default thresholds, `ctest` prints these results:
-
-| Recording | Result |
-| --- | --- |
-| `play`, `noise`, and `straps`: 111 s of play, clapping, and strap fitting | 0 actions |
-| `mixed`: 24 sets, twice and thrice with each kind of knock | 23 right, 0 wrong |
-| `together`, `surface`, and `headset`: about 20 doubles each | 20, 18, and 22 doubles of the right kind |
-
-In standby, KnockThru 1.2.0 uses 0.12% of one CPU core and wakes 30 times a second, measured on a Frame with `scripts/measure.sh 60`.
+- **Finger knocks**: knock twice on the side of the headset with a finger or your knuckles, no controller needed. Turn on **Finger on the headset** in [Knocks](#the-dashboard-tab).
+- **A new KnockThru tab**: a sidebar like Steam's settings, and shaded drawings of the controllers and headset made from Valve's CAD files
+- **Less CPU**: with the KnockThru tab open, KnockThru uses 4 to 7 times less CPU. See [How well it works](#how-well-it-works).
 
 ## Install
 
@@ -37,6 +23,8 @@ In standby, KnockThru 1.2.0 uses 0.12% of one CPU core and wakes 30 times a seco
    [![Install with FrameDrop](images/framedrop-button.svg)](https://framedropvr.com/install?manifest=https%3A%2F%2Fgithub.com%2FVioletTides%2FKnockThru%2Freleases%2Flatest%2Fdownload%2Fknockthru.framedrop.json)
 
 3. Open **Library → Non-Steam** and launch **KnockThru** once.
+
+KnockThru presses Room View through Steam's own dashboard, so a Steam update can break it until a KnockThru update fixes it.
 
 <details>
 <summary>No PC? Install from the Frame itself</summary>
@@ -73,11 +61,13 @@ To pause knocks, turn off the **KnockThru** switch on Home in the [dashboard tab
 
 ## How to knock
 
-Any of these knocks works. Finger knocks are off by default. Use the same kind for every knock in a set.
+Any of these knocks works. Use the same kind for every knock in a set.
 
 ![Four ways to knock: knock the controllers together, knock one controller on a table, knock a controller on the headset, or knock a finger on the headset. Each one knocks twice, then thrice](images/knock-kinds.gif)
 
 A surface knock also works on your leg. Keep the controller where the headset cameras can see it, because knocks out of view get missed more often.
+
+A finger knock is a finger or your knuckles on the side of the headset. Finger knocks are off by default. To use them, open **Knocks** in the KnockThru tab and turn on **Finger on the headset**. They work with the controllers off.
 
 Pause for a moment, then knock at a steady pace. After your last knock, KnockThru waits a moment in case another one follows.
 
@@ -102,7 +92,7 @@ Open the SteamVR dashboard and pick the **KnockThru** tab to do everything by ha
 ![The KnockThru dashboard tab](images/dashboard.png)
 
 - **Home**: switch passthrough by hand, and pick **Translucent** (the room through your game) or **Opaque** (only the room). The **KnockThru** switch turns knocking off for a while without quitting the app. **Knocks in** your game turns knocks off only in the game you're playing, for games where you knock things on purpose.
-- **Knocks**: pick which kinds of knock count, and calibrate each one. Finger knocks are off by default.
+- **Knocks**: pick which kinds of knock count, and calibrate each one, finger knocks included
 - **Actions**: what knocking twice or thrice does, for every kind at once or for each kind
 - **General**: Sounds, Logo, Guided tour, Report, and Factory reset
 - **Updates**: your version, updates, and what's new
@@ -155,6 +145,35 @@ If knocks get missed or do the wrong thing, press **Record knocks** first. Then 
 
 If you have no phone, or the Frame is offline, press **Save to headset**. The report goes to `knockthru-report.txt` in your home folder, for you to attach to an issue.
 
+## How it works
+
+KnockThru runs on the Frame itself. It watches how your controllers and headset move, and when it hears a knock, it presses Room View on the SteamVR dashboard for you. Every change gets tested against real knocks recorded on a Frame.
+
+- [How the app fits together](docs/how-the-app-works.md): what runs where, with diagrams
+- [How knock detection works](docs/knock-detection.md): how it tells a knock from a swing of your arm
+- [The test recordings](docs/test-recordings.md): the real motion every change gets tested against
+
+## How well it works
+
+The tests replay 23 recordings from a Frame, about 18 minutes of motion in all. With the default thresholds, `ctest` prints these results:
+
+| Recording | Result |
+| --- | --- |
+| `play`, `noise`, and `straps`: 111 s of play, clapping, and strap fitting | 0 actions |
+| `mixed`: 24 sets, twice and thrice with each kind of knock | 23 right, 0 wrong |
+| `together`, `surface`, and `headset`: about 20 doubles each | 20, 18, and 22 doubles of the right kind |
+| 7 finger recordings with no knocks: 310 s of head movement, strap fitting, and taking the headset off | 0 actions, with finger knocks on |
+| `finger`, `finger-soft`, `finger-soft2`, `finger-soft3`, and `finger-sway`: 21 finger doubles, then about 23, 20, 20, and 30 | 21, 22, 19, 19, and 29 finger doubles, and nothing else |
+| `finger-mixed`: 12 finger doubles and 12 finger triples | All 24, in order |
+
+The KnockThru tab redraws only what changed and sleeps until its next frame is due. With the tab open, the whole app's CPU use, in % of one core, measured on a Frame with `scripts/measure.sh 20`:
+
+| KnockThru tab showing | Before | 1.4.0 |
+| --- | --- | --- |
+| Home | 1.40% | 0.30% |
+| The tour | 6.65% | 0.95% |
+| Calibrate | 13.15% | 1.85% |
+
 ## For tinkerers
 
 Put your settings in `~/.config/knockthru/config.json`. [The settings page](docs/settings.md) lists every key.
@@ -198,7 +217,7 @@ The log is `~/.config/knockthru/application.log`.
 Copy the Linux ARM64 ZIP from the releases page to the Frame, then run:
 
 ```sh
-unzip -oq knockthru-1.3.0-linux-arm64.zip -d ~/KnockThru
+unzip -oq knockthru-<version>-linux-arm64.zip -d ~/KnockThru
 ~/KnockThru/knockthru --install
 ```
 
@@ -207,7 +226,7 @@ unzip -oq knockthru-1.3.0-linux-arm64.zip -d ~/KnockThru
 <details>
 <summary>Build</summary>
 
-Host build and detector tests (any Linux with CMake and a C++17 compiler):
+Host build and detector tests (any Linux with CMake and a C++20 compiler):
 
 ```sh
 cmake -S . -B build
@@ -219,7 +238,7 @@ Steam Frame build (needs Zig 0.16.0) and release ZIP (needs Python 3):
 
 ```sh
 scripts/build-arm64.sh
-python3 scripts/package.py --build-dir build-arm64 --version 1.3.0
+python3 scripts/package.py --build-dir build-arm64 --version <version>
 ```
 
 README images (needs Pillow, numpy, ffmpeg, and Chromium, after the host build):
@@ -238,7 +257,7 @@ The controller and headset sprites in `images/cad/` come from Valve's CAD files.
 python3 scripts/cad_sprites.py <CAD folder>
 ```
 
-Then trace them into `src/sprite_shapes.hpp`, and build the logo from those outlines. The logo script writes `src/logo_shapes.hpp`, `images/logo.svg`, `images/logo-wordmark.svg`, and `images/social-preview.png`. It needs fontTools, Pillow, and rsvg-convert.
+Then trace them into `src/sprite_shapes.hpp`, and build the logo from those outlines. The logo script writes `src/logo_shapes.hpp`, `images/logo.svg`, `images/logo-wordmark.svg`, and `images/social-preview.png`. It needs numpy, opencv-python, fontTools, Pillow, and rsvg-convert.
 
 ```sh
 python3 scripts/trace_sprites.py
@@ -254,6 +273,8 @@ build/bin/detector_test knockthru-knocks.csv.gz
 [`docs/`](docs/README.md) explains how knock detection and calibration work, and how the app fits together.
 
 </details>
+
+To change KnockThru, open a pull request. CI runs the host build, `ctest`, and the Steam Frame build on it. [AGENTS.md](AGENTS.md) lists the project's rules, such as calling every gesture a knock.
 
 ## Credits
 
