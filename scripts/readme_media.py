@@ -974,10 +974,20 @@ def report_gif(panel_dir):
             angle = ease_in_out((t - TURN[0]) / (TURN[1] - TURN[0]))
             sprite = turn[round(angle * (len(turn) - 1))]
             view = Image.new("RGB", (area_w, area_h), BACKGROUND)
+            appear = 1.0
+            if take_off < 1:  # the panel shrinks and fades first, then the headset fades in over it
+                run = clamp((t - TAKE_OFF[0]) / (TAKE_OFF[1] - TAKE_OFF[0]))
+                small = panel.resize((round(area_w * (1 - 0.4 * take_off)), round(area_h * (1 - 0.4 * take_off))),
+                                     Image.LANCZOS)
+                under = view.copy()
+                under.paste(small, ((area_w - small.width) // 2, (area_h - small.height) // 2))
+                view = Image.blend(under, view, ease_in_out(run / 0.6))
+                appear = ease_in_out((run - 0.3) / 0.7)
             grow = 1.12 - 0.12 * take_off  # the headset settles into place as it appears
             size = (round(head_size[0] * grow), round(head_size[1] * grow))
             head = headset_frame(sprite, panel, size)
-            view.paste(head, (round(area_w / 2 - size[0] / 2), round(head_at[1] + head_size[1] / 2 - size[1] / 2)))
+            alpha = sprite.getchannel("A").resize(size, Image.LANCZOS).point(lambda a: round(a * appear))
+            view.paste(head, (round(area_w / 2 - size[0] / 2), round(head_at[1] + head_size[1] / 2 - size[1] / 2)), alpha)
         shown = ease_in_out((t - TURN[1] + 0.2) / 0.4) * clamp(1 - (t - PUT_ON[0]) / 0.25)
         if shown > 0:  # faded by opacity, so it fades out cleanly over the zooming shell too
             text = view.copy()
@@ -985,11 +995,6 @@ def report_gif(panel_dir):
                                       "Take off the headset and scan either lens with your phone",
                                       font=caption, fill=TEXT, anchor="mm")
             view = Image.blend(view, text, shown)
-        if take_off < 1:  # the panel shrinks away as the headset comes off
-            small = panel.resize((round(area_w * (1 - 0.4 * take_off)), round(area_h * (1 - 0.4 * take_off))), Image.LANCZOS)
-            under = Image.new("RGB", (area_w, area_h), BACKGROUND)
-            under.paste(small, ((area_w - small.width) // 2, (area_h - small.height) // 2))
-            view = Image.blend(under, view, take_off)
         return view
 
     phone_slot = None
