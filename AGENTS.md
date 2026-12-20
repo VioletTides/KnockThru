@@ -14,6 +14,7 @@ Read `docs/README.md` before you change knock detection, calibration, or how the
 - Battery use on the Frame: `scripts/measure.sh 60` prints each thread's CPU and wakeups per second over 60 s. On battery, it also prints average power in mW. With KnockThru stopped, it prints power only.
 - Panel frame time: `build/bin/panel_preview --bench`. Cross-compile it with Zig to time it on the Frame.
 - Slower pose rate trial: `KNOCKTHRU_TEST_DECIMATE=2 build/bin/detector_test` keeps every second sample.
+- Pose tests with nobody wearing the headset: `scripts/frame-awake.sh on` keeps the Frame awake and tracking for 1 hour. Run `scripts/frame-awake.sh off` when done.
 
 CI runs the host build, `ctest`, and the Frame build on every pull request.
 
