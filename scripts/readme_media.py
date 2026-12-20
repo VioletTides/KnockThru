@@ -113,7 +113,8 @@ def seconds(s):
 
 
 # Controller and headset sprites, rendered from Valve's CAD by scripts/cad_sprites.py, and the
-# hand, rendered from images/icons/hand-pointing.svg.
+# hand, rendered from images/icons/hand-pointing.svg. Each sprite draws from its shaded bake in
+# images/cad/shading/ nearest the angle it is shown at, because the light stays fixed on screen.
 
 CAD = IMAGES / "cad"
 HEAD = (0.5, 0.2963)  # controller head centre, as a fraction of the sprite size
@@ -142,7 +143,8 @@ def sprite(name, height, angle=0.0):
     """
     key = (name, height, round(angle, 1))
     if key not in _sprites:
-        path = IMAGES / "icons" / "hand-pointing.png" if name == "hand" else CAD / f"{name}.png"
+        bakes = {float(p.stem.split("@")[1]): p for p in (CAD / "shading").glob(f"{name}@*.png")}
+        path = bakes[min(bakes, key=lambda a: abs(a - angle))]
         image = solid(Image.open(path).convert("RGBA"))
         scale = height / image.height
         image = image.resize((round(image.width * scale), height), Image.LANCZOS)
