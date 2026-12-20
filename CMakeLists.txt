@@ -74,6 +74,7 @@ add_test(NAME debug_render COMMAND debug_render_test)
 # Renders the dashboard panel in sample states to PNG files, for review.
 add_executable(panel_preview tests/panel_preview.cpp)
 target_link_libraries(panel_preview PRIVATE knockthru_ui)
+target_compile_options(panel_preview PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(panel_preview PRIVATE KNOCKTHRU_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts")
 
 add_executable(icon_test tests/icon_test.cpp)

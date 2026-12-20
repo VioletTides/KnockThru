@@ -322,6 +322,8 @@ struct Recorder {
     std::vector<int> clicks; // frames where the pointer clicks
     std::ofstream log{(std::filesystem::create_directories(dir), dir / "pointer.txt")};
 
+    Recorder(Panel* p, std::filesystem::path d) : panel(p), dir(std::move(d)) {}
+
     void play(const PanelState& state, double seconds) { until(state, t + seconds); }
     void until(const PanelState& state, double end) {
         for (; t < end - 1e-6; t += 1 / 25.0) {
