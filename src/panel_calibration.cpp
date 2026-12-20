@@ -39,13 +39,24 @@ void draw_sprite(
     if (!sprite.accent.empty()) canvas.polygon(place(sprite.accent), kAccent);
 }
 
+// Which way impact rays fly: all around the contact, or out to both sides along a
+// surface, starting clear of the controller head that rests on it.
+enum class Rays { Around, Sideways };
+
 // Impact lines that fly outward from (x, y) and fade. `played` runs from 0 to 1.
-void burst(DrawList& canvas, float x, float y, std::optional<float> played, float scale) {
+void burst(
+    DrawList& canvas, float x, float y, std::optional<float> played, float scale, Rays rays = Rays::Around) {
     if (!played) return;
     const float spread = anim::ease_out(*played), fade = 1 - anim::ease_in_out(*played);
-    for (int k = 0; k < 8; ++k) {
-        const float a = k * anim::kPi / 4 + anim::kPi / 8, dx = std::cos(a), dy = std::sin(a);
-        const float inner = (20 + 14 * spread) * scale, outer = inner + (8 - 2 * spread) * scale;
+    // Degrees clockwise from the right, as screen y points down.
+    constexpr float kAround[] = {22.5f, 67.5f, 112.5f, 157.5f, 202.5f, 247.5f, 292.5f, 337.5f};
+    constexpr float kSideways[] = {192, 214, 326, 348};
+    const bool around = rays == Rays::Around;
+    const float start = around ? 20 : 34;
+    const float* directions = around ? kAround : kSideways;
+    for (int k = 0, count = around ? 8 : 4; k < count; ++k) {
+        const float a = directions[k] * anim::kPi / 180, dx = std::cos(a), dy = std::sin(a);
+        const float inner = (start + 14 * spread) * scale, outer = inner + (8 - 2 * spread) * scale;
         // A short ray with round ends, shaped like the rays in images/logo.svg. A single polygon keeps the
         // faded color from doubling where separate end circles would overlap the bar.
         const float half = 3.2f * scale;
@@ -62,6 +73,32 @@ void burst(DrawList& canvas, float x, float y, std::optional<float> played, floa
     }
 }
 
+// Two short arcs beside a controller head while it buzzes, one pulse per buzz, on
+// the head's left (`side` -1) or right (1). They grow outward and fade.
+void buzz_arcs(DrawList& canvas, float x, float y, float radius, int side, float t, float action, int count,
+    float scale) {
+    for (int i = 0; i < count; ++i) {
+        const float local = (t - action - i * 0.18f) / 0.16f;
+        if (local < 0 || local >= 1) continue;
+        const float grow = 6 * anim::ease_out(local) * scale, mid = side < 0 ? anim::kPi : 0;
+        const Color color = faded(kAccent, 1 - anim::ease_in_out(local));
+        for (const float extra : {10.0f, 20.0f}) {
+            const float r = radius + extra * scale + grow;
+            canvas.arc(x, y, r - 1.5f * scale, r + 1.5f * scale, mid - 0.45f, mid + 0.45f, color);
+        }
+    }
+}
+
+// One dot per knock, centered on `cx`. Each fills as its knock lands.
+void knock_pips(DrawList& canvas, float cx, float y, float t, int knocks, float scale) {
+    for (int i = 0; i < knocks; ++i) {
+        const float x = cx + (i - (knocks - 1) / 2.0f) * 18 * scale, landed = t - anim::knock_time(i);
+        canvas.arc(x, y, 4 * scale, 6 * scale, 0, 2 * anim::kPi, kHairline);
+        const float r = landed >= 0 ? 5 * scale * anim::ease_out_back(landed / 0.2f) : 0;
+        if (r > 0.1f) canvas.circle(x, y, r, kAccent);
+    }
+}
+
 } // namespace
 
 // One knock kind on the shared knock timeline, fit into `box`. The layout is on
@@ -74,21 +111,31 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks, bool fing
     const auto Y = [&](float y) { return oy + y * s; };
     const float gap = anim::knock_motion(t, knocks);
     const auto played = anim::impact(t, knocks);
-    // A counted calibration knock buzzes at once. An action buzzes after the 0.4 s wait.
+    // A counted calibration knock buzzes at once. An action buzzes after the 0.4 s wait: once after a double,
+    // twice after a triple.
     const float action = anim::knock_time(knocks - 1) + (knocks == 1 ? 0.05f : 0.4f);
-    const float shake = anim::buzz(t, action, 1) * s;
+    const int buzzes = std::max(1, knocks - 1);
+    const float shake = anim::buzz(t, action, buzzes) * s;
+    // Arcs pulse beside each controller head that buzzes. A finger feels no buzz.
+    const auto arcs = [&](float x, float y, float h, int side) {
+        buzz_arcs(draw_, X(x), Y(y), head_radius(h) * s, side, t, action, buzzes, s);
+    };
+    if (knocks > 1) knock_pips(draw_, X(170), Y(230), t, knocks, s);
     if (kind == KnockKind::Together) {
         const float h = 150, cx = 170, cy = 105;
         const float offset = head_radius(h) * 0.95f + 30 * gap, tilt = 30 + 10 * gap;
         burst(draw_, X(cx), Y(cy), played, s);
         draw_sprite(draw_, sprites::kControllerLeft, X(cx - offset) + shake, Y(cy), h * s, -tilt);
         draw_sprite(draw_, sprites::kControllerRight, X(cx + offset) - shake, Y(cy), h * s, tilt);
+        arcs(cx - offset, cy, h, -1);
+        arcs(cx + offset, cy, h, 1);
     } else if (kind == KnockKind::Surface) {
-        const float h = 150, cx = 170, table_y = 200;
-        burst(draw_, X(cx), Y(table_y), played, s);
-        draw_sprite(draw_, sprites::kControllerRight, X(cx) + shake,
-            Y(table_y - head_radius(h) * 0.95f - 45 * gap), h * s, 135 - 12 * gap);
+        const float h = 150, cx = 170, table_y = 200, head_y = table_y - head_radius(h) * 0.95f - 45 * gap;
+        draw_sprite(draw_, sprites::kControllerRight, X(cx) + shake, Y(head_y), h * s, 135 - 12 * gap);
         draw_.rounded_rect({X(cx - 130), Y(table_y), 260 * s, 16 * s}, 3 * s, kTable);
+        burst(draw_, X(cx), Y(table_y), played, s, Rays::Sideways); // over the table
+        arcs(cx, head_y, h, -1);
+        arcs(cx, head_y, h, 1);
     } else {
         const float h = 130, cx = 170, cy = 120, hw = 160, hx = cx + 70, edge = hx - hw / 2;
         // A finger knocks higher up the headset's edge, so the hand sits where the controller does.
@@ -103,8 +150,9 @@ void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks, bool fing
             draw_sprite(draw_, sprites::kHand, X(kx + 1 - 30 * gap * std::cos(a)),
                 Y(ky + 30 * gap * std::sin(a)), 88 * s, tilt + 4 * gap);
         } else {
-            draw_sprite(draw_, sprites::kControllerLeft, X(edge - head_radius(h) * 0.95f - 30 * gap) + shake,
-                Y(cy), h * s, -30 - 8 * gap);
+            const float head_x = edge - head_radius(h) * 0.95f - 30 * gap;
+            draw_sprite(draw_, sprites::kControllerLeft, X(head_x) + shake, Y(cy), h * s, -30 - 8 * gap);
+            arcs(head_x, cy, h, -1);
         }
     }
 }

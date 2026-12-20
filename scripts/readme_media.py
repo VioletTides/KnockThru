@@ -212,13 +212,14 @@ def knock_times(count, start=FIRST_KNOCK):
 def knock_motion(t, count, start=FIRST_KNOCK):
     """Returns how far the controller is from the contact point, from 0 (touching) to 1 (rest).
 
-    Each knock pulls back a little, speeds up into the contact, and bounces off
-    with a slowing rebound. After the last knock it settles back to rest.
+    Each knock pulls back most of the way, so every knock reads as its own, speeds up
+    into the contact, and bounces off with a slowing rebound. After the last knock it
+    settles back to rest.
     """
     contacts = knock_times(count, start)
     keys = [(contacts[0] - 0.3, 1.0, ease_in_out), (contacts[0] - 0.13, 1.18, ease_in_out), (contacts[0], 0.0, ease_in)]
     for contact in contacts[1:]:
-        keys += [(contact - KNOCK_GAP / 2, 0.55, ease_out), (contact, 0.0, ease_in)]
+        keys += [(contact - KNOCK_GAP / 2, 0.85, ease_out), (contact, 0.0, ease_in)]
     keys.append((contacts[-1] + 0.35, 1.0, ease_out_back))
     return keyframes(t, keys)
 
@@ -248,28 +249,35 @@ def pass_fade(lt, length, edge=0.25):
 
 
 def buzz(t, action, count):
-    """A small side-to-side shake after the action, one burst per buzz, in pixels."""
+    """A small side-to-side shake after the action, one burst per buzz, in pixels. It swings at
+    12.5 Hz from a peak, so 25 fps frames catch it at alternating peaks."""
     for i in range(count):
         local = t - action - i * 0.18
         if 0 <= local < 0.12:
-            return 3 * math.sin(local * 2 * math.pi * 25) * (1 - local / 0.12)
+            return 3 * math.cos(local * 2 * math.pi * 12.5) * (1 - local / 0.12)
     return 0.0
 
 
-def burst(image, x, y, played, scale=1.0):
-    """Eight short rays with round ends, shaped like the rays in images/logo.svg. They fly out and
+# Burst ray directions, in degrees clockwise from the right, and how far out the rays start.
+AROUND = ([22.5 + 45 * k for k in range(8)], 20)
+SIDEWAYS = ([192, 214, 326, 348], 34)  # along a surface, clear of the head resting on it
+
+
+def burst(image, x, y, played, scale=1.0, rays=AROUND):
+    """Short rays with round ends, shaped like the rays in images/logo.svg. They fly out and
     fade to transparent, so they suit any background. played runs from 0 to 1."""
     if played is None:
         return
+    directions, start = rays
     spread, fade = ease_out(played), 1 - ease_in_out(played)
     up = 4  # drawn at 4x and shrunk, so the round ends come out smooth
-    reach = math.ceil(44 * scale) + 4
+    reach = math.ceil((start + 24) * scale) + 4
     mask = Image.new("L", (2 * reach * up, 2 * reach * up), 0)
     draw = ImageDraw.Draw(mask)
     r = 3.2 * scale * up
-    for k in range(8):
-        a = k * math.pi / 4 + math.pi / 8
-        inner = (20 + 14 * spread) * scale
+    for degrees in directions:
+        a = math.radians(degrees)
+        inner = (start + 14 * spread) * scale
         outer = inner + (8 - 2 * spread) * scale
         ends = [((reach + math.cos(a) * d) * up, (reach + math.sin(a) * d) * up) for d in (inner, outer)]
         draw.line(ends, fill=255, width=round(2 * r))
@@ -277,6 +285,57 @@ def burst(image, x, y, played, scale=1.0):
             draw.ellipse([ex - r, ey - r, ex + r, ey + r], fill=255)
     mask = mask.resize((2 * reach, 2 * reach), Image.LANCZOS).point(lambda v: round(v * fade))
     image.paste(ACCENT, (round(x) - reach, round(y) - reach), mask)
+
+
+def smooth_mask(image, box, color, paint, up=4):
+    """Draws paint(draw, up) on a mask at up times the size of box (left, top, right, bottom),
+    shrinks it for smooth edges, and pastes color through it."""
+    left, top, right, bottom = (round(v) for v in box)
+    mask = Image.new("L", ((right - left) * up, (bottom - top) * up), 0)
+    paint(ImageDraw.Draw(mask), left, top, up)
+    image.paste(color, (left, top), mask.resize((right - left, bottom - top), Image.LANCZOS))
+
+
+def buzz_arcs(image, x, y, radius, side, t, action, count):
+    """Two short arcs beside a controller head while it buzzes, one pulse per buzz, on the head's
+    left (side -1) or right (1). They grow outward and fade."""
+    for i in range(count):
+        local = (t - action - i * 0.18) / 0.16
+        if not 0 <= local < 1:
+            continue
+        grow, alpha = 6 * ease_out(local), 1 - ease_in_out(local)
+        mid = 180 if side < 0 else 0
+        reach = radius + 30
+
+        def paint(draw, left, top, up):
+            for extra in (10, 20):
+                r = (radius + extra + grow) * up
+                cx, cy = (x - left) * up, (y - top) * up
+                draw.arc([cx - r - 1.5 * up, cy - r - 1.5 * up, cx + r + 1.5 * up, cy + r + 1.5 * up],
+                         mid - 25.8, mid + 25.8, fill=round(255 * alpha), width=3 * up)
+
+        smooth_mask(image, (x - reach, y - reach, x + reach, y + reach), ACCENT, paint)
+
+
+def knock_pips(image, cx, y, t, count):
+    """One dot per knock, centred on cx. Each fills as its knock lands."""
+    for i, contact in enumerate(knock_times(count)):
+        x = cx + (i - (count - 1) / 2) * 18
+
+        def ring(draw, left, top, up):
+            px, py = (x - left) * up, (y - top) * up
+            draw.ellipse([px - 6 * up, py - 6 * up, px + 6 * up, py + 6 * up], fill=255)
+            draw.ellipse([px - 4 * up, py - 4 * up, px + 4 * up, py + 4 * up], fill=0)
+
+        smooth_mask(image, (x - 8, y - 8, x + 8, y + 8), HAIRLINE, ring)
+        r = 5 * ease_out_back((t - contact) / 0.2) if t >= contact else 0
+        if r > 0.1:
+
+            def dot(draw, left, top, up):
+                px, py = (x - left) * up, (y - top) * up
+                draw.ellipse([px - r * up, py - r * up, px + r * up, py + r * up], fill=255)
+
+            smooth_mask(image, (x - 8, y - 8, x + 8, y + 8), ACCENT, dot)
 
 
 def knock_pair(image, cx, cy, h, gap, played, swing, scale=1.0, shake=0.0):
@@ -932,30 +991,41 @@ def knock_kinds():
     cell, height, header, cells = 340, 300, 56, 4
     label, title = font(22, bold=True), font(24, bold=True)
     titles = {2: "Knock twice: passthrough turns on or off", 3: "Knock three times: the style switches"}
+    width = cell * cells
+
+
     frames = []
     for i in range(seconds(LOOP)):
         count, t, length = pass_at(i / FPS)
-        image = Image.new("RGB", (cell * cells, height + header), BACKGROUND)
+        image = Image.new("RGB", (width, height + header), BACKGROUND)
         draw = ImageDraw.Draw(image)
         shown = pass_fade(t, length)
         w = draw.textlength(titles[count], font=title)
-        draw.text(((cell * cells - w) / 2, 14 + 6 * (1 - shown)), titles[count], font=title, fill=mix(TEXT, shown))
+        draw.text(((width - w) / 2, 14 + 6 * (1 - shown)), titles[count], font=title, fill=mix(TEXT, shown))
 
-        cards = Image.new("RGB", (cell * cells, height), BACKGROUND)
+        cards = Image.new("RGB", (width, height), BACKGROUND)
         draw = ImageDraw.Draw(cards)
         for c in range(cells):
             draw.rounded_rectangle([c * cell + 10, 10, c * cell + cell - 10, height - 10], radius=18, fill=SURFACE)
-        gap, played, shake = knock_motion(t, count), impact(t, count), buzz(t, action_time(count), count - 1)
+        action = action_time(count)
+        gap, played, shake = knock_motion(t, count), impact(t, count), buzz(t, action, count - 1)
+        arcs = lambda x, y, h, side: buzz_arcs(cards, x, y, head_radius(h), side, t, action, count - 1)
 
         # Controllers together.
-        knock_pair(cards, cell // 2, 95, 150, gap, played, 30, shake=shake)
+        cx, cy, h = cell // 2, 95, 150
+        knock_pair(cards, cx, cy, h, gap, played, 30, shake=shake)
+        offset = head_radius(h) * 0.95 + 30 * gap
+        arcs(cx - offset, cy, h, -1)
+        arcs(cx + offset, cy, h, 1)
 
         # One controller on a surface, swinging down from the wrist.
         cx, table_y, h = cell + cell // 2, 210, 150
-        burst(cards, cx, table_y, played)
-        place(cards, "controller-right", cx + shake, table_y - head_radius(h) * 0.95 - 45 * gap, h,
-              angle=round(135 - 12 * gap))
+        head_y = table_y - head_radius(h) * 0.95 - 45 * gap
+        place(cards, "controller-right", cx + shake, head_y, h, angle=round(135 - 12 * gap))
         draw.rectangle([cx - 130, table_y, cx + 130, table_y + 16], fill=TABLE)
+        burst(cards, cx, table_y, played, rays=SIDEWAYS)  # over the table
+        arcs(cx, head_y, h, -1)
+        arcs(cx, head_y, h, 1)
 
         # The left controller counts the left side of the headset.
         cx, cy, hw, h = 2 * cell + cell // 2, 110, 160, 130
@@ -963,8 +1033,9 @@ def knock_kinds():
         edge = hx - hw / 2
         burst(cards, edge, cy, played)
         place(cards, "headset-front", hx, cy, round(hw * 600 / 1110))
-        place(cards, "controller-left", edge - head_radius(h) * 0.95 - 30 * gap + shake, cy, h,
-              angle=round(-30 - 8 * gap))
+        head_x = edge - head_radius(h) * 0.95 - 30 * gap
+        place(cards, "controller-left", head_x + shake, cy, h, angle=round(-30 - 8 * gap))
+        arcs(head_x, cy, h, -1)
 
         # A finger pokes higher up the edge, so the hand sits where the controller does. It pulls back
         # along itself, and it feels no buzz, so it does not shake.
@@ -978,8 +1049,9 @@ def knock_kinds():
         labels = ("Controllers together", "Controller on a surface", "Controller on the headset",
                   "Finger on the headset")
         for c, text in enumerate(labels):
+            knock_pips(cards, c * cell + cell / 2, 242, t, count)
             w = draw.textlength(text, font=label)
-            draw.text((c * cell + (cell - w) / 2, 248), text, font=label, fill=TEXT)
+            draw.text((c * cell + (cell - w) / 2, 252), text, font=label, fill=TEXT)
         image.paste(cards, (0, header))
         frames.append(image)
     write_gif(frames, IMAGES / "knock-kinds.gif")
