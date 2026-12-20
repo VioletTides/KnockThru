@@ -3,6 +3,15 @@
 What's new in Updates, in the headset, reads this file. Newest version first.
 Each note starts with "- " and must fit in two lines. ctest checks the fit.
 
+## 1.4.0
+- Knock on the side of the headset with a finger, no controller needed
+- A new look for every screen
+- New knock actions: open the dashboard, recenter, or peek for 10 s
+- Each hand can do something different when knocking on a surface
+- If an update doesn't start, KnockThru goes back to the version you had
+- The KnockThru UI uses 3 to 5 times less CPU
+- Happy holidays! The logo wears a Santa hat from December 20 to January 1 :)
+
 ## 1.3.0
 - A full disk or a broken file can no longer reset your settings
 - Updates download only over https
