@@ -19,17 +19,16 @@
 namespace knockthru {
 namespace {
 
-std::u32string decode_utf8(std::string_view text) {
-    std::u32string out;
+// Calls f(codepoint) for each character of UTF-8 `text`.
+template <typename F> void each_codepoint(std::string_view text, F f) {
     for (std::size_t i = 0; i < text.size();) {
         const auto byte = static_cast<unsigned char>(text[i]);
         const int length = byte < 0x80 ? 1 : byte < 0xE0 ? 2 : byte < 0xF0 ? 3 : 4;
         char32_t code = length == 1 ? byte : byte & (0x7F >> length);
         for (int k = 1; k < length && i + k < text.size(); ++k) code = (code << 6) | (text[i + k] & 0x3F);
-        out += code;
+        f(code);
         i += length;
     }
-    return out;
 }
 
 } // namespace
@@ -49,8 +48,8 @@ Font::Font(const std::filesystem::path& path) : impl_(std::make_unique<Impl>()) 
 Font::~Font() = default;
 
 const Font::Glyph& Font::glyph(char32_t codepoint, float size) {
-    const auto key = std::make_pair(codepoint, static_cast<int>(size * 4));
-    if (const auto found = cache_.find(key); found != cache_.end()) return found->second;
+    const auto key = static_cast<std::uint64_t>(codepoint) << 32 | static_cast<std::uint32_t>(size * 4);
+    if (const auto found = glyphs_.find(key); found != glyphs_.end()) return found->second;
     Glyph glyph;
     const float scale = stbtt_ScaleForPixelHeight(&impl_->info, size);
     int advance = 0, bearing = 0;
@@ -62,12 +61,20 @@ const Font::Glyph& Font::glyph(char32_t codepoint, float size) {
         glyph.coverage.assign(bitmap, bitmap + glyph.width * glyph.height);
         stbtt_FreeBitmap(bitmap, nullptr);
     }
-    return cache_.emplace(key, std::move(glyph)).first->second;
+    return glyphs_.emplace(key, std::move(glyph)).first->second;
 }
 
-float Font::kerning(char32_t left, char32_t right, float size) const {
-    return stbtt_GetCodepointKernAdvance(&impl_->info, static_cast<int>(left), static_cast<int>(right))
-        * stbtt_ScaleForPixelHeight(&impl_->info, size);
+float Font::kerning(char32_t left, char32_t right, float size) {
+    // stb_truetype searches the font's kerning tables on every call, so each pair is looked up once.
+    const auto key = static_cast<std::uint64_t>(left) << 32 | right;
+    auto found = kerning_.find(key);
+    if (found == kerning_.end())
+        found = kerning_
+                    .emplace(key,
+                        stbtt_GetCodepointKernAdvance(
+                            &impl_->info, static_cast<int>(left), static_cast<int>(right)))
+                    .first;
+    return found->second * stbtt_ScaleForPixelHeight(&impl_->info, size);
 }
 
 Canvas::Canvas(int width, int height)
@@ -306,21 +313,15 @@ void Canvas::arc(float cx, float cy, float inner, float outer, float from, float
     }
 }
 
-namespace {
-
-float measure_decoded(Font& font, const std::u32string& text, float size) {
-    float width = 0;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        width += font.glyph(text[i], size).advance;
-        if (i + 1 < text.size()) width += font.kerning(text[i], text[i + 1], size);
-    }
-    return width;
-}
-
-} // namespace
-
 float Canvas::measure(Font& font, std::string_view utf8, float size) {
-    return measure_decoded(font, decode_utf8(utf8), size);
+    float width = 0;
+    char32_t last = 0;
+    each_codepoint(utf8, [&](char32_t code) {
+        if (last) width += font.kerning(last, code, size);
+        width += font.glyph(code, size).advance;
+        last = code;
+    });
+    return width;
 }
 
 std::string Canvas::fit(Font& font, const std::string& utf8, float size, float width) {
@@ -366,21 +367,22 @@ std::vector<std::string> Canvas::wrap(
 
 void Canvas::place(
     Font& font, std::string_view utf8, float x, float y, float size, Align align, std::vector<Placed>& out) {
-    const auto text = decode_utf8(utf8);
-    const float width = measure_decoded(font, text, size);
+    const float width = measure(font, utf8, size);
     if (align == Align::Center) x -= width / 2;
     if (align == Align::Right) x -= width;
     // Centers the cap height on y. Cap height is about 0.7 of the pixel size.
     const float baseline = y + size * 0.36f;
     float pen = x;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        const auto& glyph = font.glyph(text[i], size);
+    char32_t last = 0;
+    each_codepoint(utf8, [&](char32_t code) {
+        if (last) pen += font.kerning(last, code, size);
+        const auto& glyph = font.glyph(code, size);
         if (glyph.width > 0 && glyph.height > 0)
             out.push_back({&glyph, static_cast<int>(std::lround(pen)) + glyph.x_offset,
                 static_cast<int>(std::lround(baseline)) + glyph.y_offset});
         pen += glyph.advance;
-        if (i + 1 < text.size()) pen += font.kerning(text[i], text[i + 1], size);
-    }
+        last = code;
+    });
 }
 
 void Canvas::glyph(const Placed& placed, Color color) {
@@ -396,29 +398,41 @@ void Canvas::draw(const Canvas& image, int x, int y, float alpha) {
     const int scale = static_cast<int>(std::lround(anim::clamp(alpha) * 255));
     const int ix0 = std::max(0, clip_x0_ - x), ix1 = std::min(image.width_, clip_x1_ - x);
     const int iy0 = std::max(0, clip_y0_ - y), iy1 = std::min(image.height_, clip_y1_ - y);
+    // Card interiors and the panel background repeat one pixel pair across a row, so the last pair's
+    // result is kept and reused.
+    std::uint32_t last_s = 0, last_d = 0, last_out = 0;
+    bool remembered = false;
     for (int iy = iy0; iy < iy1; ++iy) {
-        const int dy = y + iy;
-        for (int ix = ix0; ix < ix1; ++ix) {
-            const int dx = x + ix;
-            const auto* s = &image.pixels_[(static_cast<std::size_t>(iy) * image.width_ + ix) * 4];
-            auto* d = &pixels_[(static_cast<std::size_t>(dy) * width_ + dx) * 4];
+        const auto* s = &image.pixels_[(static_cast<std::size_t>(iy) * image.width_ + ix0) * 4];
+        auto* d = &pixels_[(static_cast<std::size_t>(y + iy) * width_ + x + ix0) * 4];
+        for (int ix = ix0; ix < ix1; ++ix, s += 4, d += 4) {
+            std::uint32_t s_pixel, d_pixel;
+            std::memcpy(&s_pixel, s, 4);
+            std::memcpy(&d_pixel, d, 4);
             // An identical pixel blends to itself, give or take a little opacity.
             // During a screen change most of the panel is background, so this skips it.
-            if (s[0] == d[0] && s[1] == d[1] && s[2] == d[2] && s[3] == d[3]) continue;
+            if (s_pixel == d_pixel) continue;
+            if (remembered && s_pixel == last_s && d_pixel == last_d) {
+                std::memcpy(d, &last_out, 4);
+                continue;
+            }
+            last_s = s_pixel;
+            last_d = d_pixel;
+            remembered = true;
             const int a = s[3] * scale / 255;
-            if (a == 0) continue;
-            if (a == 255 || d[3] == 0) {
+            if (a == 255 || (a > 0 && d[3] == 0)) {
                 d[0] = s[0];
                 d[1] = s[1];
                 d[2] = s[2];
                 d[3] = static_cast<std::uint8_t>(a);
-                continue;
+            } else if (a > 0) {
+                // Source over destination, in 0..255 integers.
+                const int under = d[3] * (255 - a) / 255, out = a + under;
+                for (int c = 0; c < 3; ++c)
+                    d[c] = static_cast<std::uint8_t>((s[c] * a + d[c] * under + out / 2) / out);
+                d[3] = static_cast<std::uint8_t>(out);
             }
-            // Source over destination, in 0..255 integers.
-            const int under = d[3] * (255 - a) / 255, out = a + under;
-            for (int c = 0; c < 3; ++c)
-                d[c] = static_cast<std::uint8_t>((s[c] * a + d[c] * under + out / 2) / out);
-            d[3] = static_cast<std::uint8_t>(out);
+            std::memcpy(&last_out, d, 4);
         }
     }
 }

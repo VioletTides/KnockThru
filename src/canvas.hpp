@@ -2,10 +2,10 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace knockthru {
@@ -39,13 +39,15 @@ public:
         float advance = 0;
         std::vector<std::uint8_t> coverage;
     };
+    // The reference stays valid as long as the font.
     const Glyph& glyph(char32_t codepoint, float size);
-    float kerning(char32_t left, char32_t right, float size) const;
+    float kerning(char32_t left, char32_t right, float size);
 
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
-    std::map<std::pair<char32_t, int>, Glyph> cache_;
+    std::unordered_map<std::uint64_t, Glyph> glyphs_; // by codepoint and size, as glyph() rounds it
+    std::unordered_map<std::uint64_t, int> kerning_; // by codepoint pair, in font units
 };
 
 // An RGBA image with anti-aliased shapes and text. Row 0 is the top.
