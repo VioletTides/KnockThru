@@ -48,8 +48,9 @@ void register_app() {
         {"action_manifest_path", (install_directory() / "actions.json").generic_string()},
         {"strings",
             {{"en_us", {{"name", "KnockThru"}, {"description", "Knock twice to toggle passthrough"}}}}}};
-    std::ofstream(manifest_path(), std::ios::trunc)
-        << json{{"source", "builtin"}, {"applications", json::array({app})}}.dump(2);
+    if (!(std::ofstream(manifest_path(), std::ios::trunc)
+            << json{{"source", "builtin"}, {"applications", json::array({app})}}.dump(2) << std::flush))
+        throw std::runtime_error("Cannot write " + manifest_path().string());
     check_app(vr::VRApplications()->AddApplicationManifest(manifest_path().string().c_str(), false),
         "Register with SteamVR");
 }

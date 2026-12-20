@@ -291,7 +291,8 @@ void install_release(const Release& release, const fs::path& install_directory, 
         };
         // sha256sum reads the hash to expect from a file of "hash  path" lines.
         const auto sums = work / "release.zip.sha256";
-        std::ofstream(sums) << release.sha256 << "  " << zip.string() << "\n";
+        if (!(std::ofstream(sums) << release.sha256 << "  " << zip.string() << "\n" << std::flush))
+            throw std::runtime_error("Cannot write " + sums.string());
         if (tool({"sha256sum", "--status", "--check", sums.string()}) != 0)
             throw std::runtime_error("The download was damaged");
         const auto staging = work / "files";
