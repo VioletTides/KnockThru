@@ -989,10 +989,37 @@ def report_gif(panel_dir):
 
 def knock_kinds():
     cell, height, header, cells = 340, 300, 56, 4
+    window = 228  # each card shows the headset view above this line, and its label below
     label, title = font(22, bold=True), font(24, bold=True)
     titles = {2: "Knock twice: passthrough turns on or off", 3: "Knock three times: the style switches"}
     width = cell * cells
 
+    # The view behind the cards changes as in hero.gif: VR, then translucent after the double,
+    # then opaque after the triple. One wide view runs behind all four cards.
+    def backdrop(scene):
+        scene = scene.resize((width, round(scene.height * width / scene.width)), Image.LANCZOS)
+        return scene.crop((0, 300, width, 300 + window - 10))
+
+    vr, room = backdrop(aurora_scene()), backdrop(room_scene())
+    views = {"off": vr, "translucent": Image.blend(vr, room, 0.5), "opaque": room}
+    shape = Image.new("L", (width, height), 0)
+    for c in range(cells):
+        ImageDraw.Draw(shape).rounded_rectangle([c * cell + 10, 10, c * cell + cell - 10, height - 10], radius=18,
+                                                fill=255)
+    shape = shape.crop((0, 10, width, window))
+
+    def stepped(t, start, length):
+        """A fade that steps at half the frame rate, as in hero.gif. Each step changes every
+        pixel of the view, so showing each step twice halves its cost."""
+        return ease_in_out((math.floor(t * FPS / 2) * 2 / FPS - start) / length)
+
+    def view_at(t, count, length):
+        action = action_time(count)
+        if count == 2:
+            return "off", "translucent", stepped(t, action, 0.5)
+        if t < length - 0.4:
+            return "translucent", "opaque", stepped(t, action, 0.5)
+        return "opaque", "off", stepped(t, length - 0.4, 0.4)  # back to VR for the loop
 
     frames = []
     for i in range(seconds(LOOP)):
@@ -1007,6 +1034,9 @@ def knock_kinds():
         draw = ImageDraw.Draw(cards)
         for c in range(cells):
             draw.rounded_rectangle([c * cell + 10, 10, c * cell + cell - 10, height - 10], radius=18, fill=SURFACE)
+        before, after, fade = view_at(t, count, length)
+        view = views[before] if fade == 0 else views[after] if fade == 1 else Image.blend(views[before], views[after], fade)
+        cards.paste(view, (0, 10), shape)
         action = action_time(count)
         gap, played, shake = knock_motion(t, count), impact(t, count), buzz(t, action, count - 1)
         arcs = lambda x, y, h, side: buzz_arcs(cards, x, y, head_radius(h), side, t, action, count - 1)
@@ -1054,7 +1084,7 @@ def knock_kinds():
             draw.text((c * cell + (cell - w) / 2, 252), text, font=label, fill=TEXT)
         image.paste(cards, (0, header))
         frames.append(image)
-    write_gif(frames, IMAGES / "knock-kinds.gif")
+    write_gif(frames, IMAGES / "knock-kinds.gif", palette_size=255, dither="bayer:bayer_scale=5")
 
 
 # Timing strip: knock, knock, short wait, action, on the shared timeline.
