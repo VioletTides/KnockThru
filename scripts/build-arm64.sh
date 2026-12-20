@@ -37,6 +37,7 @@ sources=(
     third_party/qrcodegen/qrcodegen.cpp
     src/canvas.cpp
     src/debug_view.cpp
+    src/draw_list.cpp
     src/panel.cpp
     src/panel_main.cpp
     src/panel_calibration.cpp

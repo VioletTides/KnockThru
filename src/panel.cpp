@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <tuple>
 
 namespace knockthru {
@@ -14,7 +15,7 @@ using namespace panel_style;
 
 Panel::Panel(const std::filesystem::path& fonts)
     : bold_(fonts / "NotoSans-SemiBold.ttf"), regular_(fonts / "NotoSans-Regular.ttf"),
-      canvas_(kWidth, kHeight), scratch_(kWidth, kHeight), background_(kWidth, kHeight) {
+      canvas_(kWidth, kHeight), risen_(kWidth, kHeight), background_(kWidth, kHeight) {
     background_.rounded_rect({0, 0, kWidth, kHeight}, 28, kBackground);
 }
 
@@ -50,8 +51,8 @@ bool santa_hat_day(const std::tm& local) {
 // Returns the y after the last line.
 float Panel::paragraph(Font& font, const std::string& text, float x, float y, float size, float leading,
     float width, int max_lines, Color color) {
-    for (const auto& line : canvas_.wrap(font, text, size, width, max_lines)) {
-        canvas_.text(font, line, x, y, size, color);
+    for (const auto& line : draw_.wrap(font, text, size, width, max_lines)) {
+        draw_.text(font, line, x, y, size, color);
         y += leading;
     }
     return y;
@@ -85,15 +86,15 @@ void Panel::switch_control(float right, float cy, bool on, bool enabled, float s
         fill = kAccent;
         knob = kText;
     }
-    canvas_.rounded_rect(track, r, fill);
-    canvas_.circle(on ? track.x + track.w - r : track.x + r, cy, r - 6 * scale, knob);
+    draw_.rounded_rect(track, r, fill);
+    draw_.circle(on ? track.x + track.w - r : track.x + r, cy, r - 6 * scale, knob);
 }
 
 void Panel::button(Rect rect, const std::string& label, std::optional<PanelClick> click,
     std::optional<Screen> go_to, Look look, float size) {
     if (look == Look::Off) {
-        canvas_.rounded_rect(rect, kControlRadius, kSurfaceHover);
-        canvas_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, size, kDim, Align::Center);
+        draw_.rounded_rect(rect, kControlRadius, kSurfaceHover);
+        draw_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, size, kDim, Align::Center);
         return;
     }
     const bool hover = hovered(rect);
@@ -104,14 +105,14 @@ void Panel::button(Rect rect, const std::string& label, std::optional<PanelClick
     } else if (look == Look::Primary) {
         fill = hover ? kAccentFillHover : kAccentFill;
     }
-    canvas_.rounded_rect(rect, kControlRadius, fill);
-    canvas_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, size, ink, Align::Center);
+    draw_.rounded_rect(rect, kControlRadius, fill);
+    draw_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, size, ink, Align::Center);
     targets_.push_back({rect, click, go_to});
 }
 
 // A button's width for `label`: the label with 32 px each side, and at least 170.
 float Panel::button_width(const std::string& label, float min) {
-    return std::max(min, std::ceil(canvas_.measure(bold_, label, kBody)) + 64);
+    return std::max(min, std::ceil(draw_.measure(bold_, label, kBody)) + 64);
 }
 
 // A track with one segment per name. The selected segment has the selection fill and the hovered one lights
@@ -119,17 +120,17 @@ float Panel::button_width(const std::string& label, float min) {
 std::vector<Rect> Panel::segments(Rect track, const std::vector<std::string>& names,
     std::optional<int> selected, float size, Color raised) {
     (void)raised;
-    canvas_.rounded_rect(track, kRadius, kSurface);
+    draw_.rounded_rect(track, kRadius, kSurface);
     const float w = (track.w - 12) / names.size();
     std::vector<Rect> out;
     for (std::size_t i = 0; i < names.size(); ++i) {
         const Rect segment{track.x + 6 + i * w, track.y + 6, w, track.h - 12};
         const bool on = selected == static_cast<int>(i);
         if (on)
-            canvas_.rounded_rect(segment, kRadius - 6, kActive);
+            draw_.rounded_rect(segment, kRadius - 6, kActive);
         else if (hovered(segment))
-            canvas_.rounded_rect(segment, kRadius - 6, kSurfaceHover);
-        canvas_.text(bold_, names[i], segment.x + segment.w / 2, segment.y + segment.h / 2, size,
+            draw_.rounded_rect(segment, kRadius - 6, kSurfaceHover);
+        draw_.text(bold_, names[i], segment.x + segment.w / 2, segment.y + segment.h / 2, size,
             on ? kText : kDim, Align::Center);
         out.push_back(segment);
     }
@@ -146,18 +147,18 @@ void Panel::page_message(const PanelState& state, std::optional<float> right) {
     header_note(state.message, state.message_is_error ? kError : kDim, right);
 }
 
-void Panel::field(Rect rect, Color fill) { canvas_.rounded_rect(rect, kRadius, fill); }
+void Panel::field(Rect rect, Color fill) { draw_.rounded_rect(rect, kRadius, fill); }
 
 // A title, and under it a dim detail line when there is one, centred on the row.
 void Panel::row_text(
     Rect rect, const std::string& title, const std::string& detail, bool bold, Color color, float indent) {
     (void)bold; // every row title is semibold
     const float cy = rect.y + rect.h / 2, width = rect.w - indent - 150;
-    canvas_.text(bold_, canvas_.fit(bold_, title, kBody, width), rect.x + indent,
-        detail.empty() ? cy : cy - 15, kBody, color);
+    draw_.text(bold_, draw_.fit(bold_, title, kBody, width), rect.x + indent, detail.empty() ? cy : cy - 15,
+        kBody, color);
     if (!detail.empty())
-        canvas_.text(
-            regular_, canvas_.fit(regular_, detail, kDetail, width), rect.x + indent, cy + 19, kDetail, kDim);
+        draw_.text(
+            regular_, draw_.fit(regular_, detail, kDetail, width), rect.x + indent, cy + 19, kDetail, kDim);
 }
 
 // A field with a switch at its right. The whole field takes the press.
@@ -187,17 +188,18 @@ void Panel::chevron(float x, float cy, bool down) {
     const std::array<Point, 3> points = down
         ? std::array<Point, 3>{{{x - a, cy - a / 2}, {x, cy + a / 2}, {x + a, cy - a / 2}}}
         : std::array<Point, 3>{{{x - a / 2, cy - a}, {x + a / 2, cy}, {x - a / 2, cy + a}}};
-    canvas_.line(points[0], points[1], w, kDim);
-    canvas_.line(points[1], points[2], w, kDim);
-    for (const auto& point : points) canvas_.circle(point.x, point.y, w / 2, kDim);
+    draw_.line(points[0], points[1], w, kDim);
+    draw_.line(points[1], points[2], w, kDim);
+    for (const auto& point : points) draw_.circle(point.x, point.y, w / 2, kDim);
 }
 
 // A raised cell with a value and a down chevron, which opens a list. The caller adds the target.
 void Panel::picker(Rect rect, const std::string& value, bool dim) {
-    canvas_.rounded_rect(rect, kControlRadius, hovered(rect) ? kRaisedHover : kRaised);
+    draw_.rounded_rect(rect, kControlRadius, hovered(rect) ? kRaisedHover : kRaised);
     const float cy = rect.y + rect.h / 2;
-    canvas_.text(dim ? regular_ : bold_, canvas_.fit(bold_, value, kDetail, rect.w - 18 - 50), rect.x + 18,
-        cy, kDetail, dim ? kDim : kText);
+    auto& font = dim ? regular_ : bold_;
+    draw_.text(font, draw_.fit(font, value, kDetail, rect.w - 18 - 50), rect.x + 18, cy, kDetail,
+        dim ? kDim : kText);
     chevron(rect.x + rect.w - 34, cy, true);
 }
 
@@ -210,32 +212,32 @@ std::vector<Rect> Panel::list_card(const std::string& title, const std::vector<s
     scrim();
     const float n = static_cast<float>(items.size()), w = 560, x = (kWidth - w) / 2;
     const float h = 72 + n * 76 + 17 + 76 + 8, y = (kHeight - h) / 2;
-    canvas_.rounded_rect({x, y, w, h}, kRadius, kSurface);
-    canvas_.text(bold_, title, x + kInset, y + 40, kHeading, kText);
+    draw_.rounded_rect({x, y, w, h}, kRadius, kSurface);
+    draw_.text(bold_, title, x + kInset, y + 40, kHeading, kText);
     std::vector<Rect> out;
     for (std::size_t i = 0; i < items.size(); ++i) {
         const Rect item{x + 8, y + 72 + i * 76, w - 16, 68};
         const float cy = item.y + item.h / 2;
         const bool on = selected == static_cast<int>(i);
         if (on)
-            canvas_.rounded_rect(item, kControlRadius, kActive);
+            draw_.rounded_rect(item, kControlRadius, kActive);
         else if (hovered(item))
-            canvas_.rounded_rect(item, kControlRadius, kSurfaceHover);
+            draw_.rounded_rect(item, kControlRadius, kSurfaceHover);
         const bool detail = i < details.size() && !details[i].empty();
         const float name_y = detail ? cy - 14 : cy;
-        canvas_.text(bold_, items[i], x + indent, name_y, kBody, kText);
+        draw_.text(bold_, items[i], x + indent, name_y, kBody, kText);
         if (fallback == static_cast<int>(i))
-            canvas_.text(regular_, "(default)", x + indent + canvas_.measure(bold_, items[i], kBody) + 10,
-                name_y, kDetail, kDim);
-        if (detail) canvas_.text(regular_, details[i], x + indent, cy + 18, kDetail, kDim);
+            draw_.text(regular_, "(default)", x + indent + draw_.measure(bold_, items[i], kBody) + 10, name_y,
+                kDetail, kDim);
+        if (detail) draw_.text(regular_, details[i], x + indent, cy + 18, kDetail, kDim);
         if (on) check_mark(x + w - 40, cy, 20, 1);
         out.push_back(item);
     }
     const float line = y + 72 + n * 76 + 8;
-    canvas_.rounded_rect({x + 24, line, w - 48, 1.5f}, 0, kHairline);
+    draw_.rounded_rect({x + 24, line, w - 48, 1.5f}, 0, kHairline);
     const Rect cancel{x + 8, line + 9, w - 16, 68};
-    if (hovered(cancel)) canvas_.rounded_rect(cancel, kControlRadius, kSurfaceHover);
-    canvas_.text(bold_, "Cancel", x + kInset, cancel.y + cancel.h / 2, kBody, kText);
+    if (hovered(cancel)) draw_.rounded_rect(cancel, kControlRadius, kSurfaceHover);
+    draw_.text(bold_, "Cancel", x + kInset, cancel.y + cancel.h / 2, kBody, kText);
     targets_.push_back({cancel, std::nullopt, close});
     return out;
 }
@@ -244,27 +246,27 @@ std::vector<Rect> Panel::list_card(const std::string& title, const std::vector<s
 void Panel::steps(int current, int total) {
     const float w = 44, gap = 10, right = kWidth - kMargin, y = 64;
     const float left = right - total * w - (total - 1) * gap;
-    canvas_.text(regular_, "Step " + std::to_string(current) + " of " + std::to_string(total), left - 20,
-        y + 4, kDetail, kDim, Align::Right);
+    draw_.text(regular_, "Step " + std::to_string(current) + " of " + std::to_string(total), left - 20, y + 4,
+        kDetail, kDim, Align::Right);
     for (int i = 0; i < total; ++i)
-        canvas_.rounded_rect({left + i * (w + gap), y, w, 8}, 4, i < current ? kAccent : kRaised);
+        draw_.rounded_rect({left + i * (w + gap), y, w, 8}, 4, i < current ? kAccent : kRaised);
 }
 
 // A check mark drawn as two bars on an accent circle, or on `fill`. `pop` scales it from 0 to 1.
 void Panel::check_mark(float cx, float cy, float radius, float pop, std::optional<Color> fill) {
-    canvas_.circle(cx, cy, radius * pop, fill.value_or(kAccent));
+    draw_.circle(cx, cy, radius * pop, fill.value_or(kAccent));
     const float s = pop * radius / 34;
-    canvas_.polygon({{{cx - 16 * s, cy}, {cx - 6 * s, cy + 11 * s}, {cx - 6 * s, cy + 20 * s},
+    draw_.polygon({{{cx - 16 * s, cy}, {cx - 6 * s, cy + 11 * s}, {cx - 6 * s, cy + 20 * s},
                       {cx - 21 * s, cy + 5 * s}}},
         kText);
-    canvas_.polygon({{{cx - 6 * s, cy + 11 * s}, {cx + 16 * s, cy - 13 * s}, {cx + 21 * s, cy - 8 * s},
+    draw_.polygon({{{cx - 6 * s, cy + 11 * s}, {cx + 16 * s, cy - 13 * s}, {cx + 21 * s, cy - 8 * s},
                       {cx - 6 * s, cy + 20 * s}}},
         kText);
 }
 
 // A button that fills from the left with a blue tint as `progress` goes from 0 to 1. It takes no clicks.
 void Panel::progress_button(Rect rect, const std::string& label, float progress) {
-    canvas_.rounded_rect(rect, kControlRadius, kRaised);
+    draw_.rounded_rect(rect, kControlRadius, kRaised);
     // The button's outline with every point right of the fill's edge pulled back to it. The outline
     // is convex, so this is the button shape cut off at the edge.
     const float edge = rect.x + rect.w * std::clamp(progress, 0.0f, 1.0f), r = kControlRadius;
@@ -278,30 +280,30 @@ void Panel::progress_button(Rect rect, const std::string& label, float progress)
                 const float a = start + anim::kPi / 2 * static_cast<float>(i) / 8;
                 outline.push_back({std::min(cx + r * std::cos(a), edge), cy + r * std::sin(a)});
             }
-        canvas_.polygon({outline}, Color{kAccent.r, kAccent.g, kAccent.b, 110});
+        draw_.polygon({outline}, Color{kAccent.r, kAccent.g, kAccent.b, 110});
     }
-    canvas_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, kBody, kText, Align::Center);
+    draw_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, kBody, kText, Align::Center);
 }
 
 // Steam's alert mark from its Settings icon, a tapered bar over a dot, centered on (cx, cy).
 // At scale 1 it is about 17 px tall.
 void Panel::alert_mark(float cx, float cy, float s, Color color) {
     const float top = cy - 8.37f * s;
-    canvas_.polygon({{{cx - 3.37f * s, top}, {cx + 3.37f * s, top}, {cx + 2.22f * s, top + 8 * s},
+    draw_.polygon({{{cx - 3.37f * s, top}, {cx + 3.37f * s, top}, {cx + 2.22f * s, top + 8 * s},
                       {cx - 2.22f * s, top + 8 * s}}},
         color);
-    canvas_.circle(cx, top + 13.87f * s, 2.87f * s, color);
+    draw_.circle(cx, top + 13.87f * s, 2.87f * s, color);
 }
 
 const Canvas& Panel::render(
     const PanelState& state, std::optional<std::pair<float, float>> hover, double now) {
-    if (repeats(state, hover)) return canvas_;
+    if (repeats(state, hover)) return *shown_;
     hover_ = hover;
     now_ = now;
     reads_clock_ = clicked_ = false;
     hover_tests_.clear();
     targets_.clear();
-    canvas_ = background_;
+    draw_.reset();
     const auto& calibration = state.calibration;
     if (!calibration && was_calibrating_) {
         // Canceled, timed out, or saved. The tour shows its own marks, so Saved is only for Knocks.
@@ -383,20 +385,23 @@ const Canvas& Panel::render(
     view_ = view;
     tour_step_ = tour_step;
     const float entering = static_cast<float>((now - view_t_) / 0.3);
+    draw_.paint(canvas_, background_);
+    frame_hash_ = draw_.hash();
+    shown_ = &canvas_;
     if (entering < 1 && now > 0) {
-        scratch_ = canvas_;
-        canvas_ = background_;
-        canvas_.draw(scratch_, 0, static_cast<int>(std::lround(20 * (1 - anim::ease_out(entering)))),
-            anim::ease_out(entering));
+        const int dy = static_cast<int>(std::lround(20 * (1 - anim::ease_out(entering))));
+        risen_ = background_;
+        risen_.draw(canvas_, 0, dy, anim::ease_out(entering));
+        frame_hash_ ^= std::hash<float>{}(entering) * 0x9e3779b97f4a7c15ull;
+        shown_ = &risen_;
     }
     transitioning_ = entering < 1;
     reads_clock_ |= transitioning_;
     if (!(state == drawn_state_)) drawn_state_ = state;
-    frame_hash_ = canvas_.hash();
     // The knock pictures loop on these, and the Live graph moves.
     animating_ = view == Screen::Learn || view == Screen::Record || view == Screen::Try
         || view == Screen::Tour || debug_open() || entering < 1;
-    return canvas_;
+    return *shown_;
 }
 
 std::optional<PanelClick> Panel::click(float x, float y) {

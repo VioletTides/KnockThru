@@ -32,7 +32,7 @@ void Panel::tour_buttons(bool first, bool last, Look next) {
 // right what to do and whether it worked. Knocks here really switch.
 void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     const bool triple = tour.step == TourView::Step::Triple;
-    canvas_.text(bold_, triple ? "Knock thrice" : "Knock twice", kMargin, kHeaderY, kTitle, kText);
+    draw_.text(bold_, triple ? "Knock thrice" : "Knock twice", kMargin, kHeaderY, kTitle, kText);
     const Rect box = kSceneBox;
     // The scene shows each knock left on in turn, one per loop: the kinds, then a finger on the headset.
     const auto headset = static_cast<int>(KnockKind::Headset);
@@ -79,14 +79,14 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
     const double heard_t = triple ? tour.triple_t : tour.double_t;
     const float cy = status.y + status.h / 2;
     if (!triple && !state.room_view_error.empty()) {
-        canvas_.rounded_rect(status, kRadius, kSurface);
-        canvas_.text(bold_, "Passthrough unavailable", status.x + kInset, status.y + 64, kHeading, kError);
+        draw_.rounded_rect(status, kRadius, kSurface);
+        draw_.text(bold_, "Passthrough unavailable", status.x + kInset, status.y + 64, kHeading, kError);
         paragraph(regular_, state.room_view_error, status.x + kInset, status.y + 118, kDetail, kDetailLeading,
             status.w - 2 * kInset, 2, kDim);
     } else if (heard_t < 0) {
         listening(status);
     } else {
-        canvas_.rounded_rect(status, kRadius, kActive);
+        draw_.rounded_rect(status, kRadius, kActive);
         const float cx = status.x + kInset + 34;
         check_mark(cx, cy, 34, anim::ease_out_back(static_cast<float>(clock() - heard_t) / 0.3f));
         std::string title, detail;
@@ -102,10 +102,10 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
             if (state.busy) title = "Switching";
             detail = std::string("Knock twice again to turn it ") + (on ? "off" : "on");
         }
-        canvas_.text(bold_, canvas_.fit(bold_, title, kHeading, status.w - 140), cx + 34 + kInset, cy - 22,
+        draw_.text(bold_, draw_.fit(bold_, title, kHeading, status.w - 140), cx + 34 + kInset, cy - 22,
             kHeading, kText);
-        canvas_.text(regular_, canvas_.fit(regular_, detail, kDetail, status.w - 140), cx + 34 + kInset,
-            cy + 24, kDetail, kText);
+        draw_.text(regular_, draw_.fit(regular_, detail, kDetail, status.w - 140), cx + 34 + kInset, cy + 24,
+            kDetail, kText);
     }
 }
 
@@ -116,9 +116,9 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
     const float cx = kWidth / 2.0f;
     switch (tour.step) {
     case Step::Welcome: {
-        canvas_.draw(icon(152, wears_santa_hat(state.logo, state.santa_day)), (kWidth - 152) / 2, 150);
-        canvas_.text(bold_, "Welcome to KnockThru", cx, 370, kHero, kText, Align::Center);
-        canvas_.text(regular_, "Knock to switch passthrough, without the side button", cx, 440, kBody, kDim,
+        draw_.draw(icon(152, wears_santa_hat(state.logo, state.santa_day)), (kWidth - 152) / 2, 150);
+        draw_.text(bold_, "Welcome to KnockThru", cx, 370, kHero, kText, Align::Center);
+        draw_.text(regular_, "Knock to switch passthrough, without the side button", cx, 440, kBody, kDim,
             Align::Center);
         tour_buttons(true, false, Look::Primary);
         break;
@@ -132,7 +132,7 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
             (tour.step == Step::Double ? tour.double_t : tour.triple_t) >= 0 ? Look::Primary : Look::Plain);
         break;
     case Step::Kinds: {
-        canvas_.text(bold_, "Pick your knocks", kMargin, kHeaderY, kTitle, kText);
+        draw_.text(bold_, "Pick your knocks", kMargin, kHeaderY, kTitle, kText);
         // A field per way, as on Knocks, with how to do it under its name. The whole field is its switch.
         for (int way = 0; way < kWays; ++way) {
             const Rect rect{kMargin, 128 + way * 128.0f, kWidth - 2 * kMargin, 120};
@@ -151,15 +151,15 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
     }
     case Step::Calibrate: {
         // The defaults catch most knocks, so calibrating is optional and Next always works.
-        canvas_.text(bold_, "Calibrate for soft knocks", kMargin, kHeaderY, kTitle, kText);
+        draw_.text(bold_, "Calibrate for soft knocks", kMargin, kHeaderY, kTitle, kText);
         calibrate_cards(state, tour);
         tour_buttons(false, false, Look::Primary);
         break;
     }
     case Step::Done:
         check_mark(cx, 230, 56, 1);
-        canvas_.text(bold_, "You're set", cx, 340, kHero, kText, Align::Center);
-        canvas_.text(regular_, "Replay this tour any time from General", cx, 410, kBody, kDim, Align::Center);
+        draw_.text(bold_, "You're set", cx, 340, kHero, kText, Align::Center);
+        draw_.text(regular_, "Replay this tour any time from General", cx, 410, kBody, kDim, Align::Center);
         tour_buttons(false, true, Look::Primary);
         break;
     }

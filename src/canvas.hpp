@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace knockthru {
@@ -56,28 +57,41 @@ public:
     int height() const { return height_; }
     const std::vector<std::uint8_t>& pixels() const { return pixels_; }
 
+    // Limits drawing to x0 <= x < x1 and y0 <= y < y1. A pixel inside comes out the same as without the
+    // limit, so a canvas can be redrawn in parts. clip() with no arguments lifts the limit.
+    void clip(int x0, int y0, int x1, int y1);
+    void clip() { clip(0, 0, width_, height_); }
+    // Copies the clipped part of `source`, a canvas of the same size.
+    void copy_clip(const Canvas& source);
+
     void clear(Color color);
     void rounded_rect(Rect rect, float radius, Color color);
-    void circle(float cx, float cy, float radius, Color color);
     // Fills closed rings with the even-odd rule, so a ring inside another cuts a hole.
     void polygon(const std::vector<std::vector<Point>>& rings, Color color);
+    // The same, with the rings one after another in `points`, `ring_sizes[i]` points each.
+    void polygon(const Point* points, const std::uint32_t* ring_sizes, std::size_t rings, Color color);
     // Clears what the rings cover to transparent, with the same edges as polygon.
     void erase(const std::vector<std::vector<Point>>& rings);
-    // A straight line `width` pixels thick with flat ends.
-    void line(Point from, Point to, float width, Color color);
     // A ring between two radii, limited to angles from `from` to `to` (radians,
     // 0 points right, counterclockwise on screen).
     void arc(float cx, float cy, float inner, float outer, float from, float to, Color color);
-    // Draws one line of text. `y` is the vertical center of the line.
-    void text(Font& font, const std::string& utf8, float x, float y, float size, Color color,
-        Align align = Align::Left);
-    float measure(Font& font, const std::string& utf8, float size);
+
+    // A glyph with its top left pixel at (left, top), as text() places it.
+    struct Placed {
+        const Font::Glyph* glyph;
+        int left, top;
+    };
+    // Appends the glyphs of one line of text to `out`. `y` is the vertical centre of the line.
+    static void place(Font& font, std::string_view utf8, float x, float y, float size, Align align,
+        std::vector<Placed>& out);
+    void glyph(const Placed& placed, Color color);
+    static float measure(Font& font, std::string_view utf8, float size);
     // Shrinks `utf8` with a trailing "..." until it fits in `width`.
-    std::string fit(Font& font, const std::string& utf8, float size, float width);
+    static std::string fit(Font& font, const std::string& utf8, float size, float width);
 
     // Splits `utf8` at spaces into lines no wider than `width`. The last of
     // `max_lines` lines is shortened with "..." if the text does not fit.
-    std::vector<std::string> wrap(
+    static std::vector<std::string> wrap(
         Font& font, const std::string& utf8, float size, float width, int max_lines);
 
     // Blends another canvas onto this one with its top left corner at (x, y),
@@ -91,14 +105,15 @@ public:
 
 private:
     int width_, height_;
+    int clip_x0_ = 0, clip_y0_ = 0, clip_x1_, clip_y1_;
     std::vector<std::uint8_t> pixels_;
 
     void blend(int x, int y, Color color, float coverage);
     // Blends `color` at full coverage over pixels `from` to `to` (exclusive) of row `y`.
     void fill_span(int y, int from, int to, Color color);
-    // Calls plot(x, y, coverage) for each pixel the rings touch, with the even-odd rule.
-    template <typename Plot> void cover(const std::vector<std::vector<Point>>& rings, Plot plot);
-    float measure(Font& font, const std::u32string& text, float size);
+    // Calls plot(x, y, coverage) for each pixel the rings touch inside the clip, with the even-odd rule.
+    template <typename Plot>
+    void cover(const Point* points, const std::uint32_t* ring_sizes, std::size_t rings, Plot plot);
 };
 
 } // namespace knockthru

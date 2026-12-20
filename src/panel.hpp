@@ -2,6 +2,7 @@
 
 #include "canvas.hpp"
 #include "debug_view.hpp"
+#include "draw_list.hpp"
 #include "knock_actions.hpp"
 #include "knock_detector.hpp"
 #include "logo.hpp"
@@ -264,7 +265,9 @@ private:
     };
 
     Font bold_, regular_;
-    Canvas canvas_, scratch_, background_;
+    DrawList draw_; // the frame's drawing, painted onto canvas_
+    Canvas canvas_, risen_, background_; // risen_ holds canvas_ partway through its rise
+    const Canvas* shown_ = &canvas_; // what the last render returned
     Screen screen_ = Screen::Home;
     Screen warning_from_ = Screen::Home; // the page under the Advanced warning
     CalibrationTarget learn_;

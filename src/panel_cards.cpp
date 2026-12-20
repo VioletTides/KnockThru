@@ -13,7 +13,7 @@ using namespace panel_style;
 namespace {
 
 // Draws `text` as a QR code on white with a 4-module quiet zone, in whole pixels per module.
-void draw_qr(Canvas& canvas, Rect white, const std::string& text) {
+void draw_qr(DrawList& canvas, Rect white, const std::string& text) {
     canvas.rounded_rect(white, kRadius, {255, 255, 255});
     if (text.empty()) return;
     const auto qr = qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
@@ -43,7 +43,7 @@ void draw_qr(Canvas& canvas, Rect white, const std::string& text) {
 // Clears the targets and dims the screen below a card, so only the card responds.
 void Panel::scrim() {
     targets_.clear();
-    canvas_.rounded_rect({0, 0, kWidth, kHeight}, 28, {0, 0, 0, 215});
+    draw_.rounded_rect({0, 0, kWidth, kHeight}, 28, {0, 0, 0, 215});
 }
 
 // The report card over General. A phone held to a lens scans the QR code and
@@ -53,9 +53,9 @@ void Panel::scrim() {
 void Panel::report_card(const PanelState& state) {
     scrim();
     const Rect card{80, 60, kWidth - 160, 650};
-    canvas_.rounded_rect(card, kRadius, kSurface);
+    draw_.rounded_rect(card, kRadius, kSurface);
     const float box = 380, x = card.x + kCardPad, text_w = card.w - 2 * kCardPad - box - 40;
-    canvas_.text(bold_, "Report a problem", x, card.y + 72, kTitle, kText);
+    draw_.text(bold_, "Report a problem", x, card.y + 72, kTitle, kText);
 
     // Each step has a dim detail line when it needs one: online, how to scan, and offline, why to save.
     struct Step {
@@ -73,8 +73,8 @@ void Panel::report_card(const PanelState& state) {
                   "The Frame is offline: save the report below"}};
     float y = card.y + 150;
     for (int i = 0; i < 3; ++i) {
-        canvas_.circle(x + 22, y, 22, kAccentFill);
-        canvas_.text(bold_, std::to_string(i + 1), x + 22, y, kDetail, kText, Align::Center);
+        draw_.circle(x + 22, y, 22, kAccentFill);
+        draw_.text(bold_, std::to_string(i + 1), x + 22, y, kDetail, kText, Align::Center);
         y = paragraph(regular_, steps[i].text, x + 64, y, kBody, kBodyLeading, text_w - 64, 2, kText);
         if (*steps[i].detail)
             y = paragraph(
@@ -100,7 +100,7 @@ void Panel::report_card(const PanelState& state) {
     const float note_x = x + kActionWidth + kInset;
     note(record_note, kDim, note_x, x + text_w, record.y + record.h / 2);
 
-    draw_qr(canvas_, {card.x + card.w - kCardPad - box, card.y + kCardPad, box, box}, state.report_url);
+    draw_qr(draw_, {card.x + card.w - kCardPad - box, card.y + kCardPad, box, box}, state.report_url);
 
     // Without a phone, the file is the way to get the full report into an issue.
     const float by = card.y + card.h - kCardPad - kActionHeight;
@@ -116,11 +116,11 @@ void Panel::report_card(const PanelState& state) {
     const Rect save{x, by, kActionWidth, kActionHeight};
     if (saved) {
         // A disabled button that says why: the check mark and its label are drawn here, centered together.
-        canvas_.rounded_rect(save, kControlRadius, kSurfaceHover);
-        const float r = 16, gap = 14, label_w = canvas_.measure(bold_, "Saved", kBody);
+        draw_.rounded_rect(save, kControlRadius, kSurfaceHover);
+        const float r = 16, gap = 14, label_w = draw_.measure(bold_, "Saved", kBody);
         const float left = save.x + (save.w - (2 * r + gap + label_w)) / 2, cy = save.y + save.h / 2;
         check_mark(left + r, cy, r, 1, kDim);
-        canvas_.text(bold_, "Saved", left + 2 * r + gap, cy, kBody, kDim);
+        draw_.text(bold_, "Saved", left + 2 * r + gap, cy, kBody, kDim);
     } else {
         button(save, "Save to headset", PanelClick{PanelCommand::SaveReport}, std::nullopt);
     }
@@ -135,11 +135,11 @@ Rect Panel::confirm_card(const std::string& title, const std::string& text, cons
     bool danger, bool cancel_primary, int max_lines, float extra) {
     scrim();
     const float w = kWidth - 440;
-    const auto lines = canvas_.wrap(regular_, text, kBody, w - 2 * kCardPad, max_lines);
+    const auto lines = draw_.wrap(regular_, text, kBody, w - 2 * kCardPad, max_lines);
     const float h = 290 + kBodyLeading * static_cast<float>(lines.size()) + extra;
     const Rect card{220, 385 - h / 2, w, h};
-    canvas_.rounded_rect(card, kRadius, kSurface);
-    canvas_.text(bold_, title, card.x + kCardPad, card.y + 72, kTitle, kText);
+    draw_.rounded_rect(card, kRadius, kSurface);
+    draw_.text(bold_, title, card.x + kCardPad, card.y + 72, kTitle, kText);
     paragraph(regular_, text, card.x + kCardPad, card.y + 140, kBody, kBodyLeading, card.w - 2 * kCardPad,
         max_lines, kText);
     const float by = card.y + card.h - kCardPad - kActionHeight;
@@ -165,8 +165,8 @@ void Panel::advanced_warning() {
         "Cancel", warning_from_, "Open", open, Screen::Debug, false, true, 4, kGroupGap + kActionHeight);
     const float cy = card.y + card.h - kCardPad - kActionHeight - 50 - kActionHeight / 2;
     const Rect remind{card.x + kInset, cy - kActionHeight / 2, card.w - 2 * kInset, kActionHeight};
-    if (hovered(remind)) canvas_.rounded_rect(remind, kControlRadius, kSurfaceHover);
-    canvas_.text(bold_, "Don't remind me", card.x + kCardPad, cy, kBody, kText);
+    if (hovered(remind)) draw_.rounded_rect(remind, kControlRadius, kSurfaceHover);
+    draw_.text(bold_, "Don't remind me", card.x + kCardPad, cy, kBody, kText);
     switch_control(card.x + card.w - kCardPad, cy, dont_remind_, true, 1);
     targets_.push_back({remind});
     targets_.back().dont_remind = !dont_remind_;
@@ -187,7 +187,7 @@ constexpr float kListNoteWidth = kPageWidth - 88;
 } // namespace
 
 std::vector<std::string> Panel::note_lines(const std::string& note, float width) {
-    return canvas_.wrap(regular_, note, kNoteSize, width, 99);
+    return draw_.wrap(regular_, note, kNoteSize, width, 99);
 }
 
 float Panel::notes_height(const VersionNotes& version, float width) {
@@ -199,7 +199,7 @@ float Panel::notes_height(const VersionNotes& version, float width) {
 // A dot and up to two lines for each note, from the first line's middle at `y`. Returns the y after them.
 float Panel::bullets(const std::vector<std::string>& notes, float x, float y, float width) {
     for (const auto& note : notes) {
-        canvas_.circle(x + 8, y, 4, kText);
+        draw_.circle(x + 8, y, 4, kText);
         y = paragraph(regular_, note, x + kNoteIndent, y, kNoteSize, kNoteLeading, width, 2, kText);
     }
     return y;
@@ -224,9 +224,8 @@ std::string Panel::whats_new_overflow(const std::vector<VersionNotes>& versions)
     for (const auto& version : versions) {
         for (const auto& note : version.notes) {
             const auto lines = note_lines(note, kListNoteWidth);
-            const bool wide = std::any_of(lines.begin(), lines.end(), [&](const auto& line) {
-                return canvas_.measure(regular_, line, kNoteSize) > kListNoteWidth;
-            });
+            const bool wide = std::any_of(lines.begin(), lines.end(),
+                [&](const auto& line) { return draw_.measure(regular_, line, kNoteSize) > kListNoteWidth; });
             if (lines.size() > 2 || wide)
                 return version.version + " has a note longer than two lines: " + note;
         }
@@ -242,7 +241,7 @@ void Panel::update_card(const PanelState& state) {
     const auto& notice = *state.update_notice;
     scrim();
     const float w = kWidth - 440, note_width = w - 2 * kCardPad - kNoteIndent;
-    const auto lines = canvas_.wrap(regular_, notice.text, kBody, w - 2 * kCardPad, 3);
+    const auto lines = draw_.wrap(regular_, notice.text, kBody, w - 2 * kCardPad, 3);
     const auto& versions = notice.failed ? std::vector<VersionNotes>{} : state.whats_new;
     bool inline_notes = versions.size() == 1;
     float note_count = 0;
@@ -258,18 +257,18 @@ void Panel::update_card(const PanelState& state) {
     const float notes_h = inline_notes ? 16 + kNoteLeading * note_count : 0;
     const float h = 290 + kBodyLeading * static_cast<float>(lines.size()) + notes_h;
     const Rect card{220, (kHeight - h) / 2, w, h};
-    canvas_.rounded_rect(card, kRadius, kSurface);
+    draw_.rounded_rect(card, kRadius, kSurface);
     const float cx = card.x + kCardPad + 30, cy = card.y + 78;
     if (notice.failed) {
-        canvas_.circle(cx, cy, 30, kError);
+        draw_.circle(cx, cy, 30, kError);
         alert_mark(cx, cy, 1.6f, kOnError);
     } else {
         check_mark(cx, cy, 30, 1);
     }
-    canvas_.text(bold_, notice.failed ? "Update failed" : "KnockThru updated", cx + 52, cy, kTitle, kText);
+    draw_.text(bold_, notice.failed ? "Update failed" : "KnockThru updated", cx + 52, cy, kTitle, kText);
     float y = card.y + 156;
     for (const auto& line : lines) {
-        canvas_.text(regular_, line, card.x + kCardPad, y, kBody, kText);
+        draw_.text(regular_, line, card.x + kCardPad, y, kBody, kText);
         y += kBodyLeading;
     }
     if (inline_notes) bullets(versions[0].notes, card.x + kCardPad, y + 16, note_width);
@@ -290,7 +289,7 @@ void Panel::whats_new(const PanelState& state) {
     const int pages = static_cast<int>(starts.size());
     whats_new_page_ = std::clamp(whats_new_page_, 0, pages - 1);
     const float heading_y = kListTop - kRowGap - kButtonHeight / 2;
-    canvas_.text(bold_, "What's new", kPage, heading_y, kHeading, kText);
+    draw_.text(bold_, "What's new", kPage, heading_y, kHeading, kText);
     if (pages > 1) {
         const float right = kPage + kPageWidth;
         const Rect older{right - kButtonWidth, heading_y - kButtonHeight / 2, kButtonWidth, kButtonHeight},
@@ -300,7 +299,7 @@ void Panel::whats_new(const PanelState& state) {
         if (!first) targets_.back().page = whats_new_page_ - 1;
         button(older, "Older", std::nullopt, std::nullopt, last ? Look::Off : Look::Plain);
         if (!last) targets_.back().page = whats_new_page_ + 1;
-        canvas_.text(regular_, std::to_string(whats_new_page_ + 1) + " of " + std::to_string(pages),
+        draw_.text(regular_, std::to_string(whats_new_page_ + 1) + " of " + std::to_string(pages),
             newer.x - kInset, heading_y, kDetail, kDim, Align::Right);
     }
     const std::size_t begin = starts[whats_new_page_];
@@ -313,18 +312,18 @@ void Panel::whats_new(const PanelState& state) {
     float y = top + kListPad;
     for (std::size_t i = begin; i < end; ++i) {
         if (i != begin)
-            canvas_.rounded_rect({x, y - kVersionGap / 2, kPageWidth - 2 * kInset, 1.5f}, 0, kHairline);
-        canvas_.text(bold_, versions[i].version, x, y + 18, kBody, kText);
+            draw_.rounded_rect({x, y - kVersionGap / 2, kPageWidth - 2 * kInset, 1.5f}, 0, kHairline);
+        draw_.text(bold_, versions[i].version, x, y + 18, kBody, kText);
         // A tag beside a version newer than this one, and beside this one when a newer version is listed.
-        const float tag_x = x + canvas_.measure(bold_, versions[i].version, kBody) + 16;
+        const float tag_x = x + draw_.measure(bold_, versions[i].version, kBody) + 16;
         if (compare_versions(versions[i].version, state.version) > 0) {
             const bool installed = state.update.status == UpdateView::Status::Installed
                 || state.update.status == UpdateView::Status::Restarting;
-            canvas_.text(regular_, installed ? "Needs a restart" : "Not installed yet", tag_x, y + 18,
-                kDetail, kUpdate);
+            draw_.text(regular_, installed ? "Needs a restart" : "Not installed yet", tag_x, y + 18, kDetail,
+                kUpdate);
         } else if (versions[i].version == state.version
             && compare_versions(versions[0].version, state.version) > 0)
-            canvas_.text(regular_, "Installed", tag_x, y + 18, kDetail, kDim);
+            draw_.text(regular_, "Installed", tag_x, y + 18, kDetail, kDim);
         y = bullets(versions[i].notes, x, y + kVersionHead + kNoteLeading / 2, kListNoteWidth)
             - kNoteLeading / 2 + kVersionGap;
     }

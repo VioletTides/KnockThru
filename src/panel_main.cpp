@@ -31,23 +31,23 @@ void Panel::glyph(Screen page, float x, float cy, Color color, Color behind) {
     const auto stroke = [&](std::initializer_list<Point> grid) {
         std::vector<Point> points;
         for (const auto& p : grid) points.push_back({x + p.x, top + p.y});
-        for (std::size_t i = 0; i + 1 < points.size(); ++i) canvas_.line(points[i], points[i + 1], w, color);
-        for (const auto& p : points) canvas_.circle(p.x, p.y, w / 2, color);
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) draw_.line(points[i], points[i + 1], w, color);
+        for (const auto& p : points) draw_.circle(p.x, p.y, w / 2, color);
     };
     // An arc of radius r around (ax, ay) from angle -a to a, with round ends.
     const auto arc = [&](float ax, float ay, float r, float a) {
-        canvas_.arc(x + ax, top + ay, r - w / 2, r + w / 2, -a, a, color);
+        draw_.arc(x + ax, top + ay, r - w / 2, r + w / 2, -a, a, color);
         for (const float end : {-a, a})
-            canvas_.circle(x + ax + r * std::cos(end), top + ay - r * std::sin(end), w / 2, color);
+            draw_.circle(x + ax + r * std::cos(end), top + ay - r * std::sin(end), w / 2, color);
     };
     // A hollow circle or square: the outline in `color`, the inside in `behind`.
     const auto ring = [&](float rx, float ry, float r) {
-        canvas_.circle(x + rx, top + ry, r + w / 2, color);
-        canvas_.circle(x + rx, top + ry, r - w / 2, behind);
+        draw_.circle(x + rx, top + ry, r + w / 2, color);
+        draw_.circle(x + rx, top + ry, r - w / 2, behind);
     };
     const auto square = [&](float sx, float sy) {
-        canvas_.rounded_rect({x + sx - w / 2, top + sy - w / 2, 9 + w, 9 + w}, 1 + w / 2, color);
-        canvas_.rounded_rect({x + sx + w / 2, top + sy + w / 2, 9 - w, 9 - w}, 0.5f, behind);
+        draw_.rounded_rect({x + sx - w / 2, top + sy - w / 2, 9 + w, 9 + w}, 1 + w / 2, color);
+        draw_.rounded_rect({x + sx + w / 2, top + sy + w / 2, 9 - w, 9 - w}, 0.5f, behind);
     };
     switch (page) {
     case Screen::Home:
@@ -82,8 +82,8 @@ void Panel::glyph(Screen page, float x, float cy, Color color, Color behind) {
 // yellow dot while an update waits for its install or its restart.
 void Panel::sidebar(const PanelState& state, Screen open) {
     // The lockup sits on the header line, its name lined up with the item names below.
-    canvas_.draw(icon(56, wears_santa_hat(state.logo, state.santa_day)), 40, static_cast<int>(kHeaderY - 28));
-    canvas_.text(bold_, "KnockThru", 108, kHeaderY, kHeading, kText);
+    draw_.draw(icon(56, wears_santa_hat(state.logo, state.santa_day)), 40, static_cast<int>(kHeaderY - 28));
+    draw_.text(bold_, "KnockThru", 108, kHeaderY, kHeading, kText);
     struct Item {
         const char* name;
         Screen page;
@@ -97,7 +97,7 @@ void Panel::sidebar(const PanelState& state, Screen open) {
     float y = kTop;
     for (const auto& item : items) {
         if (!item) {
-            canvas_.rounded_rect({56, y + 8, 184, 1.5f}, 0, kHairline);
+            draw_.rounded_rect({56, y + 8, 184, 1.5f}, 0, kHairline);
             y += 16;
             continue;
         }
@@ -109,28 +109,28 @@ void Panel::sidebar(const PanelState& state, Screen open) {
             behind = kActive;
         else if (hovered(rect))
             behind = kSurfaceHover;
-        if (behind != kBackground) canvas_.rounded_rect(rect, kControlRadius, behind);
+        if (behind != kBackground) draw_.rounded_rect(rect, kControlRadius, behind);
         const Color ink = on ? kText : kDim;
         glyph(item->page, 60, y + 38, ink, behind);
-        canvas_.text(bold_, item->name, 108, y + 38, kBody, ink);
-        if (item->page == Screen::Updates && waiting) canvas_.circle(232, y + 38, 9, kUpdate);
+        draw_.text(bold_, item->name, 108, y + 38, kBody, ink);
+        if (item->page == Screen::Updates && waiting) draw_.circle(232, y + 38, 9, kUpdate);
         Screen go_to = item->page;
         if (go_to == Screen::Debug && !on && !state.advanced_warning_off) go_to = Screen::AdvancedWarning;
         targets_.push_back({rect, std::nullopt, go_to});
         y += 76;
     }
-    canvas_.rounded_rect({276, 40, 1.5f, 690}, 0, kHairline);
+    draw_.rounded_rect({276, 40, 1.5f, 690}, 0, kHairline);
 }
 
 // A sidebar page's title, on the header line beside the lockup.
 void Panel::page_title(const std::string& title) {
-    canvas_.text(bold_, title, kPage, kHeaderY, kTitle, kText);
-    title_end_ = kPage + canvas_.measure(bold_, title, kTitle);
+    draw_.text(bold_, title, kPage, kHeaderY, kTitle, kText);
+    title_end_ = kPage + draw_.measure(bold_, title, kTitle);
 }
 
 // A note of up to two lines from `x` to `right`, centred on `cy`.
 void Panel::note(const std::string& text, Color color, float x, float right, float cy) {
-    const auto lines = canvas_.wrap(regular_, text, kDetail, right - x, 2);
+    const auto lines = draw_.wrap(regular_, text, kDetail, right - x, 2);
     paragraph(regular_, text, x, cy - kDetailLeading / 2 * (lines.size() - 1), kDetail, kDetailLeading,
         right - x, 2, color);
 }
@@ -144,10 +144,10 @@ void Panel::passthrough_tile(Rect rect, const PanelState& state) {
     const bool on = state.room_view.value_or(false);
     const bool broken = !state.room_view_error.empty();
     const bool hover = !state.busy && hovered(rect);
-    canvas_.rounded_rect(
+    draw_.rounded_rect(
         rect, kRadius, on ? (hover ? kAccentFillHover : kAccentFill) : (hover ? kRaisedHover : kRaised));
     const float x = rect.x + kInset, w = rect.w - 2 * kInset;
-    canvas_.text(bold_, "Passthrough", x, rect.y + 48, kHeading, kText);
+    draw_.text(bold_, "Passthrough", x, rect.y + 48, kHeading, kText);
     std::string value = on ? "On" : "Off";
     if (state.busy)
         value = "Switching";
@@ -156,15 +156,14 @@ void Panel::passthrough_tile(Rect rect, const PanelState& state) {
     else if (!state.room_view)
         value = "Checking";
     if (broken) {
-        canvas_.text(bold_, canvas_.fit(bold_, value, kLarge, w), x, rect.y + 130, kLarge, kText);
+        draw_.text(bold_, draw_.fit(bold_, value, kLarge, w), x, rect.y + 130, kLarge, kText);
         paragraph(
             regular_, state.room_view_error, x, rect.y + rect.h - 100, kDetail, kDetailLeading, w, 2, kText);
     } else {
-        canvas_.text(
-            bold_, canvas_.fit(bold_, value, kDisplay, w), x, rect.y + rect.h / 2 + 4, kDisplay, kText);
+        draw_.text(bold_, draw_.fit(bold_, value, kDisplay, w), x, rect.y + rect.h / 2 + 4, kDisplay, kText);
         // What a press does, once the state is known and not changing.
         if (state.room_view && !state.busy)
-            canvas_.text(regular_, on ? "Press to turn off" : "Press to turn on", x, rect.y + rect.h - 48,
+            draw_.text(regular_, on ? "Press to turn off" : "Press to turn on", x, rect.y + rect.h - 48,
                 kDetail, on ? kText : kDim);
     }
     // While passthrough switches, the app ignores a press, so the tile takes none.
@@ -175,7 +174,7 @@ void Panel::passthrough_tile(Rect rect, const PanelState& state) {
 // and a check, like a list item.
 void Panel::style_control(Rect rect, const PanelState& state) {
     field(rect, kSurface);
-    canvas_.text(bold_, "Style", rect.x + kInset, rect.y + 48, kHeading, kText);
+    draw_.text(bold_, "Style", rect.x + kInset, rect.y + 48, kHeading, kText);
     const char* names[2] = {"Translucent", "Opaque"};
     const char* details[2] = {"The room shows through your game", "You see only the room"};
     const float row_h = (rect.h - 96 - 8 - kRowGap) / 2;
@@ -183,12 +182,12 @@ void Panel::style_control(Rect rect, const PanelState& state) {
         const Rect row{rect.x + 8, rect.y + 96 + i * (row_h + kRowGap), rect.w - 16, row_h};
         const bool on = state.opaque && *state.opaque == (i == 1);
         if (on)
-            canvas_.rounded_rect(row, kControlRadius, kActive);
+            draw_.rounded_rect(row, kControlRadius, kActive);
         else if (state.opaque && hovered(row))
-            canvas_.rounded_rect(row, kControlRadius, kSurfaceHover);
+            draw_.rounded_rect(row, kControlRadius, kSurfaceHover);
         const float cy = row.y + row.h / 2, w = row.w - 16 - 64;
-        canvas_.text(bold_, names[i], row.x + kInset - 8, cy - 15, kBody, state.opaque ? kText : kDim);
-        canvas_.text(regular_, canvas_.fit(regular_, details[i], kDetail, w), row.x + kInset - 8, cy + 19,
+        draw_.text(bold_, names[i], row.x + kInset - 8, cy - 15, kBody, state.opaque ? kText : kDim);
+        draw_.text(regular_, draw_.fit(regular_, details[i], kDetail, w), row.x + kInset - 8, cy + 19,
             kDetail, kDim);
         if (on) check_mark(row.x + row.w - 36, cy, 20, 1);
         if (state.opaque && !on) targets_.push_back({row, PanelClick{PanelCommand::Style}, std::nullopt});
@@ -264,8 +263,8 @@ void Panel::actions_page(const PanelState& state) {
     for (std::size_t c = 0; c < kKnockCounts.size(); ++c) {
         const int count = kKnockCounts[c];
         const float x = cells[c] + 18, cy = kTop + 18;
-        for (int i = 0; i < count; ++i) canvas_.circle(x + 6 + i * 18, cy, 6, kText);
-        canvas_.text(bold_, std::string("Knock ") + count_word(count), x + count * 18 + 8, cy, kBody, kText);
+        for (int i = 0; i < count; ++i) draw_.circle(x + 6 + i * 18, cy, 6, kText);
+        draw_.text(bold_, std::string("Knock ") + count_word(count), x + count * 18 + 8, cy, kBody, kText);
     }
     const auto row = [&](int way, float y) {
         const bool on = way < 0 || state.way_on(way);
@@ -329,7 +328,7 @@ void Panel::logo_list(const PanelState& state) {
     const auto items = list_card("Logo", names, selected, 0, Screen::General, 88, details);
     for (std::size_t i = 0; i < items.size(); ++i) {
         const auto logo = kLogoList[i];
-        canvas_.draw(icon(44, wears_santa_hat(logo, state.santa_day)), static_cast<int>(items[i].x + 20),
+        draw_.draw(icon(44, wears_santa_hat(logo, state.santa_day)), static_cast<int>(items[i].x + 20),
             static_cast<int>(items[i].y + items[i].h / 2 - 22));
         PanelClick click{PanelCommand::SetLogo};
         click.logo = logo;
@@ -414,14 +413,14 @@ void Panel::updates_page(const PanelState& state) {
     // The yellow dot matches the one beside Updates in the sidebar.
     float x = kPage + kInset;
     if (update.status == Status::Available || update.status == Status::Installed) {
-        canvas_.circle(x + 9, cy, 9, kUpdate);
+        draw_.circle(x + 9, cy, 9, kUpdate);
         x += 18 + 16;
     }
     const float text_w = rect.x - kInset - x;
-    canvas_.text(bold_, canvas_.fit(bold_, status, kBody, text_w), x, reason.empty() ? cy : cy - 15, kBody,
+    draw_.text(bold_, draw_.fit(bold_, status, kBody, text_w), x, reason.empty() ? cy : cy - 15, kBody,
         update.status == Status::Failed ? kError : kText);
     if (!reason.empty())
-        canvas_.text(regular_, canvas_.fit(regular_, reason, kDetail, text_w), x, cy + 19, kDetail, kError);
+        draw_.text(regular_, draw_.fit(regular_, reason, kDetail, text_w), x, cy + 19, kDetail, kError);
     if (update.status == Status::Installing)
         progress_button(rect, label, state.update_progress);
     else
