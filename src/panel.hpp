@@ -207,6 +207,8 @@ public:
     bool animating() const { return animating_; }
     // Changes whenever the image does. Cheaper than Canvas::hash, and the same for a repeated frame.
     std::uint64_t frame_hash() const { return frame_hash_; }
+    // The rows that changed since the last call, as [top, bottom). Every render in between adds to them.
+    std::pair<int, int> take_changed_rows();
     // True while Advanced is on screen, which stays so when the dashboard closes.
     bool debug_open() const { return screen_ == Screen::Debug || screen_ == Screen::RestoreDefaults; }
     // True during the 0.3 s rise of a new view, which wants every display frame.
@@ -296,6 +298,7 @@ private:
     std::vector<std::pair<Rect, bool>> hover_tests_; // each hovered() rectangle and its answer
     bool reads_clock_ = true, clicked_ = true;
     std::uint64_t frame_hash_ = 0;
+    int changed_top_ = 0, changed_bottom_ = kHeight; // the first render changes every row
 
     const Canvas& icon(int size, bool santa_hat);
     static Screen page_of(Screen screen, Screen warning_from);

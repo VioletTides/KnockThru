@@ -129,7 +129,7 @@ void DrawList::replay(const Command& c, Canvas& target) const {
     }
 }
 
-void DrawList::paint(Canvas& target, const Canvas& background) {
+std::pair<int, int> DrawList::paint(Canvas& target, const Canvas& background) {
     const int columns = (target.width() + kTile - 1) / kTile, rows = (target.height() + kTile - 1) / kTile;
     tiles_.assign(static_cast<std::size_t>(columns) * rows, 0);
     for (const auto& c : commands_) {
@@ -143,6 +143,7 @@ void DrawList::paint(Canvas& target, const Canvas& background) {
     }
     if (painted_.size() != tiles_.size()) painted_.assign(tiles_.size(), ~0ull);
     // Each run of changed tiles in a row is cleared and redrawn as one clipped rectangle.
+    int top = target.height(), bottom = 0;
     for (int ty = 0; ty < rows; ++ty) {
         for (int tx = 0; tx < columns;) {
             if (tiles_[ty * columns + tx] == painted_[ty * columns + tx]) {
@@ -152,6 +153,8 @@ void DrawList::paint(Canvas& target, const Canvas& background) {
             const int start = tx;
             while (tx < columns && tiles_[ty * columns + tx] != painted_[ty * columns + tx]) ++tx;
             const int x0 = start * kTile, x1 = tx * kTile, y0 = ty * kTile, y1 = y0 + kTile;
+            top = std::min(top, y0);
+            bottom = std::max(bottom, std::min(y1, target.height()));
             target.clip(x0, y0, x1, y1);
             target.copy_clip(background);
             for (const auto& c : commands_)
@@ -160,6 +163,7 @@ void DrawList::paint(Canvas& target, const Canvas& background) {
     }
     target.clip();
     painted_ = tiles_;
+    return {std::min(top, bottom), bottom};
 }
 
 } // namespace knockthru

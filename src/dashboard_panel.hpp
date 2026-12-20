@@ -60,7 +60,8 @@ public:
 
 private:
     double interval() const; // seconds from one frame to the next
-    void upload(const Canvas& canvas);
+    // `rows` changed since the last upload, [top, bottom).
+    void upload(const Canvas& canvas, std::pair<int, int> rows);
 
     Panel panel_;
     vr::VROverlayHandle_t main_ = vr::k_ulOverlayHandleInvalid, thumbnail_ = vr::k_ulOverlayHandleInvalid;

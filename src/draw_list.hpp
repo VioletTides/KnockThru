@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace knockthru {
@@ -44,8 +45,9 @@ public:
     }
 
     // Brings `target` up to this frame, starting each changed tile from `background`, a canvas of the same
-    // size. `target` must hold the last paint, or be new.
-    void paint(Canvas& target, const Canvas& background);
+    // size. `target` must hold the last paint, or be new. Returns the rows it repainted as [top, bottom),
+    // with top == bottom when nothing changed.
+    std::pair<int, int> paint(Canvas& target, const Canvas& background);
     // A hash of every command since reset(), the same for the same drawing.
     std::uint64_t hash() const { return hash_; }
 

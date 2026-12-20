@@ -385,10 +385,20 @@ const Canvas& Panel::render(
     view_ = view;
     tour_step_ = tour_step;
     const float entering = static_cast<float>((now - view_t_) / 0.3);
-    draw_.paint(canvas_, background_);
+    const bool rising = entering < 1 && now > 0;
+    auto [top, bottom] = draw_.paint(canvas_, background_);
+    // A rise moves the whole view, and its first and last frames switch images.
+    if (rising || shown_ == &risen_) {
+        top = 0;
+        bottom = kHeight;
+    }
+    if (top < bottom) {
+        changed_top_ = std::min(changed_top_, top);
+        changed_bottom_ = std::max(changed_bottom_, bottom);
+    }
     frame_hash_ = draw_.hash();
     shown_ = &canvas_;
-    if (entering < 1 && now > 0) {
+    if (rising) {
         const int dy = static_cast<int>(std::lround(20 * (1 - anim::ease_out(entering))));
         risen_ = background_;
         risen_.draw(canvas_, 0, dy, anim::ease_out(entering));
@@ -402,6 +412,13 @@ const Canvas& Panel::render(
     animating_ = view == Screen::Learn || view == Screen::Record || view == Screen::Try
         || view == Screen::Tour || debug_open() || entering < 1;
     return *shown_;
+}
+
+std::pair<int, int> Panel::take_changed_rows() {
+    const std::pair<int, int> rows{std::min(changed_top_, changed_bottom_), changed_bottom_};
+    changed_top_ = kHeight;
+    changed_bottom_ = 0;
+    return rows;
 }
 
 std::optional<PanelClick> Panel::click(float x, float y) {

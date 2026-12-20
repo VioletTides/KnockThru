@@ -95,13 +95,13 @@ void DashboardPanel::draw(const PanelState& state, double now) {
     const auto hash = panel_.frame_hash();
     if (hash == uploaded_hash_) return;
     uploaded_hash_ = hash;
-    upload(canvas);
+    upload(canvas, panel_.take_changed_rows());
 }
 
-void DashboardPanel::upload(const Canvas& canvas) {
+void DashboardPanel::upload(const Canvas& canvas, std::pair<int, int> rows) {
     if (texture_) {
         try {
-            texture_->show(main_, canvas.pixels().data());
+            texture_->show(main_, canvas.pixels().data(), rows.first, rows.second);
             return;
         } catch (const std::exception& error) {
             log(std::string("Panel uses slower image uploads: ") + error.what());
