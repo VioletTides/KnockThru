@@ -582,7 +582,9 @@ void general(const std::filesystem::path& out, PanelState state) {
 
 // Times 300 frames of `state`, a frame each 1/30 s from `start`. Also times the
 // compare and copy that DashboardPanel::upload in app.cpp does with each frame.
-void bench_screen(Panel& panel, const PanelState& state, double start, const char* name) {
+// With `next`, the state switches between the two every 9 frames, so most frames are a screen rising in.
+void bench_screen(
+    Panel& panel, const PanelState& state, double start, const char* name, const PanelState* next = nullptr) {
     using Clock = std::chrono::steady_clock;
     constexpr int kFrames = 300;
     std::vector<std::uint8_t> uploaded;
@@ -591,7 +593,8 @@ void bench_screen(Panel& panel, const PanelState& state, double start, const cha
     double render_s = 0, hash_s = 0, copy_s = 0;
     for (int i = 0; i < kFrames; ++i) {
         const auto t0 = Clock::now();
-        const auto& canvas = panel.render(state, std::make_pair(600.0f, 400.0f), start + i / 30.0);
+        const auto& shown = next && i / 9 % 2 ? *next : state;
+        const auto& canvas = panel.render(shown, std::make_pair(600.0f, 400.0f), start + i / 30.0);
         const auto t1 = Clock::now();
         const auto frame_hash = panel.frame_hash();
         const auto t2 = Clock::now();
@@ -649,6 +652,11 @@ int bench() {
     touring.tour = tour;
     Panel tour_panel(KNOCKTHRU_FONTS);
     bench_screen(tour_panel, touring, 10, "tour");
+
+    PanelState next_step = touring;
+    next_step.tour->step = TourView::Step::Triple;
+    Panel rise_panel(KNOCKTHRU_FONTS);
+    bench_screen(rise_panel, touring, 10, "rise", &next_step);
     return 0;
 }
 

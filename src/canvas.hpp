@@ -100,6 +100,10 @@ public:
     // with its opacity scaled by `alpha`.
     void draw(const Canvas& image, int x, int y, float alpha = 1);
 
+    // Sets this canvas to `under` with `image` drawn over it `dy` rows lower, as copying `under` and then
+    // calling draw(image, 0, dy, alpha) would. All three canvases are the same size.
+    void compose(const Canvas& under, const Canvas& image, int dy, float alpha);
+
     // A 64-bit hash of the pixels, to tell whether a frame changed without keeping a copy.
     std::uint64_t hash() const;
 

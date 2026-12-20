@@ -400,8 +400,7 @@ const Canvas& Panel::render(
     shown_ = &canvas_;
     if (rising) {
         const int dy = static_cast<int>(std::lround(20 * (1 - anim::ease_out(entering))));
-        risen_ = background_;
-        risen_.draw(canvas_, 0, dy, anim::ease_out(entering));
+        risen_.compose(background_, canvas_, dy, anim::ease_out(entering));
         frame_hash_ ^= std::hash<float>{}(entering) * 0x9e3779b97f4a7c15ull;
         shown_ = &risen_;
     }
