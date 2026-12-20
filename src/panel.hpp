@@ -292,6 +292,7 @@ private:
     std::optional<TourView::Step> tour_step_;
     double view_t_ = 0;
     std::map<std::pair<int, bool>, Canvas> icons_; // by size and Santa hat
+    std::optional<Canvas> vr_view_, room_view_; // behind the tour's knock card, drawn on first use
     // What the last frame depended on. A frame that read no clock, from the same state and hover tests, with
     // no click since, is the same image.
     PanelState drawn_state_;
@@ -316,10 +317,10 @@ private:
     void sidebar(const PanelState& state, Screen open);
     void glyph(Screen page, float x, float cy, Color color, Color behind);
     void field(Rect rect, Color fill);
-    void row_text(Rect rect, const std::string& title, const std::string& detail, bool bold, Color color,
-        float indent = 24);
-    void field_switch(Rect rect, std::optional<PanelClick> click, bool on, const std::string& title,
-        const std::string& detail, bool enabled, bool bold, Color fill);
+    void row_text(
+        Rect rect, const std::string& title, const std::string& detail, Color color, float indent = 24);
+    void field_switch(Rect rect, PanelClick click, bool on, const std::string& title,
+        const std::string& detail, Color fill);
     void field_button(Rect rect, const std::string& title, const std::string& label,
         std::optional<PanelClick> click, std::optional<Screen> go_to, Look look = Look::Plain);
     void picker(Rect rect, const std::string& value, bool dim);
@@ -348,9 +349,9 @@ private:
         Screen confirm_to, bool danger, bool cancel_primary = false, int max_lines = 3, float extra = 0);
     void steps(int current, int total);
     void check_mark(float cx, float cy, float radius, float pop, std::optional<Color> fill = std::nullopt);
-    void knock_scene(KnockKind kind, Rect box, float t, int knocks, bool finger = false);
-    void knock_card(
-        KnockKind kind, Rect box, float t, int knocks, bool finger = false, std::string title = {});
+    void knock_scene(KnockKind kind, Rect box, float t, int knocks, bool finger = false, bool solid = false);
+    void knock_card(KnockKind kind, Rect box, float t, int knocks, bool finger = false, bool result = false);
+    void result_backdrop(Rect box, float t, int knocks);
     void listening(Rect status);
     void scrim();
     void actions_page(const PanelState& state);
@@ -369,12 +370,12 @@ private:
     void style_control(Rect rect, const PanelState& state);
     void chevron(float x, float cy, bool down);
     void button(Rect rect, const std::string& label, std::optional<PanelClick> click,
-        std::optional<Screen> go_to, Look look = Look::Plain, float size = 28);
-    float button_width(const std::string& label, float min = 170); // 170 is kButtonWidth
+        std::optional<Screen> go_to, Look look = Look::Plain);
+    float button_width(const std::string& label);
     void page_title(const std::string& title);
     void stepper(float right, float cy, const std::string& value, Color ink, int index);
-    std::vector<Rect> segments(Rect track, const std::vector<std::string>& names, std::optional<int> selected,
-        float size, Color raised);
+    std::vector<Rect> segments(
+        Rect track, const std::vector<std::string>& names, std::optional<int> selected, float size);
     void debug_screen(const PanelState& state);
     void debug_live(const DebugView& view);
     void debug_tuning(const DebugView& view);
@@ -384,7 +385,7 @@ private:
     void debug_graph(Rect rect, const DebugView& view);
     void set_dots(float x, float cy, float radius, int filled);
     void feed_rows(Rect rect, const std::vector<FeedEntry>& entries);
-    void switch_control(float right, float cy, bool on, bool enabled, float scale);
+    void switch_control(float right, float cy, bool on, bool enabled);
     void message(const PanelState& state, float y);
 };
 

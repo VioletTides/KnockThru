@@ -205,18 +205,17 @@ void Panel::home_page(const PanelState& state) {
     // every way off, the row says why nothing happens.
     const bool any_way = state.any_way_on();
     field_switch({kPage, rows, kPageWidth, kRowHeight}, PanelClick{PanelCommand::Pause}, !state.paused,
-        "KnockThru", !state.paused && !any_way ? "No knocks are on" : "", true, true,
+        "KnockThru", !state.paused && !any_way ? "No knocks are on" : "",
         !state.paused && any_way ? kActive : kSurface);
     // The game row works while KnockThru is off, so a game can be set apart before turning knocks back on.
     const Rect game{kPage, rows + kRowHeight + kRowGap, kPageWidth, kRowHeight};
     if (state.app_key.empty()) {
         // Nothing to switch without a game, so the row is text only.
         field(game, kSurface);
-        row_text(game, "No game running", "", true, kDim);
+        row_text(game, "No game running", "", kDim);
     } else
         field_switch(game, PanelClick{PanelCommand::BlockApp}, !state.app_blocked,
-            "Knocks in " + state.game_name(), state.app_blocked ? "Off for this game only" : "", true, true,
-            kSurface);
+            "Knocks in " + state.game_name(), state.app_blocked ? "Off for this game only" : "", kSurface);
     // The tiles already show what worked, so Home only shows errors.
     if (state.message_is_error) page_message(state);
 }
@@ -225,10 +224,10 @@ void Panel::home_page(const PanelState& state) {
 void Panel::knocks_page(const PanelState& state) {
     page_title("Knocks");
     const float h = (kBottom - kTop - 3 * kRowGap) / 4;
+    const bool enabled = !state.paused;
     for (int way = 0; way < kWays; ++way) {
         const Rect rect{kPage, kTop + way * (h + kRowGap), kPageWidth, h};
         const auto target = CalibrationTarget::of_way(way);
-        const bool enabled = !state.paused;
         const Rect calibrate{rect.x + rect.w - kInset - 80 - kInset - kButtonWidth,
             rect.y + (rect.h - kButtonHeight) / 2, kButtonWidth, kButtonHeight};
         field(rect, enabled && hovered(rect) && !hovered(calibrate) ? kSurfaceHover : kSurface);
@@ -238,11 +237,11 @@ void Panel::knocks_page(const PanelState& state) {
             strength = "Calibrated";
         else if (state.tuned[way])
             strength = "Manually tuned";
-        row_text(rect, kWayNames[way], strength, true, enabled ? kText : kDim, 216);
+        row_text(rect, kWayNames[way], strength, enabled ? kText : kDim, 216);
         // The button's target goes first, so a press on it does not reach the row's switch.
         button(calibrate, "Calibrate", std::nullopt, Screen::Learn);
         targets_.back().learn = target;
-        switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, state.way_on(way), enabled, 1);
+        switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, state.way_on(way), enabled);
         if (enabled)
             targets_.push_back({rect,
                 way < 3 ? PanelClick{PanelCommand::Kind, target.kind} : PanelClick{PanelCommand::Finger}});
@@ -268,16 +267,15 @@ void Panel::actions_page(const PanelState& state) {
     }
     const auto row = [&](int way, float y) {
         const bool on = way < 0 || state.way_on(way);
-        const float h = kRowHeight;
-        field({kPage, y, kPageWidth, h}, kSurface);
+        field({kPage, y, kPageWidth, kRowHeight}, kSurface);
         // A way that is off is dim, and says where to turn it on.
         const std::string name = way < 0 ? "Every knock" : kWayNames[way];
-        row_text({kPage, y, kPageWidth, h}, name, on ? "" : "Off in Knocks", true, on ? kText : kDim);
+        row_text({kPage, y, kPageWidth, kRowHeight}, name, on ? "" : "Off in Knocks", on ? kText : kDim);
         for (std::size_t c = 0; c < kKnockCounts.size(); ++c) {
             const int count = kKnockCounts[c];
             const auto action = way < 0 ? state.knock_actions.shared(count)
                                         : std::optional(state.knock_actions.get(way, count));
-            const Rect cell{cells[c], y + (h - kButtonHeight) / 2, kPickerWidth, kButtonHeight};
+            const Rect cell{cells[c], y + (kRowHeight - kButtonHeight) / 2, kPickerWidth, kButtonHeight};
             picker(cell, action ? action_name(*action) : "Mixed", !action || !on);
             targets_.push_back({cell, std::nullopt, Screen::ActionList});
             targets_.back().cell = std::make_pair(way, count);
@@ -341,11 +339,11 @@ void Panel::general_page(const PanelState& state) {
     const float pitch = kRowHeight + kRowGap, group = kRowHeight + kGroupGap;
     float y = kTop;
     field_switch({kPage, y, kPageWidth, kRowHeight}, PanelClick{PanelCommand::Sounds}, state.sounds, "Sounds",
-        "", true, false, kSurface);
+        "", kSurface);
     // The whole Logo row opens the list, like a cell on Actions.
     const Rect logo{kPage, y += pitch, kPageWidth, kRowHeight};
     field(logo, hovered(logo) ? kSurfaceHover : kSurface);
-    row_text(logo, "Logo", "", false, kText);
+    row_text(logo, "Logo", "", kText);
     picker({logo.x + logo.w - kInset - kPickerWidth, logo.y + (logo.h - kButtonHeight) / 2, kPickerWidth,
                kButtonHeight},
         logo_name(state.logo), false);

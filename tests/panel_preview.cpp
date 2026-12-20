@@ -271,6 +271,7 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 34, out / "tour-3-calibrate-saved.png");
     state.finger = false;
     state.tour->step = TourView::Step::Double;
+    frames(panel, state, out, "tour-double", 36.4, 2.6); // one 2.6 s loop of the knock card
     shot(panel, state, 40, out / "tour-4-double.png");
     const auto kinds = state.enabled;
     state.enabled = {false, false, false};
@@ -283,6 +284,7 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 50, out / "tour-4-double-heard.png");
     state.tour->step = TourView::Step::Triple;
     shot(panel, state, 60, out / "tour-5-triple.png");
+    frames(panel, state, out, "tour-triple", 62.4, 2.6);
     state.tour->triple_t = 69;
     state.opaque = true;
     shot(panel, state, 70, out / "tour-5-triple-heard.png");

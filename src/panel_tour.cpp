@@ -44,7 +44,7 @@ void Panel::tour_knock_step(const PanelState& state, const TourView& tour) {
         shown = {{KnockKind::Together, false}, {KnockKind::Surface, false}, {KnockKind::Headset, false}};
     const double loop = anim::kKnockLoop;
     const auto [kind, finger] = shown[static_cast<std::size_t>(clock() / loop) % shown.size()];
-    knock_card(kind, box, static_cast<float>(std::fmod(clock(), loop)), triple ? 3 : 2, finger);
+    knock_card(kind, box, static_cast<float>(std::fmod(clock(), loop)), triple ? 3 : 2, finger, true);
 
     const float x = box.x + box.w + 48, w = kWidth - kMargin - x;
     float y = 190;
@@ -139,8 +139,8 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
             const auto [kind, finger] = CalibrationTarget::of_way(way);
             field(rect, hovered(rect) ? kSurfaceHover : kSurface);
             knock_scene(kind, {rect.x + 24, rect.y + 18, 140, 84}, 0, 2, finger);
-            row_text(rect, kWayNames[way], kWayHow[way], true, kText, 236);
-            switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, state.way_on(way), true, 1);
+            row_text(rect, kWayNames[way], kWayHow[way], kText, 236);
+            switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, state.way_on(way), true);
             targets_.push_back(
                 {rect, finger ? PanelClick{PanelCommand::Finger} : PanelClick{PanelCommand::Kind, kind}});
         }
