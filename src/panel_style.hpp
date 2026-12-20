@@ -21,6 +21,10 @@ inline constexpr Color kText{236, 238, 241};
 inline constexpr Color kDim{150, 156, 168};
 inline constexpr Color kAccent{58, 145, 232};
 inline constexpr Color kAccentHover{80, 160, 240};
+// Cel shading on the sprites and the logo, as in scripts/cad_sprites.py.
+inline constexpr Color kShade{178, 188, 206};
+inline constexpr Color kShadeAccent{36, 104, 184};
+inline constexpr Color kHighlight{255, 255, 255};
 // Fills that carry white text: Primary buttons and the passthrough tile while on. kAccent under white text
 // measures 2.8:1, and this fill measures 4.6:1 (4.1:1 on hover, for the large bold labels).
 inline constexpr Color kAccentFill{36, 108, 190};

@@ -14,8 +14,6 @@ using namespace panel_style;
 namespace {
 
 constexpr Color kTable{120, 92, 70};
-// Cel shading on the sprites, as in scripts/cad_sprites.py.
-constexpr Color kShade{178, 188, 206}, kShadeAccent{36, 104, 184}, kHighlight{255, 255, 255};
 
 std::string target_title(CalibrationTarget target) { return kWayNames[target.card()]; }
 

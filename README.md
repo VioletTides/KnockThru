@@ -238,6 +238,13 @@ The controller and headset sprites in `images/cad/` come from Valve's CAD files.
 python3 scripts/cad_sprites.py <CAD folder>
 ```
 
+Then trace them into `src/sprite_shapes.hpp`, and build the logo from those outlines. The logo script writes `src/logo_shapes.hpp`, `images/logo.svg`, `images/logo-wordmark.svg`, and `images/social-preview.png`. It needs fontTools, Pillow, and rsvg-convert.
+
+```sh
+python3 scripts/trace_sprites.py
+python3 scripts/logo.py
+```
+
 To replay the knock recording from a bug report, unzip the report and run this:
 
 ```sh

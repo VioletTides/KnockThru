@@ -20,7 +20,6 @@ renders at TURN_SIZE.
 import sys
 from pathlib import Path
 
-import cadquery as cq
 import cv2
 import numpy as np
 
@@ -45,6 +44,8 @@ def disk(size):
 
 def tessellate(path):
     """Imports a STEP file. Returns its triangles and each triangle's CAD face id."""
+    import cadquery as cq  # here, so scripts/logo.py can use the cel code without cadquery
+
     shape = cq.importers.importStep(str(path))
     tris, fid = [], []
     for i, face in enumerate(shape.faces().vals()):
@@ -411,7 +412,7 @@ def headset_turn(cad):
 # stays fixed on screen while a sprite turns, so each angle the knock animations draw a
 # sprite at gets its own copy, named name@angle.png.
 LIGHT = np.array([-0.45, 0.55, 0.7]) / np.linalg.norm([-0.45, 0.55, 0.7])  # x right, y up, z out
-SHADE = (178, 188, 206)  # kShade in src/panel_calibration.cpp
+SHADE = (178, 188, 206)  # kShade in src/panel_style.hpp
 SHADE_ACCENT = (36, 104, 184)  # kShadeAccent
 HIGHLIGHT = (255, 255, 255)  # kHighlight
 BAKES = {"controller-left": (-35,), "controller-right": (35, 128), "headset-front": (0,), "hand": (22,)}

@@ -469,6 +469,7 @@ void Panel::draw_icon(Canvas& canvas, IconStyle style, bool santa_hat) {
     };
     // The white bar icon takes Steam's tint: grey when idle, and white on hover. Its colored
     // parts are half transparent, so they stay apart from the white parts like the blue does.
+    // It has no cel shading.
     const auto bar_white = [&](Color color, bool colored) {
         return style == IconStyle::BarWhite
             ? Color{255, 255, 255, static_cast<std::uint8_t>(colored ? 128 : 255)}
@@ -480,9 +481,16 @@ void Panel::draw_icon(Canvas& canvas, IconStyle style, bool santa_hat) {
     static_assert(std::size(logo::kShapes) == std::size(logo::bar::kShapes));
     for (std::size_t n = 0; n < std::size(logo::kShapes); ++n) {
         const auto& shape = tile ? logo::kShapes[n] : logo::bar::kShapes[n];
-        const bool accent = shape.fill == logo::Fill::Accent;
-        canvas.polygon(rings_of(shape.first_ring, shape.ring_count, ring_sizes, point),
-            bar_white(accent ? kAccent : kText, accent));
+        const auto rings = rings_of(shape.first_ring, shape.ring_count, ring_sizes, point);
+        const bool cel = shape.fill != logo::Fill::Text && shape.fill != logo::Fill::Accent;
+        if (cel && style == IconStyle::BarWhite) continue;
+        switch (shape.fill) {
+        case logo::Fill::Text: canvas.polygon(rings, bar_white(kText, false)); break;
+        case logo::Fill::Shade: canvas.polygon(rings, kShade); break;
+        case logo::Fill::Highlight: canvas.polygon(rings, kHighlight); break;
+        case logo::Fill::Accent: canvas.polygon(rings, bar_white(kAccent, true)); break;
+        case logo::Fill::AccentShade: canvas.polygon(rings, kShadeAccent); break;
+        }
     }
     if (!santa_hat) return;
     constexpr Color kHatRed{216, 52, 63};
