@@ -20,7 +20,6 @@ inline constexpr Color kHairline{46, 50, 58};
 inline constexpr Color kText{236, 238, 241};
 inline constexpr Color kDim{150, 156, 168};
 inline constexpr Color kAccent{58, 145, 232};
-inline constexpr Color kAccentHover{80, 160, 240};
 // Cel shading on the sprites and the logo, as in scripts/cad_sprites.py.
 inline constexpr Color kShade{178, 188, 206};
 inline constexpr Color kShadeAccent{36, 104, 184};
