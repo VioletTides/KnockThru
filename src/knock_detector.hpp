@@ -24,7 +24,7 @@ double norm(const Vec3& v);
 double acceleration(const Vec3& from, const Vec3& to, double seconds);
 
 // A finger or knuckle on the headset shell, with no controller, is a finger knock. It is a Headset knock with
-// `finger` set. Knock actions give finger knocks their own row.
+// `finger` set. The Actions page gives finger knocks their own row.
 enum class KnockKind { Together, Surface, Headset };
 // "headset (finger)" for a finger knock.
 const char* to_string(KnockKind kind, bool finger = false);

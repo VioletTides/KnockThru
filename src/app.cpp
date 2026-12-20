@@ -830,7 +830,7 @@ Handled App::handle_knocks(
         log("Ignored" + what + ": knocks are off in " + state_.app_key);
         return {SetOutcome::Blocked};
     }
-    // The tour teaches the default actions, whatever Knock actions says.
+    // The tour teaches the default actions, whatever `knock_actions` says.
     const auto action = practicing ? KnockActions::default_for(event->count)
                                    : config_.knock_actions.get(event->kind, event->count, event->finger);
     const bool ran = run_action(action, *event, what, t);

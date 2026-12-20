@@ -554,7 +554,7 @@ int readme(const std::filesystem::path& out) {
     return 0;
 }
 
-// Knock actions: the defaults, the list for every knock thrice, picking the performance graph there, and
+// Actions: the defaults, the list for every knock thrice, picking the performance graph there, and
 // a config.json that gives ways different actions. The state changes as the app would.
 void knock_actions(const std::filesystem::path& out, PanelState state) {
     state.message.clear();

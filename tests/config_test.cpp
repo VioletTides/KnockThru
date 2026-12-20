@@ -75,7 +75,7 @@ int main() {
         "save_knock_types never writes finger while it is off");
     fs::remove(user / "config.json");
 
-    // Knock actions: defaults, a partial table from the file, a bad action, and saving.
+    // knock_actions: defaults, a partial table from the file, a bad action, and saving.
     const auto defaults = load_config(install).knock_actions;
     check(defaults.is_default() && defaults.get(KnockKind::Headset, 2) == KnockAction::Passthrough
             && defaults.get(KnockKind::Headset, 3) == KnockAction::Style,
