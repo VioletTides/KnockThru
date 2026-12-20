@@ -889,6 +889,33 @@ def headset_frame(sprite, content, size):
     return image.resize(size, Image.LANCZOS)
 
 
+def lens_zoom(sprite, content, area, at, size, zoom, fixed, rim):
+    """headset_frame() placed at `at` with `size`, then enlarged by zoom about the point fixed.
+    The shell and the content each scale from their own source, so both stay sharp. The shell
+    is drawn at twice the size and then shrunk, so it never aliases. rim runs from 1 to 0 as
+    the shell fades, leaving the left lens's content on its own, in place."""
+    sx, sy = size[0] / sprite.width * zoom, size[1] / sprite.height * zoom
+    ox, oy = fixed[0] + zoom * (at[0] - fixed[0]), fixed[1] + zoom * (at[1] - fixed[1])
+    big = (2 * area[0], 2 * area[1])
+    affine = (1 / (2 * sx), 0, -ox / sx, 0, 1 / (2 * sy), -oy / sy)
+    shell = Image.new("RGB", sprite.size, BACKGROUND)
+    shell.paste(sprite, (0, 0), sprite)
+    image = shell.transform(big, Image.AFFINE, affine, Image.BICUBIC, fillcolor=BACKGROUND).resize(area, Image.LANCZOS)
+    alone = Image.new("RGB", area, BACKGROUND)
+    for k, (mask, (left, top, right, bottom)) in enumerate(lens_regions(sprite)):
+        width = right - left
+        height = width * content.height / content.width
+        x, y = ox + left * sx, oy + ((top + bottom) / 2 - height / 2) * sy
+        shown = content.resize((round(width * sx), round(height * sy)), Image.LANCZOS)
+        screen = Image.new("RGB", area, (8, 9, 11))
+        screen.paste(shown, (round(x), round(y)))
+        mask = mask.transform(big, Image.AFFINE, affine, Image.BICUBIC).resize(area, Image.LANCZOS)
+        image.paste(screen, (0, 0), mask)
+        if k == 0:
+            alone.paste(shown, (round(x), round(y)))
+    return Image.blend(alone, image, rim)
+
+
 def report_gif(panel_dir):
     width = 640
     scale = width / 1200
@@ -922,7 +949,15 @@ def report_gif(panel_dir):
     head_at = ((area_w - head_size[0]) // 2, (area_h - head_size[1]) // 2 + 22)  # below the caption
     lens_box = lens_regions(turn[-1])[0][1]
     lens_center = (head_at[0] + (lens_box[0] + lens_box[2]) / 2 * k, head_at[1] + (lens_box[1] + lens_box[3]) / 2 * k)
-    lens_size = (lens_box[2] - lens_box[0]) * k
+    rest_at = (round(area_w / 2 - head_size[0] / 2), head_at[1])
+    # The put-on zoom ends with the left lens's content exactly on the panel, so the blend back
+    # to the panel lines up. That fixes the zoom's size and the one point that stays still.
+    content_w = (lens_box[2] - lens_box[0]) * head_size[0] / turn[-1].width
+    content_h = content_w * area_h / area_w
+    zoom_end = area_w / content_w
+    content_at = (rest_at[0] + lens_box[0] * head_size[0] / turn[-1].width,
+                  rest_at[1] + (lens_box[1] + lens_box[3]) / 2 * head_size[1] / turn[-1].height - content_h / 2)
+    fixed = tuple(zoom_end * c / (zoom_end - 1) for c in content_at)
     caption = font(22, bold=True)
 
     def left_side(t, panel):
@@ -930,30 +965,31 @@ def report_gif(panel_dir):
         if take_off <= 0:
             return panel
         put_on = ease_in_out((t - PUT_ON[0]) / (PUT_ON[1] - PUT_ON[0]))
-        angle = ease_in_out((t - TURN[0]) / (TURN[1] - TURN[0]))
-        sprite = turn[round(angle * (len(turn) - 1))]
-        view = Image.new("RGB", (area_w, area_h), BACKGROUND)
-        grow = 1.12 - 0.12 * take_off  # the headset settles into place as it appears
-        size = (round(head_size[0] * grow), round(head_size[1] * grow))
-        head = headset_frame(sprite, panel, size)
-        view.paste(head, (round(area_w / 2 - size[0] / 2), round(head_at[1] + head_size[1] / 2 - size[1] / 2)))
-        draw = ImageDraw.Draw(view)
-        shown = ease_in_out((t - TURN[1] + 0.2) / 0.4) * clamp(1 - (t - PUT_ON[0]) / 0.3)
-        draw.text((area_w / 2, 30 + 6 * (1 - shown)), "Take off the headset and scan either lens with your phone",
-                  font=caption, fill=mix(TEXT, shown), anchor="mm")
+        if put_on >= 1:
+            return panel
+        if put_on > 0:  # zoom into the left lens until its content fills the view, as the shell fades
+            view = lens_zoom(turn[-1], panel, (area_w, area_h), rest_at, head_size, zoom_end ** put_on, fixed,
+                             1 - ease_in_out((put_on - 0.5) / 0.5))
+        else:
+            angle = ease_in_out((t - TURN[0]) / (TURN[1] - TURN[0]))
+            sprite = turn[round(angle * (len(turn) - 1))]
+            view = Image.new("RGB", (area_w, area_h), BACKGROUND)
+            grow = 1.12 - 0.12 * take_off  # the headset settles into place as it appears
+            size = (round(head_size[0] * grow), round(head_size[1] * grow))
+            head = headset_frame(sprite, panel, size)
+            view.paste(head, (round(area_w / 2 - size[0] / 2), round(head_at[1] + head_size[1] / 2 - size[1] / 2)))
+        shown = ease_in_out((t - TURN[1] + 0.2) / 0.4) * clamp(1 - (t - PUT_ON[0]) / 0.25)
+        if shown > 0:  # faded by opacity, so it fades out cleanly over the zooming shell too
+            text = view.copy()
+            ImageDraw.Draw(text).text((area_w / 2, 30 + 6 * (1 - shown)),
+                                      "Take off the headset and scan either lens with your phone",
+                                      font=caption, fill=TEXT, anchor="mm")
+            view = Image.blend(view, text, shown)
         if take_off < 1:  # the panel shrinks away as the headset comes off
             small = panel.resize((round(area_w * (1 - 0.4 * take_off)), round(area_h * (1 - 0.4 * take_off))), Image.LANCZOS)
             under = Image.new("RGB", (area_w, area_h), BACKGROUND)
             under.paste(small, ((area_w - small.width) // 2, (area_h - small.height) // 2))
             view = Image.blend(under, view, take_off)
-        if put_on > 0:  # zoom into the left lens, and through it back to the panel
-            zoom = 1 + (area_w / lens_size * 1.3 - 1) * put_on
-            cx = lens_center[0] + (area_w / 2 - lens_center[0]) * put_on
-            cy = lens_center[1] + (area_h / 2 - lens_center[1]) * put_on
-            box = (lens_center[0] - cx / zoom, lens_center[1] - cy / zoom,
-                   lens_center[0] + (area_w - cx) / zoom, lens_center[1] + (area_h - cy) / zoom)
-            view = view.resize((area_w, area_h), Image.LANCZOS, box=box)
-            view = Image.blend(view, panel, ease_in_out((put_on - 0.4) / 0.6))
         return view
 
     phone_slot = None
