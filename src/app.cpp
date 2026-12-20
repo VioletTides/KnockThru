@@ -341,7 +341,7 @@ void App::run() {
         if (t >= next_slow_check_ && !slow_check(t)) break;
         if (panel_) {
             bool shown = false;
-            for (const auto& click : panel_->poll(shown)) handle_click(click, t);
+            for (const auto& click : panel_->poll(shown, t)) handle_click(click, t);
             if (shown) {
                 if (!config_.tour_done && !tour_ && !calibrator_) {
                     log("Starting the first-run tour");
@@ -402,14 +402,13 @@ void App::run() {
         draw_panel(t);
         haptics_.update(t);
         // Knocks are judged 50 ms late anyway, and the pose thread keeps sampling every 1 ms.
-        // The open panel, which can show the debug view, and queued buzzes get 5 ms, for steady frames and
-        // pulse spacing.
-        // A view transition gets 1 ms, so each frame lands close to the display's.
         // With no controller tracked, as in standby, no controller knock can start, so 100 ms is enough. A
         // finger knock can, and then the set gets 20 ms, so its action waits no longer than with controllers.
-        const bool busy = (panel_ && panel_->visible()) || haptics_.pending();
-        int step = busy ? 5 : (controllers || (finger && !detector_.sequence().empty())) ? 20 : 100;
-        if (panel_ && panel_->transitioning()) step = 1;
+        // The open panel wakes the loop for its next frame, or every 5 ms while the laser moves on it.
+        // Queued buzzes get 5 ms for pulse spacing.
+        int step = (controllers || (finger && !detector_.sequence().empty())) ? 20 : 100;
+        if (panel_ && panel_->visible()) step = std::min(step, panel_->wait_ms(t));
+        if (haptics_.pending()) step = std::min(step, 5);
         clock_.tick(std::chrono::milliseconds(step));
     }
     app_state_.running = false;

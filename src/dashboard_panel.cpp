@@ -2,6 +2,8 @@
 
 #include "steamvr.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -29,7 +31,7 @@ DashboardPanel::DashboardPanel(const std::filesystem::path& fonts) : panel_(font
 
 DashboardPanel::~DashboardPanel() { vr::VROverlay()->DestroyOverlay(main_); }
 
-std::vector<PanelClick> DashboardPanel::poll(bool& shown) {
+std::vector<PanelClick> DashboardPanel::poll(bool& shown, double now) {
     std::vector<PanelClick> clicks;
 #ifdef KNOCKTHRU_TEST_HOOK
     clicks.swap(test_clicks_);
@@ -49,8 +51,10 @@ std::vector<PanelClick> DashboardPanel::poll(bool& shown) {
         case vr::VREvent_MouseMove:
             hover_ = std::make_pair(x, y);
             dirty_ = true;
+            last_pointer_ = now;
             break;
         case vr::VREvent_MouseButtonUp:
+            last_pointer_ = now;
             if (event.data.mouse.button == vr::VRMouseButton_Left)
                 if (const auto click = panel_.click(x, y)) clicks.push_back(*click);
             dirty_ = true;
@@ -69,16 +73,21 @@ void DashboardPanel::set_bar_icon(bool classic, bool santa_hat) {
     vr::VROverlay()->SetOverlayRaw(thumbnail_, const_cast<std::uint8_t*>(icon.pixels().data()), 256, 256, 4);
 }
 
+double DashboardPanel::interval() const {
+    if (panel_.transitioning()) return frame_;
+    if (panel_.animating()) return 1.0 / 30;
+    return dirty_ ? 0.05 : 0.5;
+}
+
+int DashboardPanel::wait_ms(double now) const {
+    if (now - last_pointer_ < 1) return 5;
+    const double due = last_draw_ + interval() - now;
+    return std::clamp(static_cast<int>(std::ceil(due * 1000)), 1, 20);
+}
+
 void DashboardPanel::draw(const PanelState& state, double now) {
-    double interval = 0.5;
-    if (panel_.transitioning())
-        interval = frame_;
-    else if (panel_.animating())
-        interval = 1.0 / 30;
-    else if (dirty_)
-        interval = 0.05;
     // The main loop wakes on whole milliseconds, so a frame may come up to 1 ms early.
-    if (!visible_ || now - last_draw_ < interval - 0.001) return;
+    if (!visible_ || now - last_draw_ < interval() - 0.001) return;
     last_draw_ = now;
     dirty_ = false;
     const auto& canvas = panel_.render(state, hover_, now);
