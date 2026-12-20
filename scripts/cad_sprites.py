@@ -13,9 +13,9 @@ Needs cadquery, numpy, and opencv-python. The sprites use the logo style: a flat
 light shape, a gap between the controller head and grip, the controls cut out, and
 an accent thumbstick. Each sprite, and the hand icon, also gets cel-shaded copies in
 images/cad/shading/, one per angle the knock animations draw it at. The headset also
-gets a turn from its front to its face side, as frames in images/cad/headset-turn/.
-The pixel sizes below assume the 2048 px render, except in headset_turn(), which
-renders at TURN_SIZE.
+gets a cel-shaded turn from its front to its face side, as frames in
+images/cad/headset-turn/. The pixel sizes below assume the 2048 px render, except in
+headset_turn() and turn_shade(), which work at TURN_SIZE.
 """
 import sys
 from pathlib import Path
@@ -290,7 +290,7 @@ def drop_specks(mask, area=400):
 
 def headset_turn(cad):
     """Renders the headset turning from the front (0 degrees) to the face side (180), one
-    frame every TURN_STEP degrees, into images/cad/headset-turn/.
+    frame every TURN_STEP degrees, into images/cad/headset-turn/, cel-shaded by turn_shade().
 
     Each frame keeps one scale and center, so the frames play as a turn. The visor outline is
     traced once on the front view and the lens outlines once on the face side. Both are lifted
@@ -392,18 +392,19 @@ def headset_turn(cad):
                 rim = project(lens["rim_out"], degrees) & ~project(lens["rim_in"], degrees)
                 body = (body & ~drop_specks(project(lens["hole"], degrees) & clear)) | (rim & clear)
                 glass |= project(lens["glass"], degrees) & clear
-        frames.append((body, glass))
+        frames.append((body, glass, np.where(depth > -1e8, depth * scale, -1e9).astype(np.float32)))
         print(f"  {degrees} degrees", flush=True)
 
     # One crop for every frame, so the headset stays put while it turns.
-    ys, xs = np.nonzero(np.any([b | g for b, g in frames], axis=0))
+    ys, xs = np.nonzero(np.any([b | g for b, g, _ in frames], axis=0))
     box = (slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1))
     folder = OUT / "headset-turn"
     folder.mkdir(parents=True, exist_ok=True)
-    for degrees, (body, glass) in zip(angles, frames):
+    for degrees, (body, glass, depth) in zip(angles, frames):
+        shade, light = turn_shade(body, glass, depth, degrees)
         rgba = np.zeros(body.shape + (4,), np.uint8)
-        rgba[body] = (*INK[::-1], 255)
-        rgba[glass] = (*LENS[::-1], 255)
+        for mask, color in ((body, INK), (body & shade, SHADE), (body & light, HIGHLIGHT), (glass, LENS)):
+            rgba[mask] = (*color[::-1], 255)
         cv2.imwrite(str(folder / f"{degrees:03d}.png"), shrink(rgba[box], TURN_HEIGHT), [cv2.IMWRITE_PNG_COMPRESSION, 9])
     print(f"  wrote {folder}/")
 
@@ -468,10 +469,11 @@ def reach_edges(shade, body, band=7):
     return shade
 
 
-def closed_outline(mask):
-    """The outline with the headset's nose notch filled, so the rims run straight past it."""
+def closed_outline(mask, notch=301):
+    """The outline with the headset's nose notch filled, so the rims run straight past it.
+    notch is the closing disk's size, in pixels."""
     solid = filled(mask)
-    return cv2.morphologyEx(solid.astype(np.uint8), cv2.MORPH_CLOSE, disk(301)).astype(bool) | solid
+    return cv2.morphologyEx(solid.astype(np.uint8), cv2.MORPH_CLOSE, disk(notch)).astype(bool) | solid
 
 
 def visor_surface(depth, visor):
@@ -517,6 +519,45 @@ def headset_shade(body, surface, toward):
     shade = clean((rim | sweep) & visor, visor, close=9, area=2000, sigma=10)
     shade |= clean((rim | across) & frame, frame, close=5, area=1500, sigma=10)
     return reach_edges(shade, body)
+
+
+def fitted_surface(depth, within, degree=3):
+    """A smooth surface fitted to the depth inside a mask, as a polynomial of the given degree.
+    Each refit drops the points far behind the last one, so deep pockets like the lens wells do
+    not pull it in."""
+    n = depth.shape[0]
+    terms = lambda x, y: np.stack([x ** i * y ** j for i in range(degree + 1) for j in range(degree + 1 - i)], -1)
+    ys, xs = np.nonzero(within)
+    pick = np.random.default_rng(0).choice(len(xs), min(len(xs), 40000), replace=False)
+    t = terms((xs[pick] - n / 2) / n, (ys[pick] - n / 2) / n)
+    z = depth[ys[pick], xs[pick]]
+    keep = np.ones(len(z), bool)
+    for _ in range(3):
+        coef, *_ = np.linalg.lstsq(t[keep], z[keep], rcond=None)
+        r = z - t @ coef
+        keep = r > -2.5 * r[keep].std()
+    yy, xx = np.mgrid[0:n, 0:n]
+    return (terms((xx.ravel() - n / 2) / n, (yy.ravel() - n / 2) / n) @ coef).reshape(n, n).astype(np.float32)
+
+
+def turn_shade(body, glass, depth, degrees):
+    """Cel masks for one headset turn frame, shadow and rim light, with the light fixed on
+    screen as in the bakes. depth is in pixels. The sweep comes from a degree 3 surface fitted
+    to the frame's depth, which keeps the shell's broad curve and drops its seams and vents.
+    On the face side the lens wells still bend that fit, so past 90 degrees a dome raised from
+    the outline blends in, which tips each edge toward its own side."""
+    toward = toward_light(0)
+    outline = closed_outline(body | glass, 151)
+    reach = np.sqrt(outline.sum())
+    dome = cv2.GaussianBlur(cv2.distanceTransform(outline.astype(np.uint8), cv2.DIST_L2, 5), (0, 0), reach * 0.08)
+    has = depth > -1e8
+    surface = fitted_surface(depth, body & has) + 1.5 * np.clip((degrees - 90) / 90, 0, 1) * np.sqrt(dome * reach)
+    facing = body & ~shift(outline, -toward * RIM * reach)  # the edge toward the light stays lit
+    sweep = body & (lit(surface, has, 6) < 0.6) & ~facing
+    rim = body & ~shift(outline, toward * RIM * reach)
+    shade = reach_edges(clean(rim | sweep, body, close=5, area=1000, sigma=10), body, band=4)
+    near = body & ~shift(outline, -toward * 0.03 * reach)
+    return shade, near & ~shade
 
 
 def part_shade(body, toward):
