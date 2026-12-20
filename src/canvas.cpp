@@ -105,6 +105,13 @@ void Canvas::clear(Color color) {
     }
 }
 
+namespace {
+
+// std::lround for 0 <= v < 2^29 without the library call. The double sum is exact, so it rounds the same way.
+int round_positive(float v) { return static_cast<int>(static_cast<double>(v) + 0.5); }
+
+} // namespace
+
 void Canvas::blend(int x, int y, Color color, float coverage) {
     if (x < clip_x0_ || y < clip_y0_ || x >= clip_x1_ || y >= clip_y1_ || coverage <= 0) return;
     auto* p = &pixels_[(static_cast<std::size_t>(y) * width_ + x) * 4];
@@ -120,12 +127,12 @@ void Canvas::blend(int x, int y, Color color, float coverage) {
     const float out_a = a + p[3] / 255.0f * (1 - a);
     if (out_a <= 0) return;
     const auto mix = [&](std::uint8_t src, std::uint8_t dst) {
-        return static_cast<std::uint8_t>(std::lround((src * a + dst * (p[3] / 255.0f) * (1 - a)) / out_a));
+        return static_cast<std::uint8_t>(round_positive((src * a + dst * (p[3] / 255.0f) * (1 - a)) / out_a));
     };
     p[0] = mix(color.r, p[0]);
     p[1] = mix(color.g, p[1]);
     p[2] = mix(color.b, p[2]);
-    p[3] = static_cast<std::uint8_t>(std::lround(out_a * 255));
+    p[3] = static_cast<std::uint8_t>(round_positive(out_a * 255));
 }
 
 void Canvas::rounded_rect(Rect rect, float radius, Color color) {
@@ -203,14 +210,22 @@ void Canvas::polygon(const std::vector<std::vector<Point>>& rings, Color color) 
 }
 
 void Canvas::polygon(const Point* points, const std::uint32_t* ring_sizes, std::size_t rings, Color color) {
-    cover(points, ring_sizes, rings, [&](int x, int y, float coverage) { blend(x, y, color, coverage); });
+    // cover() only plots inside the clip, and an opaque colour covering the whole pixel replaces it.
+    std::uint32_t solid;
+    std::memcpy(&solid, &color, 4);
+    cover(points, ring_sizes, rings, [&](int x, int y, float coverage) {
+        if (coverage >= 1 && color.a == 255)
+            std::memcpy(&pixels_[(static_cast<std::size_t>(y) * width_ + x) * 4], &solid, 4);
+        else
+            blend(x, y, color, coverage);
+    });
 }
 
 void Canvas::erase(const std::vector<std::vector<Point>>& rings) {
     const FlatRings flat(rings);
     cover(flat.points.data(), flat.sizes.data(), flat.sizes.size(), [&](int x, int y, float coverage) {
         auto& alpha = pixels_[(static_cast<std::size_t>(y) * width_ + x) * 4 + 3];
-        alpha = static_cast<std::uint8_t>(std::lround(alpha * (1 - coverage)));
+        alpha = static_cast<std::uint8_t>(round_positive(alpha * (1 - coverage)));
     });
 }
 
