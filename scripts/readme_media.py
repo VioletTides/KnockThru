@@ -999,10 +999,15 @@ def knock_kinds():
     width = cell * cells
 
     # The view behind the cards changes as in hero.gif: VR, then translucent after the double,
-    # then opaque after the triple. One wide view runs behind all four cards.
+    # then opaque after the triple. Each card shows the whole view, as the app's knock cards do.
+    view_size = (cell - 20, window - 10)
+
     def backdrop(scene):
-        scene = scene.resize((width, round(scene.height * width / scene.width)), Image.LANCZOS)
-        return scene.crop((0, 300, width, 300 + window - 10))
+        view = ImageOps.fit(scene, view_size, Image.LANCZOS, centering=(0.5, 0.5))
+        strip = Image.new("RGB", (width, view_size[1]), BACKGROUND)
+        for c in range(cells):
+            strip.paste(view, (c * cell + 10, 0))
+        return strip
 
     vr, room = backdrop(aurora_scene()), backdrop(room_scene())
     views = {"off": vr, "translucent": Image.blend(vr, room, 0.5), "opaque": room}
