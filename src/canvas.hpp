@@ -12,6 +12,8 @@ namespace knockthru {
 struct Color {
     std::uint8_t r, g, b, a = 255;
 };
+inline bool operator==(Color x, Color y) { return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a; }
+inline bool operator!=(Color x, Color y) { return !(x == y); }
 
 struct Point {
     float x, y;

@@ -49,29 +49,30 @@ void page_tests() {
     PanelState state;
     for (int i = 12; i > 0; --i)
         state.whats_new.push_back({"1." + std::to_string(i) + ".0", {"Something changed", "Something else"}});
+    state.release_notes = state.whats_new; // Updates lists every version in whats-new.md
     state.update_notice = UpdateNotice{false, "You now have version 1.12.0."};
     Panel panel(KNOCKTHRU_FONTS);
     const auto pages = panel.whats_new_pages(state.whats_new);
     check(pages.size() > 1 && pages[0] == 0, "twelve versions take more than one page");
 
     panel.render(state);
-    const auto clicked = panel.click(590, 466); // What's new, left of OK
+    const auto clicked = panel.click(590, 466); // What's new, left of OK, which opens Updates
     check(clicked && clicked->command == PanelCommand::DismissUpdateNotice, "What's new dismisses the card");
     state.update_notice.reset();
     const auto first = panel.render(state).hash();
-    check(!panel.click(870, 68), "Newer does nothing on the first page");
-    check(panel.click(1060, 68).has_value(), "Older responds on the first page");
+    check(!panel.click(893, 266), "Newer does nothing on the first page");
+    check(panel.click(1075, 266).has_value(), "Older responds on the first page");
     const auto second = panel.render(state).hash();
     check(second != first, "Older shows the next page");
     for (std::size_t i = 2; i < pages.size(); ++i) {
-        panel.click(1060, 68);
+        panel.click(1075, 266);
         panel.render(state);
     }
-    check(!panel.click(1060, 68), "Older does nothing on the last page");
-    panel.click(870, 68);
+    check(!panel.click(1075, 266), "Older does nothing on the last page");
+    panel.click(893, 266);
     panel.render(state);
     for (std::size_t i = 2; i < pages.size(); ++i) {
-        panel.click(870, 68);
+        panel.click(893, 266);
         panel.render(state);
     }
     check(panel.render(state).hash() == first, "Newer steps back to the first page");

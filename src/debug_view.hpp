@@ -44,8 +44,7 @@ struct DebugView {
     std::optional<FeedEntry> last; // the last knock tile
     std::vector<FeedEntry> recent; // the rows under it, newest first, at most 3
     std::vector<Tunable> tunables;
-    std::vector<StatusRow> status_left,
-        status_right; // the Status tab adds the test buttons under the right column
+    std::vector<StatusRow> status; // the Status tab shows 6, 3 a side, above its test buttons
 };
 
 } // namespace knockthru

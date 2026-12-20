@@ -4,12 +4,15 @@ Everyone knocks a little differently. Some people knock hard, and some barely to
 
 ## The walkthrough
 
-![Calibrating a surface knock: pick the kind, read how to knock, knock 10 times while the bars fill, then knock twice to try it and save](../images/calibrate.gif)
+![Calibrating a surface knock: press Calibrate on its row in Knocks, read how to knock, knock 10 times while the bars fill, then knock twice to try it and save](../images/calibrate.gif)
 
-1. **Pick** the kind of knock to calibrate: together, surface, a controller on the headset, or a finger on the headset.
-2. **Learn** how to knock it, then press Start.
-3. **Record** 10 single knocks within 90 s. A ring fills before each one, and one buzz means the knock counted.
-4. **Try** the new thresholds by knocking twice. Save only unlocks once the try works, and the try never switches passthrough.
+Open Knocks and press Calibrate on the row for the kind of knock: together, surface, a controller on the headset, or a finger on the headset.
+
+Each row says where its strength comes from: **Default**, **Calibrated**, or **Manually tuned** (changed in Advanced or in `config.json`).
+
+1. **Learn** how to knock it, then press Start.
+2. **Record** 10 single knocks within 90 s. A ring fills before each one, and one buzz means the knock counted.
+3. **Try** the new thresholds by knocking twice. **Save calibration** only unlocks once the try works, and the try never switches passthrough.
 
 The first 3 s after Start don't count, so your hand coming down from the Start button isn't taken for a knock. After each counted knock, the next one waits 1 s, while the ring fills.
 

@@ -10,6 +10,7 @@
 #include "install.hpp"
 #include "knock_detector.hpp"
 #include "panel.hpp"
+#include "panel_style.hpp"
 #include "perf_overlay.hpp"
 #include "poses.hpp"
 #include "report.hpp"
@@ -111,7 +112,7 @@ private:
 
     bool slow_check(double t); // false when the app should exit
     void handle_click(const PanelClick& click, double t);
-    void set_knock_action(int count, KnockAction action);
+    void set_knock_action(int way, int count, KnockAction action);
     void toggle_kind(KnockKind kind);
     void toggle_finger();
     void toggle_blocked_app();
@@ -149,6 +150,7 @@ private:
     // Reads the settings again. With `keep`, unsaved Tuning numbers stay in the detector. A bad file is
     // skipped, and its error is thrown after the rest load.
     void reload(bool keep = true);
+    void note_calibrated();
     void play_click();
     void prepare_click();
     void start_tour();
@@ -186,6 +188,7 @@ private:
     PoseThread poses_{clock_};
     std::vector<PoseSample> samples_; // kept, so take() never allocates
     PanelState state_;
+    bool santa_day_ = false; // from santa_hat_day, every 2 s
     std::string last_error_; // for the report link
 
     std::future<RoomViewResult> room_view_job_;
@@ -203,6 +206,7 @@ private:
     bool check_is_automatic_ = false; // the daily check, which never shows errors
     std::future<void> install_job_;
     std::optional<Release> latest_; // newer than this version
+    std::vector<VersionNotes> installed_notes_; // this version's whats-new.md
     double restart_started_ = -1; // when knockthru-ctl was asked to restart into the update
 
     double next_slow_check_ = 0;
@@ -249,7 +253,7 @@ App::App() {
     }
 
     // Someone with settings or a calibration already knows KnockThru, so the tour
-    // only shows itself to new users. Settings can replay it.
+    // only shows itself to new users. General can replay it.
     if (!config_.tour_done
         && (fs::exists(user_directory() / "config.json")
             || fs::exists(user_directory() / "calibration.json"))) {
@@ -265,20 +269,25 @@ App::App() {
     if (!startup_error_.empty()) show("A settings file did not load: " + startup_error_, true);
 
     state_.version = kVersion;
+    {
+        std::ifstream notes(install_directory() / "whats-new.md");
+        std::stringstream text;
+        text << notes.rdbuf();
+        installed_notes_ = parse_whats_new(text.str());
+        state_.release_notes = installed_notes_;
+    }
+    note_calibrated();
     if (updated_from_) {
         state_.update = {UpdateStatus::Updated, *updated_from_, ""};
         const auto had = updated_from_->empty() ? "" : " You had version " + *updated_from_ + ".";
         state_.update_notice =
             UpdateNotice{false, std::string("You now have version ") + kVersion + "." + had};
-        std::ifstream notes(install_directory() / "whats-new.md");
-        std::stringstream text;
-        text << notes.rdbuf();
-        state_.whats_new = notes_between(parse_whats_new(text.str()), *updated_from_, kVersion);
+        state_.whats_new = notes_between(state_.release_notes, *updated_from_, kVersion);
     }
 }
 
 // Logs each SteamVR update, the usual cause when Room View control breaks. A newer KnockThru
-// than at the last start means an update ran, from Settings or FrameDrop, and the panel says so.
+// than at the last start means an update ran, from Updates or FrameDrop, and the panel says so.
 void App::note_versions() {
     // A state file without knockthru_version comes from an older KnockThru.
     const bool ran_before = !app_state_.steamvr_version.empty();
@@ -427,7 +436,7 @@ bool App::slow_check(double t) {
     state_.app_key = scene_app_key();
     state_.app_name = app_name(state_.app_key);
     const std::time_t now_time = std::time(nullptr);
-    state_.santa_hat = santa_hat_day(*std::localtime(&now_time));
+    santa_day_ = santa_hat_day(*std::localtime(&now_time));
     // The daily check waits a minute after start, for the Wi-Fi. It fails quietly.
     const auto now_epoch = static_cast<long long>(now_time);
     if (config_.check_updates && t > 60 && !check_job_.valid() && !install_job_.valid()
@@ -480,7 +489,10 @@ void App::handle_click(const PanelClick& click, double t) {
     case PanelCommand::Sounds:
         if (save([&] { save_sounds(!config_.sounds); })) show(config_.sounds ? "Sounds on" : "Sounds off");
         break;
-    case PanelCommand::SetKnockAction: set_knock_action(click.count, click.action); break;
+    case PanelCommand::SetKnockAction: set_knock_action(click.way, click.count, click.action); break;
+    case PanelCommand::SetLogo:
+        if (save([&] { save_logo(click.logo); })) show(std::string("Logo: ") + logo_name(click.logo));
+        break;
     case PanelCommand::Kind: toggle_kind(click.kind); break;
     case PanelCommand::Finger: toggle_finger(); break;
     case PanelCommand::TurnOnKind:
@@ -531,9 +543,13 @@ void App::handle_click(const PanelClick& click, double t) {
     }
 }
 
-void App::set_knock_action(int count, KnockAction action) {
+// `way` is a way_of value, or -1 for every way.
+void App::set_knock_action(int way, int count, KnockAction action) {
     auto actions = config_.knock_actions;
-    actions.set_all(count, action);
+    if (way < 0)
+        actions.set_all(count, action);
+    else
+        actions.set(way, count, action);
     if (save([&] { save_knock_actions(actions); }))
         show(std::string("Knocking ") + count_word(count) + ": " + to_string(action));
 }
@@ -708,7 +724,7 @@ void App::save_calibration(double t) {
         return;
     }
     show("Calibration saved");
-    // The tour's Calibrate step marks its card, so the Saved banner is only for Settings.
+    // The tour's Calibrate step marks its card, so the Saved screen is only for Knocks.
     if (tour_)
         tour_->calibrated[CalibrationTarget{kind, finger}.card()] = true;
     else
@@ -788,15 +804,15 @@ Handled App::handle_knocks(
         return {};
     }
     if (!event) return {};
-    const std::string what =
-        std::string(" (") + sequence_name(*event) + " " + to_string(event->kind, event->finger) + " knock)";
+    const std::string what = std::string(" (") + to_string(event->kind, event->finger) + " knock "
+        + count_word(event->count) + ")";
     if (calibrator_ && calibration_ && calibration_->phase == Phase::Trying) {
         // The try step judges knocks at the new threshold and never switches passthrough.
         const bool passed =
             event->kind == calibrator_->kind() && event->finger == calibrator_->finger() && event->count == 2;
         calibration_->trial_passed = passed;
-        calibration_->trial_heard = std::string("a ") + (event->finger ? "finger" : to_string(event->kind))
-            + " knock " + count_word(event->count);
+        calibration_->trial_heard = std::string("you knock ") + count_word(event->count) + " with "
+            + panel_style::kWayPhrases[way_of(event->kind, event->finger)];
         calibration_->trial_t = t;
         log("Try step heard " + calibration_->trial_heard + (passed ? ": passed" : ": missed"));
         haptics_.buzz(passed ? 1 : 3, t);
@@ -817,7 +833,7 @@ Handled App::handle_knocks(
     }
     // The tour teaches the default actions, whatever Knock actions says.
     const auto action = practicing ? KnockActions::default_for(event->count)
-                                   : config_.knock_actions.get(event->kind, event->count);
+                                   : config_.knock_actions.get(event->kind, event->count, event->finger);
     const bool ran = run_action(action, *event, what, t);
     if (action == KnockAction::None) return {SetOutcome::NoAction, action};
     return {ran ? SetOutcome::Ran : SetOutcome::Failed, action};
@@ -860,8 +876,7 @@ void App::collect_jobs(double t) {
             dashboard_changed_ = true;
             room_view_failed_ = true;
             state_.room_view.reset();
-            state_.room_view_error =
-                "A Steam update moved the Room View button. Update KnockThru in Settings";
+            state_.room_view_error = "A Steam update moved the Room View button. Update KnockThru in Updates";
             if (toggled) {
                 show("Passthrough not changed: Room View button not found", true);
                 haptics_.buzz(3, t);
@@ -873,11 +888,10 @@ void App::collect_jobs(double t) {
             state_.room_view_error = reason.find("debug port") != std::string::npos
                 ? "Turn on CEF Remote Debugging in the Frame's Developer settings"
                 : reason;
+            // The passthrough tile shows the reason, so only a press gets a message too.
             if (toggled) {
                 show("Passthrough not changed: " + reason, true);
                 haptics_.buzz(3, t);
-            } else if (state_.message != reason) {
-                show(reason, true);
             }
         }
     }
@@ -890,6 +904,11 @@ void App::collect_jobs(double t) {
                 latest_ = release;
             else
                 latest_.reset();
+            // What's new lists the ready version's notes above this version's.
+            state_.release_notes = newer ? notes_between(release.whats_new, kVersion, release.version)
+                                         : std::vector<VersionNotes>{};
+            state_.release_notes.insert(
+                state_.release_notes.end(), installed_notes_.begin(), installed_notes_.end());
             // An automatic check that finds nothing leaves the header as it was.
             if (newer || !check_is_automatic_)
                 state_.update = {
@@ -903,7 +922,7 @@ void App::collect_jobs(double t) {
                 log(std::string("Daily update check failed: ") + error.what());
             } else {
                 state_.update = {UpdateStatus::Failed, "", error.what()};
-                show(error.what(), true); // the Settings header says "Check failed"
+                show(error.what(), true); // Updates says "Check failed"
             }
         }
         if (panel_) panel_->invalidate();
@@ -918,7 +937,7 @@ void App::collect_jobs(double t) {
         const auto version = latest_ ? latest_->version : "";
         try {
             install_job_.get();
-            // The Restart button in Settings starts the new version now. Otherwise SteamVR starts it at its
+            // The Restart button in Updates starts the new version now. Otherwise SteamVR starts it at its
             // next launch.
             log("Installed KnockThru " + version);
             state_.update = {UpdateStatus::Installed, version, ""};
@@ -950,7 +969,9 @@ void App::draw_panel(double t) {
     state_.sounds = config_.sounds;
     state_.knock_actions = config_.knock_actions;
     state_.tour = tour_;
-    panel_->set_bar_icon(config_.classic_bar_icon, state_.santa_hat);
+    state_.logo = config_.logo;
+    state_.santa_day = santa_day_;
+    panel_->set_bar_icon(config_.classic_bar_icon, wears_santa_hat(config_.logo, santa_day_));
     state_.enabled = config_.detector.enabled;
     state_.finger = config_.detector.finger;
     state_.app_blocked = config_.blocked_apps.count(state_.app_key) > 0;
@@ -1051,11 +1072,11 @@ void App::fill_debug_view(double t) {
     std::string port_text =
         room_view_ms_ ? std::to_string(std::lround(*room_view_ms_)) + " ms" : "Not read yet";
     if (room_view_failed_) port_text = room_view_ms_ ? "Failed after " + port_text : "Failed";
-    const StatusRow port{"Debug port", port_text, "Switches Room View", room_view_failed_};
+    const StatusRow port{"Debug port", port_text, "Switches passthrough", room_view_failed_};
     const double rate = std::max(d.model.pose_rate(Device::Left, t), d.model.pose_rate(Device::Right, t));
-    view.status_left = {
-        game, passthrough, port, {"Pose rate", std::to_string(std::lround(rate)) + "/s", "", false}};
-    view.status_right = {{"CPU", d.cpu_text, "", false}, {"Battery", d.battery_text, "", false}};
+    view.status = {game, passthrough, port,
+        {"Pose rate", std::to_string(std::lround(rate)) + "/s", "", false}, {"CPU", d.cpu_text, "", false},
+        {"Battery", d.battery_text, "", false}};
 }
 
 // Advanced counts as open while the dashboard shows it. While open, it fills the view at most 30 times a
@@ -1098,10 +1119,11 @@ void App::replay_poses(double t) {
 //   action KIND COUNT        a double (2) or triple (3) knock
 //   snapshot PATH            saves the panel as a PNG
 //   replay PATH FROM TO      plays seconds FROM to TO of a .csv.gz knock recording in place of the live poses
-// `click 460 68` opens Settings and `click 1050 560` presses Advanced. On its warning, `click 900 441` flips
-// "Don't remind me" and `click 812 551` opens. `click X 160` then picks a tab, with X 227 (Live), 600
-// (Tuning), or 973 (Status). Reopens the file for each read, because glibc keeps a stream at end of file once
-// it got there, so an open stream never sees lines added later.
+// KIND is together, surface, headset, or finger. The sidebar items are at x 148: `click 148 Y` with Y 158
+// (Home), 250 (Knocks), 326 (Actions), 418 (General), 494 (Updates), or 586 (Advanced). On the Advanced
+// warning, `click 900 441` flips "Don't remind me" and `click 812 551` opens. `click X 68` then picks a tab,
+// with X 780 (Live), 932 (Tuning), or 1084 (Status). Reopens the file for each read, because glibc keeps a
+// stream at end of file once it got there, so an open stream never sees lines added later.
 void App::run_test_commands(double t, std::deque<Knock>& knocks, std::optional<KnockEvent>& event) {
     std::error_code error;
     const auto size = fs::file_size(test_commands_, error);
@@ -1137,10 +1159,12 @@ void App::run_test_command(
     std::istringstream in(line);
     std::string verb, name;
     in >> verb;
+    // The kind, and whether it is a finger knock.
     const auto kind_of = [&](const std::string& text) {
+        if (text == "finger") return std::pair{KnockKind::Headset, true};
         const auto kind = parse_knock_kind(text);
         if (!kind) throw std::runtime_error("unknown knock kind " + text);
-        return *kind;
+        return std::pair{*kind, false};
     };
     try {
         if (!panel_ && verb != "knock" && verb != "action")
@@ -1158,21 +1182,22 @@ void App::run_test_command(
             const auto command = commands.find(name);
             if (command == commands.end()) throw std::runtime_error("unknown command " + name);
             PanelClick click{command->second};
-            if (std::string kind; in >> kind) click.kind = kind_of(kind);
+            if (std::string kind; in >> kind) std::tie(click.kind, click.finger) = kind_of(kind);
             panel_->test_press(click);
         } else if (verb == "knock") {
             double peak = 0, approach = 0;
             if (!(in >> name >> peak >> approach)) throw std::runtime_error("knock needs KIND PEAK APPROACH");
-            const auto kind = kind_of(name);
+            const auto [kind, finger] = kind_of(name);
             int source = 2; // the right controller, for a surface knock
             if (kind == KnockKind::Together) source = -1;
             if (kind == KnockKind::Headset) source = 0;
-            knocks.push_back(Knock{t, kind, source, {0, 0, 0}, peak, 0, approach});
+            knocks.push_back(Knock{t, kind, source, {0, 0, 0}, peak, 0, approach, finger});
         } else if (verb == "action") {
             int count = 0;
             if (!(in >> name >> count) || (count != 2 && count != 3))
                 throw std::runtime_error("action needs KIND 2 or 3");
-            event = KnockEvent{t, kind_of(name), count};
+            const auto [kind, finger] = kind_of(name);
+            event = KnockEvent{t, kind, count, finger};
         } else if (verb == "replay") {
             std::string path;
             double from = 0, to = 0;
@@ -1250,7 +1275,32 @@ void App::reload(bool keep) {
         if (keep) keep_tuning(next, detector_.config(), saved);
         detector_ = KnockDetector(next);
     }
+    note_calibrated();
     if (!error.empty()) throw std::runtime_error(error);
+}
+
+// Which ways have a calibration and which were tuned by hand, for the Knocks page.
+void App::note_calibrated() {
+    try {
+        auto calibration = load_calibration();
+        for (int card = 0; card < 4; ++card)
+            state_.calibrated[card] =
+                calibration.at(static_cast<KnockKind>(std::min(card, 2)), card == 3).has_value();
+    } catch (const std::exception& error) {
+        state_.calibrated = {}; // the app skips a calibration file it cannot read
+        log(error.what());
+    }
+    // Each way's strength, by card. Advanced saves only the numbers it changed, so a strength from the user's
+    // config.json was set by hand.
+    static constexpr const char* kStrengths[4] = {
+        "confirmed_peak", "controller_peak", "headset_knock_peak", "finger_peak"};
+    const DetectorConfig defaults;
+    for (int card = 0; card < 4; ++card) {
+        const auto source = config_.detector_sources.find(kStrengths[card]);
+        const auto member = detector_member(kStrengths[card]);
+        state_.tuned[card] = !state_.calibrated[card] && source != config_.detector_sources.end()
+            && source->second == Source::User && config_.detector.*member != defaults.*member;
+    }
 }
 
 // SteamVR's dashboard click. Steam already clicks when the Room View button
@@ -1266,14 +1316,8 @@ void App::prepare_click() {
 // A new tour counts kinds calibrated earlier as done, so a replay only asks for the rest.
 void App::start_tour() {
     tour_.emplace();
-    try {
-        auto calibrated = load_calibration();
-        for (const auto kind : {KnockKind::Together, KnockKind::Surface, KnockKind::Headset})
-            tour_->calibrated[static_cast<int>(kind)] = calibrated[kind].has_value();
-        tour_->calibrated[3] = calibrated.finger.has_value();
-    } catch (const std::exception& error) {
-        log(error.what());
-    }
+    note_calibrated();
+    tour_->calibrated = state_.calibrated;
 }
 
 void App::read_room_view() {
@@ -1383,12 +1427,12 @@ void App::start_check() {
         [work = update_work_, cancel = &cancel_downloads_] { return fetch_latest_release(work, cancel); });
 }
 
-// The new files stay in place when a restart fails, so Settings keeps its Restart button.
+// The new files stay in place when a restart fails, so Updates keeps its Restart button.
 void App::restart_failed(const std::string& version) {
     state_.update = {UpdateStatus::Installed, version, ""};
     state_.update_notice = UpdateNotice{true,
         "Version " + version
-            + " is installed, but KnockThru did not restart. Press Restart in Settings to try again, or "
+            + " is installed, but KnockThru did not restart. Press Restart in Updates to try again, or "
               "restart SteamVR."};
 }
 

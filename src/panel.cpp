@@ -4,7 +4,9 @@
 #include "logo_shapes.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <tuple>
 
 namespace knockthru {
 
@@ -17,13 +19,27 @@ Panel::Panel(const std::filesystem::path& fonts)
 }
 
 // Drawing the icon from its outlines is slow, so each size is drawn once and kept.
-const Canvas& Panel::icon(int size) {
-    auto found = icons_.find(size);
+const Canvas& Panel::icon(int size, bool santa_hat) {
+    const auto key = std::make_pair(size, santa_hat);
+    auto found = icons_.find(key);
     if (found == icons_.end()) {
-        found = icons_.emplace(size, Canvas(size, size)).first;
-        draw_icon(found->second, IconStyle::Tile, santa_hat_);
+        found = icons_.emplace(key, Canvas(size, size)).first;
+        draw_icon(found->second, IconStyle::Tile, santa_hat);
     }
     return found->second;
+}
+
+// The sidebar page a card or the Advanced warning draws over.
+Panel::Screen Panel::page_of(Screen screen, Screen warning_from) {
+    switch (screen) {
+    case Screen::ActionList: return Screen::Actions;
+    case Screen::LogoList:
+    case Screen::Reset:
+    case Screen::Report: return Screen::General;
+    case Screen::RestoreDefaults: return Screen::Debug;
+    case Screen::AdvancedWarning: return warning_from;
+    default: return screen;
+    }
 }
 
 bool santa_hat_day(const std::tm& local) {
@@ -61,7 +77,7 @@ void Panel::switch_control(float right, float cy, bool on, bool enabled, float s
 void Panel::button(Rect rect, const std::string& label, std::optional<PanelClick> click,
     std::optional<Screen> go_to, Look look, float size) {
     if (look == Look::Off) {
-        canvas_.rounded_rect(rect, kRadius, kSurfaceHover);
+        canvas_.rounded_rect(rect, kControlRadius, kSurfaceHover);
         canvas_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, size, kDim, Align::Center);
         return;
     }
@@ -73,25 +89,31 @@ void Panel::button(Rect rect, const std::string& label, std::optional<PanelClick
     } else if (look == Look::Primary) {
         fill = hover ? kAccentFillHover : kAccentFill;
     }
-    canvas_.rounded_rect(rect, kRadius, fill);
+    canvas_.rounded_rect(rect, kControlRadius, fill);
     canvas_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, size, ink, Align::Center);
     targets_.push_back({rect, click, go_to});
 }
 
-// A pill track with one segment per name. The selected segment is filled with `raised` and the hovered one
-// lights up. Returns the segments, for the caller's targets.
+// A button's width for `label`: the label with 32 px each side, and at least 170.
+float Panel::button_width(const std::string& label, float min) {
+    return std::max(min, std::ceil(canvas_.measure(bold_, label, kBody)) + 64);
+}
+
+// A track with one segment per name. The selected segment has the selection fill and the hovered one lights
+// up. Returns the segments, for the caller's targets.
 std::vector<Rect> Panel::segments(Rect track, const std::vector<std::string>& names,
     std::optional<int> selected, float size, Color raised) {
-    canvas_.rounded_rect(track, track.h / 2, kSurface);
+    (void)raised;
+    canvas_.rounded_rect(track, kRadius, kSurface);
     const float w = (track.w - 12) / names.size();
     std::vector<Rect> out;
     for (std::size_t i = 0; i < names.size(); ++i) {
         const Rect segment{track.x + 6 + i * w, track.y + 6, w, track.h - 12};
         const bool on = selected == static_cast<int>(i);
         if (on)
-            canvas_.rounded_rect(segment, segment.h / 2, raised);
+            canvas_.rounded_rect(segment, kRadius - 6, kActive);
         else if (hovered(segment))
-            canvas_.rounded_rect(segment, segment.h / 2, kSurfaceHover);
+            canvas_.rounded_rect(segment, kRadius - 6, kSurfaceHover);
         canvas_.text(bold_, names[i], segment.x + segment.w / 2, segment.y + segment.h / 2, size,
             on ? kText : kDim, Align::Center);
         out.push_back(segment);
@@ -99,60 +121,108 @@ std::vector<Rect> Panel::segments(Rect track, const std::vector<std::string>& na
     return out;
 }
 
-float Panel::pill_width(const std::string& label, float padding) {
-    return canvas_.measure(bold_, label, 22) + 2 * padding;
-}
-
-// The Back button and a title, at the top of every screen below Settings or Main.
-void Panel::back_header(const std::string& title, Screen back_to) {
-    button({kMargin, 36, 140, 64}, "Back", std::nullopt, back_to);
-    canvas_.text(bold_, title, kMargin + 172, 68, 38, kText);
-}
-
 void Panel::message(const PanelState& state, float y) {
-    paragraph(regular_, state.message, kMargin, y, 26, 36, kWidth - 2 * kMargin, 2,
+    paragraph(regular_, state.message, kMargin, y, kDetail, kDetailLeading, kWidth - 2 * kMargin, 2,
         state.message_is_error ? kError : kDim);
 }
 
-void Panel::switch_row(Rect rect, std::optional<PanelClick> click, bool on, const std::string& title,
-    const std::string& detail, bool enabled, bool divider, bool small) {
-    if (enabled && hovered(rect)) canvas_.rounded_rect(rect, kRadius, kSurfaceHover);
-    if (divider) canvas_.rounded_rect({rect.x + 24, rect.y, rect.w - 48, 1.5f}, 0, kHairline);
-    // A small row sits under a group title, so its text and switch are a step smaller.
-    const float title_size = small ? 26 : 30, detail_size = small ? 24 : 26;
-    const float title_y = detail.empty() ? rect.y + rect.h / 2 : rect.y + rect.h / 2 - (small ? 15 : 17);
-    canvas_.text(bold_, canvas_.fit(bold_, title, title_size, rect.w - 150), rect.x + 24, title_y, title_size,
-        enabled ? kText : kDim);
+// An error line in the page column, under a sidebar page.
+void Panel::page_message(const PanelState& state, std::optional<float> right) {
+    header_note(state.message, state.message_is_error ? kError : kDim, right);
+}
+
+void Panel::field(Rect rect, Color fill) { canvas_.rounded_rect(rect, kRadius, fill); }
+
+// A title, and under it a dim detail line when there is one, centred on the row.
+void Panel::row_text(
+    Rect rect, const std::string& title, const std::string& detail, bool bold, Color color, float indent) {
+    (void)bold; // every row title is semibold
+    const float cy = rect.y + rect.h / 2, width = rect.w - indent - 150;
+    canvas_.text(bold_, canvas_.fit(bold_, title, kBody, width), rect.x + indent,
+        detail.empty() ? cy : cy - 15, kBody, color);
     if (!detail.empty())
-        canvas_.text(regular_, canvas_.fit(regular_, detail, detail_size, rect.w - 150), rect.x + 24,
-            rect.y + rect.h / 2 + (small ? 18 : 21), detail_size, kDim);
-    switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, on, enabled, small ? 0.8f : 1);
-    if (enabled && click) targets_.push_back({rect, click, std::nullopt});
+        canvas_.text(
+            regular_, canvas_.fit(regular_, detail, kDetail, width), rect.x + indent, cy + 19, kDetail, kDim);
 }
 
-// The "Knock on the headset" title, then an indented small row for each way to knock on it. Each way has
-// its own switch, so finger knocks work with controller knocks on the headset off. Returns the y under the
-// group.
-float Panel::headset_group(Rect title, float row_h, const PanelState& state, bool details, bool enabled) {
-    const bool controller = state.enabled[static_cast<int>(KnockKind::Headset)], finger = state.finger;
-    canvas_.text(bold_, kKindTitles[static_cast<int>(KnockKind::Headset)], title.x + 24,
-        title.y + title.h / 2, 30, enabled ? kText : kDim);
-    const Rect rows[2] = {{title.x + 48, title.y + title.h, title.w - 48, row_h},
-        {title.x + 48, title.y + title.h + row_h, title.w - 48, row_h}};
-    switch_row(rows[0], PanelClick{PanelCommand::Kind, KnockKind::Headset}, controller, kHeadsetWays[0],
-        details ? kHeadsetWaysOnce[0] : "", enabled, false, true);
-    switch_row(rows[1], PanelClick{PanelCommand::Finger}, finger, kHeadsetWays[1],
-        details ? kHeadsetWaysOnce[1] : "", enabled, false, true);
-    return rows[1].y + row_h;
+// A field with a switch at its right. The whole field takes the press.
+void Panel::field_switch(Rect rect, std::optional<PanelClick> click, bool on, const std::string& title,
+    const std::string& detail, bool enabled, bool bold, Color fill) {
+    const bool hover = enabled && click && hovered(rect);
+    if (hover) fill = fill == kActive ? kActiveHover : kSurfaceHover;
+    field(rect, fill);
+    row_text(rect, title, detail, bold, enabled ? kText : kDim);
+    switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, on, enabled, 1);
+    if (enabled && click) targets_.push_back({rect, click});
 }
 
-// A settings row with a title and a button at the right.
-void Panel::button_row(Rect rect, const std::string& title, const std::string& label,
-    std::optional<PanelClick> click, std::optional<Screen> go_to, bool danger, bool divider) {
-    if (divider) canvas_.rounded_rect({rect.x + 24, rect.y, rect.w - 48, 1.5f}, 0, kHairline);
-    canvas_.text(bold_, title, rect.x + 24, rect.y + rect.h / 2, 30, kText);
-    button({rect.x + rect.w - 24 - 170, rect.y + rect.h / 2 - 30, 170, 60}, label, click, go_to,
-        danger ? Look::Danger : Look::Plain);
+// A field with a title and a button at its right.
+void Panel::field_button(Rect rect, const std::string& title, const std::string& label,
+    std::optional<PanelClick> click, std::optional<Screen> go_to, Look look) {
+    field(rect, kSurface);
+    row_text(rect, title, "", false, kText);
+    const float w = button_width(label);
+    button({rect.x + rect.w - kInset - w, rect.y + (rect.h - kButtonHeight) / 2, w, kButtonHeight}, label,
+        click, go_to, look);
+}
+
+// A chevron 14 px across, pointing right or down, centred on (x, cy).
+void Panel::chevron(float x, float cy, bool down) {
+    const float w = 3, a = 7;
+    const std::array<Point, 3> points = down
+        ? std::array<Point, 3>{{{x - a, cy - a / 2}, {x, cy + a / 2}, {x + a, cy - a / 2}}}
+        : std::array<Point, 3>{{{x - a / 2, cy - a}, {x + a / 2, cy}, {x - a / 2, cy + a}}};
+    canvas_.line(points[0], points[1], w, kDim);
+    canvas_.line(points[1], points[2], w, kDim);
+    for (const auto& point : points) canvas_.circle(point.x, point.y, w / 2, kDim);
+}
+
+// A raised cell with a value and a down chevron, which opens a list. The caller adds the target.
+void Panel::picker(Rect rect, const std::string& value, bool dim) {
+    canvas_.rounded_rect(rect, kControlRadius, hovered(rect) ? kRaisedHover : kRaised);
+    const float cy = rect.y + rect.h / 2;
+    canvas_.text(dim ? regular_ : bold_, canvas_.fit(bold_, value, kDetail, rect.w - 18 - 50), rect.x + 18,
+        cy, kDetail, dim ? kDim : kText);
+    chevron(rect.x + rect.w - 34, cy, true);
+}
+
+// Steam's centred list over the page: a title, one item per name, then Cancel. The selected item is lit with
+// a check, and the default says so. `indent` leaves room left of the names. An item with a detail shows it
+// dim under its name. Returns the items, for the caller's targets.
+std::vector<Rect> Panel::list_card(const std::string& title, const std::vector<std::string>& items,
+    std::optional<int> selected, std::optional<int> fallback, Screen close, float indent,
+    const std::vector<std::string>& details) {
+    scrim();
+    const float n = static_cast<float>(items.size()), w = 560, x = (kWidth - w) / 2;
+    const float h = 72 + n * 76 + 17 + 76 + 8, y = (kHeight - h) / 2;
+    canvas_.rounded_rect({x, y, w, h}, kRadius, kSurface);
+    canvas_.text(bold_, title, x + kInset, y + 40, kHeading, kText);
+    std::vector<Rect> out;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        const Rect item{x + 8, y + 72 + i * 76, w - 16, 68};
+        const float cy = item.y + item.h / 2;
+        const bool on = selected == static_cast<int>(i);
+        if (on)
+            canvas_.rounded_rect(item, kControlRadius, kActive);
+        else if (hovered(item))
+            canvas_.rounded_rect(item, kControlRadius, kSurfaceHover);
+        const bool detail = i < details.size() && !details[i].empty();
+        const float name_y = detail ? cy - 14 : cy;
+        canvas_.text(bold_, items[i], x + indent, name_y, kBody, kText);
+        if (fallback == static_cast<int>(i))
+            canvas_.text(regular_, "(default)", x + indent + canvas_.measure(bold_, items[i], kBody) + 10,
+                name_y, kDetail, kDim);
+        if (detail) canvas_.text(regular_, details[i], x + indent, cy + 18, kDetail, kDim);
+        if (on) check_mark(x + w - 40, cy, 20, 1);
+        out.push_back(item);
+    }
+    const float line = y + 72 + n * 76 + 8;
+    canvas_.rounded_rect({x + 24, line, w - 48, 1.5f}, 0, kHairline);
+    const Rect cancel{x + 8, line + 9, w - 16, 68};
+    if (hovered(cancel)) canvas_.rounded_rect(cancel, kControlRadius, kSurfaceHover);
+    canvas_.text(bold_, "Cancel", x + kInset, cancel.y + cancel.h / 2, kBody, kText);
+    targets_.push_back({cancel, std::nullopt, close});
+    return out;
 }
 
 // One bar per step at the top right. Steps up to `current` (from 1) are filled.
@@ -160,7 +230,7 @@ void Panel::steps(int current, int total) {
     const float w = 44, gap = 10, right = kWidth - kMargin, y = 64;
     const float left = right - total * w - (total - 1) * gap;
     canvas_.text(regular_, "Step " + std::to_string(current) + " of " + std::to_string(total), left - 20,
-        y + 4, 24, kDim, Align::Right);
+        y + 4, kDetail, kDim, Align::Right);
     for (int i = 0; i < total; ++i)
         canvas_.rounded_rect({left + i * (w + gap), y, w, 8}, 4, i < current ? kAccent : kRaised);
 }
@@ -179,25 +249,23 @@ void Panel::check_mark(float cx, float cy, float radius, float pop, std::optiona
 
 // A button that fills from the left with a blue tint as `progress` goes from 0 to 1. It takes no clicks.
 void Panel::progress_button(Rect rect, const std::string& label, float progress) {
-    canvas_.rounded_rect(rect, kRadius, kRaised);
+    canvas_.rounded_rect(rect, kControlRadius, kRaised);
     // The button's outline with every point right of the fill's edge pulled back to it. The outline
     // is convex, so this is the button shape cut off at the edge.
-    const float edge = rect.x + rect.w * std::clamp(progress, 0.0f, 1.0f);
+    const float edge = rect.x + rect.w * std::clamp(progress, 0.0f, 1.0f), r = kControlRadius;
     if (edge > rect.x) {
         std::vector<Point> outline;
         const std::array<std::array<float, 3>, 4> corners{
-            {{rect.x + rect.w - kRadius, rect.y + kRadius, -anim::kPi / 2},
-                {rect.x + rect.w - kRadius, rect.y + rect.h - kRadius, 0},
-                {rect.x + kRadius, rect.y + rect.h - kRadius, anim::kPi / 2},
-                {rect.x + kRadius, rect.y + kRadius, anim::kPi}}};
+            {{rect.x + rect.w - r, rect.y + r, -anim::kPi / 2}, {rect.x + rect.w - r, rect.y + rect.h - r, 0},
+                {rect.x + r, rect.y + rect.h - r, anim::kPi / 2}, {rect.x + r, rect.y + r, anim::kPi}}};
         for (const auto& [cx, cy, start] : corners)
             for (int i = 0; i <= 8; ++i) {
                 const float a = start + anim::kPi / 2 * static_cast<float>(i) / 8;
-                outline.push_back({std::min(cx + kRadius * std::cos(a), edge), cy + kRadius * std::sin(a)});
+                outline.push_back({std::min(cx + r * std::cos(a), edge), cy + r * std::sin(a)});
             }
         canvas_.polygon({outline}, Color{kAccent.r, kAccent.g, kAccent.b, 110});
     }
-    canvas_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, 28, kText, Align::Center);
+    canvas_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, kBody, kText, Align::Center);
 }
 
 // Steam's alert mark from its Settings icon, a tapered bar over a dot, centered on (cx, cy).
@@ -214,26 +282,30 @@ const Canvas& Panel::render(
     const PanelState& state, std::optional<std::pair<float, float>> hover, double now) {
     hover_ = hover;
     now_ = now;
-    if (santa_hat_ != state.santa_hat) {
-        santa_hat_ = state.santa_hat;
-        icons_.clear();
-    }
     targets_.clear();
     canvas_ = background_;
     const auto& calibration = state.calibration;
-    if (calibration) {
-        saved_dismissed_ = false;
-    } else if (was_calibrating_) {
-        screen_ = Screen::Pick; // canceled or saved
+    if (!calibration && was_calibrating_) {
+        // Canceled, timed out, or saved. The tour shows its own marks, so Saved is only for Knocks.
+        if (state.tour) {
+            screen_ = Screen::Home;
+        } else if (state.calibration_saved) {
+            saved_ = *state.calibration_saved;
+            screen_ = Screen::Saved;
+        } else {
+            screen_ = Screen::Knocks;
+        }
     }
     was_calibrating_ = calibration.has_value();
-    if ((screen_ == Screen::AdvancedWarning || debug_open()) && !state.debug) screen_ = Screen::Settings;
-    if (state.tour.has_value() != was_touring_) screen_ = Screen::Main; // started, finished, or skipped
+    if ((screen_ == Screen::AdvancedWarning || debug_open()) && !state.debug) screen_ = Screen::Home;
+    if (state.tour.has_value() != was_touring_) screen_ = Screen::Home; // started, finished, or skipped
     was_touring_ = state.tour.has_value();
     // The tour's Calibrate step hands over to the Learn screen, whose Back returns to the tour.
     const bool tour_on_screen = state.tour && screen_ != Screen::Learn;
 
-    Screen view = screen_ == Screen::SkipTour ? Screen::Learn : screen_;
+    // Every sidebar page and its cards share one view, so switching pages does not rise. Saved stays on the
+    // Try it screen.
+    Screen view = screen_;
     std::optional<TourView::Step> tour_step;
     if (calibration) {
         using Phase = CalibrationView::Phase;
@@ -247,52 +319,49 @@ const Canvas& Panel::render(
         tour_step = state.tour->step;
         tour_screen(state, *state.tour);
         if (screen_ == Screen::SkipTour)
-            confirm_card("Skip the tour?", "You can replay it any time from Settings", "Keep going",
-                Screen::Main, "Skip tour", PanelClick{PanelCommand::TourSkip}, Screen::Main, false, true);
-    } else if (screen_ == Screen::Main) {
-        main_screen(state);
-    } else if (screen_ == Screen::Settings) {
-        settings_screen(state);
-    } else if (screen_ == Screen::Reset) {
-        settings_screen(state);
-        confirm_card("Reset KnockThru?",
-            "This deletes your settings, blocked games, and calibration. The tour starts again afterward.",
-            "Cancel", Screen::Settings, "Reset", PanelClick{PanelCommand::FactoryReset}, Screen::Main, true);
-    } else if (screen_ == Screen::Report) {
-        settings_screen(state);
-        report_card(state);
-    } else if (screen_ == Screen::Pick) {
-        pick_screen(state);
-    } else if (screen_ == Screen::Actions) {
-        actions_screen(state);
-    } else if (screen_ == Screen::AdvancedWarning) {
-        settings_screen(state);
-        advanced_warning();
-    } else if (screen_ == Screen::Debug) {
-        debug_screen(state);
-    } else if (screen_ == Screen::WhatsNew) {
-        whats_new_screen(state);
-    } else if (screen_ == Screen::RestoreDefaults) {
-        debug_screen(state);
-        confirm_card("Restore defaults?",
-            "Every knock number goes back to the default. Calibrate again afterward.", "Cancel",
-            Screen::Debug, "Restore", PanelClick{PanelCommand::RestoreDefaults}, Screen::Debug, true);
-    } else {
+            confirm_card("Skip the tour?", "You can replay it any time from General", "Keep going",
+                Screen::Home, "Skip tour", PanelClick{PanelCommand::TourSkip}, Screen::Home, false, true);
+    } else if (screen_ == Screen::Learn) {
         learn_screen(state);
+    } else if (screen_ == Screen::Saved) {
+        view = Screen::Try;
+        saved_screen(state);
+    } else {
+        const Screen page = page_of(screen_, warning_from_);
+        view = Screen::Home;
+        sidebar(state, page);
+        switch (page) {
+        case Screen::Knocks: knocks_page(state); break;
+        case Screen::Actions: actions_page(state); break;
+        case Screen::General: general_page(state); break;
+        case Screen::Updates: updates_page(state); break;
+        case Screen::Debug: debug_screen(state); break;
+        default: home_page(state); break;
+        }
+        switch (screen_) {
+        case Screen::ActionList: action_list(state); break;
+        case Screen::LogoList: logo_list(state); break;
+        case Screen::Reset:
+            confirm_card("Reset KnockThru?",
+                "This deletes your settings, blocked games, and calibration. The tour starts again "
+                "afterward.",
+                "Cancel", Screen::General, "Reset", PanelClick{PanelCommand::FactoryReset}, Screen::Home,
+                true);
+            break;
+        case Screen::Report: report_card(state); break;
+        case Screen::AdvancedWarning: advanced_warning(); break;
+        case Screen::RestoreDefaults:
+            confirm_card("Restore defaults?",
+                "Every knock number goes back to the default. Calibrate again afterward.", "Cancel",
+                Screen::Debug, "Restore", PanelClick{PanelCommand::RestoreDefaults}, Screen::Debug, true);
+            break;
+        default: break;
+        }
     }
     if (state.update_notice && !calibration && !tour_on_screen) update_card(state);
 
     // A new view rises into place. The first render has nothing to move from.
-    // A card appears over its screen in place, so only the other views rise.
-    const auto screen_below = [](std::optional<Screen> v) -> std::optional<Screen> {
-        if (v == Screen::Reset || v == Screen::Report || v == Screen::AdvancedWarning)
-            return Screen::Settings;
-        if (v == Screen::RestoreDefaults) return Screen::Debug;
-        return std::nullopt;
-    };
-    const bool overlay = view_ && (screen_below(view) == *view_ || screen_below(*view_) == view);
-    if ((view_ && *view_ != view && !overlay) || (tour_step && tour_step_ && *tour_step_ != *tour_step))
-        view_t_ = now;
+    if ((view_ && *view_ != view) || (tour_step && tour_step_ && *tour_step_ != *tour_step)) view_t_ = now;
     view_ = view;
     tour_step_ = tour_step;
     const float entering = static_cast<float>((now - view_t_) / 0.3);
@@ -303,9 +372,9 @@ const Canvas& Panel::render(
             anim::ease_out(entering));
     }
     transitioning_ = entering < 1;
-    animating_ = view == Screen::Pick || view == Screen::Learn || view == Screen::Record
-        || view == Screen::Try || view == Screen::Tour || view == Screen::Debug
-        || view == Screen::RestoreDefaults || entering < 1;
+    // The knock pictures loop on these, and the Live graph moves.
+    animating_ = view == Screen::Learn || view == Screen::Record || view == Screen::Try
+        || view == Screen::Tour || debug_open() || entering < 1;
     return canvas_;
 }
 
@@ -313,15 +382,22 @@ std::optional<PanelClick> Panel::click(float x, float y) {
     for (const auto& target : targets_) {
         if (!target.rect.contains(x, y)) continue;
         if (target.go_to) {
-            // Leaving the calibration screens hides the Saved banner.
-            if (screen_ == Screen::Pick && *target.go_to == Screen::Settings) saved_dismissed_ = true;
+            const Screen from = screen_;
             screen_ = *target.go_to;
-            if (screen_ == Screen::AdvancedWarning) dont_remind_ = false;
-            if (screen_ == Screen::WhatsNew) whats_new_page_ = 0;
+            if (screen_ == Screen::AdvancedWarning) {
+                warning_from_ = page_of(from, warning_from_);
+                dont_remind_ = false;
+            }
+            if (screen_ == Screen::Updates && from != Screen::Updates) whats_new_page_ = 0;
             if (target.learn) learn_ = *target.learn;
         }
+        if (target.cell) std::tie(list_way_, list_count_) = *target.cell;
         if (target.tab) debug_tab_ = *target.tab;
-        if (target.all_settings) debug_all_ = *target.all_settings;
+        if (target.all_settings) {
+            debug_all_ = *target.all_settings;
+            debug_page_ = 0;
+        }
+        if (target.debug_page) debug_page_ = *target.debug_page;
         if (target.dont_remind) dont_remind_ = *target.dont_remind;
         if (target.page) whats_new_page_ = *target.page;
         return target.click ? target.click : PanelClick{PanelCommand::Navigate};

@@ -206,10 +206,10 @@ int main(int argc, char** argv) {
 
         if (command == "--run") return run_app();
         // SteamVR starts the resident app with STEAMVR_APPKEY set to KnockThru's key.
-        // A command the app starts, like Restart in Settings, inherits it, and SteamVR
+        // A command the app starts, like Restart in Updates, inherits it, and SteamVR
         // would then take the command for KnockThru itself.
         ::unsetenv("STEAMVR_APPKEY");
-        // Restart in Settings runs --install with no terminal, so its errors go to the log.
+        // Restart in Updates runs --install with no terminal, so its errors go to the log.
         if (command == "--install" || command == "--update") open_log();
         if (purge && command != "--uninstall")
             throw std::runtime_error("--purge only works with --uninstall");

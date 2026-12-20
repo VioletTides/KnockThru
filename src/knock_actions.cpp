@@ -22,22 +22,30 @@ const char* count_word(int count) { return count == 2 ? "twice" : "thrice"; }
 
 KnockAction KnockActions::default_for(int count) { return kDefaults[count - 2]; }
 
-KnockAction KnockActions::get(KnockKind kind, int count) const {
-    return count == 2 || count == 3 ? table_[static_cast<int>(kind)][count - 2] : KnockAction::None;
+KnockAction KnockActions::get(int way, int count) const {
+    return (count == 2 || count == 3) && way >= 0 && way < kWays ? table_[way][count - 2] : KnockAction::None;
 }
 
-void KnockActions::set(KnockKind kind, int count, KnockAction action) {
-    if (count == 2 || count == 3) table_[static_cast<int>(kind)][count - 2] = action;
+void KnockActions::set(int way, int count, KnockAction action) {
+    if ((count == 2 || count == 3) && way >= 0 && way < kWays) table_[way][count - 2] = action;
+}
+
+KnockAction KnockActions::get(KnockKind kind, int count, bool finger) const {
+    return get(way_of(kind, finger), count);
+}
+
+void KnockActions::set(KnockKind kind, int count, KnockAction action, bool finger) {
+    set(way_of(kind, finger), count, action);
 }
 
 void KnockActions::set_all(int count, KnockAction action) {
-    for (int k = 0; k < 3; ++k) set(static_cast<KnockKind>(k), count, action);
+    for (int way = 0; way < kWays; ++way) set(way, count, action);
 }
 
 std::optional<KnockAction> KnockActions::shared(int count) const {
-    const auto first = get(KnockKind::Together, count);
-    for (const auto kind : {KnockKind::Surface, KnockKind::Headset})
-        if (get(kind, count) != first) return std::nullopt;
+    const auto first = get(0, count);
+    for (int way = 1; way < kWays; ++way)
+        if (get(way, count) != first) return std::nullopt;
     return first;
 }
 

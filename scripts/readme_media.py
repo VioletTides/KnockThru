@@ -830,7 +830,7 @@ def report_gif(panel_dir):
     width = 640
     scale = width / 1200
     cuts, clicks, pointer, frames = load_walkthrough(panel_dir / "report", width)
-    report_click = clicks[-2]
+    report_click = clicks[1]  # General, then Report
     card = Image.open(panel_dir / "readme-report.png").convert("RGBA")
     flat = Image.new("RGB", card.size, BACKGROUND)
     flat.paste(card, mask=card)

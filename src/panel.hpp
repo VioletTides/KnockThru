@@ -4,6 +4,7 @@
 #include "debug_view.hpp"
 #include "knock_actions.hpp"
 #include "knock_detector.hpp"
+#include "logo.hpp"
 #include "update.hpp"
 
 #include <array>
@@ -22,7 +23,11 @@ namespace knockthru {
 struct CalibrationTarget {
     KnockKind kind = KnockKind::Together;
     bool finger = false;
-    int card() const { return finger ? 3 : static_cast<int>(kind); } // the kinds, then finger knocks
+    int card() const { return way_of(kind, finger); }
+    static CalibrationTarget of_way(int way) {
+        return way < 3 ? CalibrationTarget{static_cast<KnockKind>(way)}
+                       : CalibrationTarget{KnockKind::Headset, true};
+    }
 };
 
 struct CalibrationView {
@@ -91,7 +96,7 @@ struct PanelState {
     // The name of the app in front, or its key when SteamVR gives no name.
     std::string game_name() const { return app_name.empty() ? app_key : app_name; }
     bool app_blocked = false;
-    const DebugView* debug = nullptr; // what Advanced in Settings shows
+    const DebugView* debug = nullptr; // what Advanced shows
     bool advanced_warning_off = false; // Advanced opens without its warning
     std::optional<CalibrationView> calibration;
     std::optional<TourView> tour;
@@ -101,6 +106,10 @@ struct PanelState {
     float update_progress = 0;
     std::optional<UpdateNotice> update_notice; // covers every screen until OK
     std::vector<VersionNotes> whats_new; // since the version before an update, newest first
+    std::vector<VersionNotes>
+        release_notes; // for Updates, newest first: a ready update's versions, then this one's whats-new.md
+    std::array<bool, 4> calibrated{}; // by CalibrationTarget::card()
+    std::array<bool, 4> tuned{}; // by card: a strength set by hand in config.json, and no calibration
     std::string report_url; // the QR code's link
     bool report_full = false; // report_url is the headset's page, not the bare GitHub form
     std::string report_saved;
@@ -110,7 +119,10 @@ struct PanelState {
     bool recorded = false;
     std::string message;
     bool message_is_error = false;
-    bool santa_hat = false; // the logo wears a hat, from santa_hat_day
+    Logo logo = Logo::Automatic; // the choice in General
+    bool santa_day = false; // from santa_hat_day. Automatic wears the hat then.
+
+    bool way_on(int way) const { return way < 3 ? enabled[way] : finger; } // way is from way_of
 };
 
 // True from December 20 to January 1, when the logo wears a Santa hat.
@@ -148,7 +160,8 @@ enum class PanelCommand {
     CloseReport,
     SaveReport, // to the home folder
     RecordKnocks,
-    SetKnockAction, // sets every kind at once
+    SetKnockAction, // for one way, or every way when PanelClick::way is -1
+    SetLogo,
     TuneDown, // the detector number at PanelClick::tunable, one step
     TuneUp,
     UndoTuning,
@@ -164,7 +177,9 @@ struct PanelClick {
     KnockKind kind = KnockKind::Together; // for Kind, Calibrate, and TurnOnKind
     bool finger = false; // for Calibrate and TurnOnKind: finger knocks on the headset
     int count = 0; // for SetKnockAction
+    int way = -1; // for SetKnockAction: a way_of value, or -1 for every way
     KnockAction action = KnockAction::None;
+    Logo logo = Logo::Automatic; // for SetLogo
     int tunable = 0; // for TuneDown and TuneUp
 };
 
@@ -192,30 +207,34 @@ public:
     // Fills a square canvas. The bar styles leave wider gaps, for the bar's small size.
     static void draw_icon(Canvas& canvas, IconStyle style = IconStyle::Tile, bool santa_hat = false);
 
-    // The first version on each What's new page.
+    // The first version on each What's new page, in Updates.
     std::vector<std::size_t> whats_new_pages(const std::vector<VersionNotes>& versions);
     // Empty when every note fits in two lines and every version fits on one page, else what does not fit.
     std::string whats_new_overflow(const std::vector<VersionNotes>& versions);
 
 private:
-    // What is on screen. Record, Try, and Tour mark the calibration phases and the tour for
-    // transitions, and screen_ never holds them.
+    // What is on screen. The first six are the sidebar's pages. The cards after them draw over a page.
+    // Learn, SkipTour, and Saved fill the panel. Record, Try, and Tour mark the calibration phases and
+    // the tour for transitions, and screen_ never holds them.
     enum class Screen {
-        Main,
-        Settings,
+        Home,
+        Knocks,
+        Actions,
+        General,
+        Updates,
+        Debug,
+        ActionList,
+        LogoList,
         Reset,
         Report,
-        Pick,
+        AdvancedWarning,
+        RestoreDefaults,
         Learn,
         SkipTour,
+        Saved,
         Record,
         Try,
-        Tour,
-        Actions,
-        AdvancedWarning,
-        Debug,
-        RestoreDefaults,
-        WhatsNew
+        Tour
     };
     enum class DebugTab { Live, Tuning, Status };
     // How a button looks. Danger has a red label, PrimaryDanger is filled red, and Off takes no clicks.
@@ -229,17 +248,24 @@ private:
         std::optional<bool> all_settings = {};
         std::optional<bool> dont_remind = {};
         std::optional<int> page = {}; // on What's new
+        std::optional<std::pair<int, int>> cell =
+            {}; // an Actions cell: the way (-1 for every way), the count
+        std::optional<int> debug_page = {}; // of All settings
     };
 
     Font bold_, regular_;
     Canvas canvas_, scratch_, background_;
-    Screen screen_ = Screen::Main;
+    Screen screen_ = Screen::Home;
+    Screen warning_from_ = Screen::Home; // the page under the Advanced warning
     CalibrationTarget learn_;
+    CalibrationTarget saved_; // what the Saved screen shows
+    int list_way_ = -1, list_count_ = 2; // the Actions cell the list sets
     DebugTab debug_tab_ = DebugTab::Live;
+    float title_end_ = 0; // where the last page title ends, for header_note
     bool debug_all_ = false; // the Tuning tab shows every detector number
+    int debug_page_ = 0; // of All settings
     bool dont_remind_ = false; // the switch on the Advanced warning
     int whats_new_page_ = 0;
-    bool saved_dismissed_ = false;
     bool was_calibrating_ = false;
     bool was_touring_ = false;
     std::vector<Target> targets_;
@@ -250,26 +276,48 @@ private:
     std::optional<Screen> view_;
     std::optional<TourView::Step> tour_step_;
     double view_t_ = 0;
-    std::map<int, Canvas> icons_;
-    bool santa_hat_ = false; // what icons_ holds
+    std::map<std::pair<int, bool>, Canvas> icons_; // by size and Santa hat
 
-    const Canvas& icon(int size);
+    const Canvas& icon(int size, bool santa_hat);
+    static Screen page_of(Screen screen, Screen warning_from);
     bool hovered(Rect rect) const;
     float paragraph(Font& font, const std::string& text, float x, float y, float size, float leading,
         float width, int max_lines, Color color);
-    void back_header(const std::string& title, Screen back_to);
-    void main_screen(const PanelState& state);
-    bool calibrate_cards(const PanelState& state, float card_h, const TourView* tour);
-    void pick_screen(const PanelState& state);
+    void calibration_header(const std::string& label, std::optional<PanelClick> click,
+        std::optional<Screen> go_to, const std::string& title, int step, bool tour);
+    void sidebar(const PanelState& state, Screen open);
+    void glyph(Screen page, float x, float cy, Color color, Color behind);
+    void field(Rect rect, Color fill);
+    void row_text(Rect rect, const std::string& title, const std::string& detail, bool bold, Color color,
+        float indent = 24);
+    void field_switch(Rect rect, std::optional<PanelClick> click, bool on, const std::string& title,
+        const std::string& detail, bool enabled, bool bold, Color fill);
+    void field_button(Rect rect, const std::string& title, const std::string& label,
+        std::optional<PanelClick> click, std::optional<Screen> go_to, Look look = Look::Plain);
+    void picker(Rect rect, const std::string& value, bool dim);
+    std::vector<Rect> list_card(const std::string& title, const std::vector<std::string>& items,
+        std::optional<int> selected, std::optional<int> fallback, Screen close, float indent = 24,
+        const std::vector<std::string>& details = {});
+    void home_page(const PanelState& state);
+    void knocks_page(const PanelState& state);
+    void general_page(const PanelState& state);
+    void updates_page(const PanelState& state);
+    void page_message(const PanelState& state, std::optional<float> right = std::nullopt);
+    void footer_note(const std::string& text);
+    void note(const std::string& text, Color color, float x, float right, float cy);
+    void header_note(const std::string& text, Color color, std::optional<float> right = std::nullopt);
+    void calibrate_cards(const PanelState& state, const TourView& tour);
     void learn_screen(const PanelState& state);
+    void saved_screen(const PanelState& state);
+    void try_layout(CalibrationTarget target, bool saved, bool tour);
     void record_screen(const PanelState& state, const CalibrationView& view);
     void try_screen(const PanelState& state, const CalibrationView& view);
     void tour_screen(const PanelState& state, const TourView& tour);
     void tour_knock_step(const PanelState& state, const TourView& tour);
-    void tour_buttons(bool first, bool last, bool complete);
+    void tour_buttons(bool first, bool last, Look next);
     Rect confirm_card(const std::string& title, const std::string& text, const std::string& cancel,
         Screen cancel_to, const std::string& confirm, std::optional<PanelClick> confirm_click,
-        Screen confirm_to, bool danger, bool cancel_primary = false, float height = 390, int max_lines = 3);
+        Screen confirm_to, bool danger, bool cancel_primary = false, int max_lines = 3, float extra = 0);
     void steps(int current, int total);
     void check_mark(float cx, float cy, float radius, float pop, std::optional<Color> fill = std::nullopt);
     void knock_scene(KnockKind kind, Rect box, float t, int knocks, bool finger = false);
@@ -277,45 +325,36 @@ private:
         KnockKind kind, Rect box, float t, int knocks, bool finger = false, std::string title = {});
     void listening(Rect status);
     void scrim();
-    void settings_screen(const PanelState& state);
-    void actions_screen(const PanelState& state);
-    void action_list(Rect rect, const PanelState& state, int count);
-    void update_control(const PanelState& state);
+    void actions_page(const PanelState& state);
+    void action_list(const PanelState& state);
+    void logo_list(const PanelState& state);
     void report_card(const PanelState& state);
     void advanced_warning();
     void update_card(const PanelState& state);
     std::vector<std::string> note_lines(const std::string& note, float width);
     float notes_height(const VersionNotes& version, float width);
     float bullets(const std::vector<std::string>& notes, float x, float y, float width);
-    void whats_new_screen(const PanelState& state);
+    void whats_new(const PanelState& state);
     void alert_mark(float cx, float cy, float scale, Color color);
     void progress_button(Rect rect, const std::string& label, float progress);
-    void knocks_row(Rect rect, const PanelState& state);
     void passthrough_tile(Rect rect, const PanelState& state);
     void style_control(Rect rect, const PanelState& state);
-    void switch_row(Rect rect, std::optional<PanelClick> click, bool on, const std::string& title,
-        const std::string& detail, bool enabled, bool divider, bool small = false);
-    float headset_group(Rect title, float row_h, const PanelState& state, bool details, bool enabled);
-    void button_row(Rect rect, const std::string& title, const std::string& label,
-        std::optional<PanelClick> click, std::optional<Screen> go_to, bool danger, bool divider = true);
+    void chevron(float x, float cy, bool down);
     void button(Rect rect, const std::string& label, std::optional<PanelClick> click,
         std::optional<Screen> go_to, Look look = Look::Plain, float size = 28);
+    float button_width(const std::string& label, float min = 170); // 170 is kButtonWidth
+    void page_title(const std::string& title);
+    void stepper(float right, float cy, const std::string& value, Color ink, int index);
     std::vector<Rect> segments(Rect track, const std::vector<std::string>& names, std::optional<int> selected,
         float size, Color raised);
-    float pill_width(const std::string& label, float padding);
     void debug_screen(const PanelState& state);
-    void debug_live(const DebugView& view, Rect area);
-    void debug_tuning(const DebugView& view, Rect area);
-    void debug_stepper(Rect rect, const Tunable& tunable, int index);
+    void debug_live(const DebugView& view);
+    void debug_tuning(const DebugView& view);
+    void tuning_row(Rect rect, const Tunable& tunable, int index, bool divider);
     void debug_footer(const DebugView& view, Rect rect);
-    void debug_status(const DebugView& view, Rect area);
+    void debug_status(const DebugView& view);
     void debug_graph(Rect rect, const DebugView& view);
     void set_dots(float x, float cy, float radius, int filled);
-    void list_card(Rect rect, int rows, float row_height = 80, float heading = 0);
-    void list_row(
-        Rect rect, const std::string& label, const std::string& detail, float reserve, bool hover_fill);
-    void value_row(Rect rect, const std::string& label, const std::string& detail, const std::string& value,
-        Color color);
     void feed_rows(Rect rect, const std::vector<FeedEntry>& entries);
     void switch_control(float right, float cy, bool on, bool enabled, float scale);
     void message(const PanelState& state, float y);

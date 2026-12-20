@@ -13,20 +13,21 @@ namespace knockthru {
 constexpr const char* kLatestManifestUrl =
     "https://github.com/VioletTides/KnockThru/releases/latest/download/knockthru.framedrop.json";
 
-struct Release {
-    std::string version; // from the ZIP name, knockthru-X.Y.Z-linux-arm64.zip
-    std::string url;
-    std::string sha256;
-};
-
-// Compares number by number, like strcmp: 0.2.0 < 0.10.1-rc1 < 0.10.1.
-int compare_versions(const std::string& a, const std::string& b);
-
 // One version's entry in whats-new.md.
 struct VersionNotes {
     std::string version;
     std::vector<std::string> notes;
 };
+
+struct Release {
+    std::string version; // from the ZIP name, knockthru-X.Y.Z-linux-arm64.zip
+    std::string url;
+    std::string sha256;
+    std::vector<VersionNotes> whats_new = {}; // the release's whats-new.md, empty if it could not be read
+};
+
+// Compares number by number, like strcmp: 0.2.0 < 0.10.1-rc1 < 0.10.1.
+int compare_versions(const std::string& a, const std::string& b);
 
 // Reads whats-new.md: "## X.Y.Z" starts a version, and "- " starts a note under it. Other lines are skipped.
 std::vector<VersionNotes> parse_whats_new(const std::string& text);
@@ -35,6 +36,10 @@ std::vector<VersionNotes> parse_whats_new(const std::string& text);
 // KnockThru that did not record its version, so every version up to `to` counts.
 std::vector<VersionNotes> notes_between(
     const std::vector<VersionNotes>& all, const std::string& from, const std::string& to);
+
+// Where `version`'s whats-new.md lives: beside `manifest_url` when that is not the GitHub manifest, so a
+// test release brings its own, otherwise in the GitHub repository at the version's tag.
+std::string whats_new_url(const std::string& version, const std::string& manifest_url = kLatestManifestUrl);
 
 // Throws without a usable ZIP entry. ZIP URLs must be HTTPS, or file:// with `allow_local`.
 Release parse_manifest(const std::string& text, bool allow_local = false);
@@ -54,6 +59,7 @@ void start_detached(const std::vector<std::string>& args);
 
 // Fetches the manifest with curl. KNOCKTHRU_UPDATE_MANIFEST replaces the GitHub URL,
 // to test a release before it is published, and may point at file:// manifests and ZIPs.
+// It then fetches the release's whats-new.md, and a failure there only leaves `whats_new` empty.
 Release fetch_latest_release(const std::filesystem::path& work, const std::atomic<bool>* cancel = nullptr);
 
 // Downloads, checks the SHA-256, unpacks, then calls replace_files. `cancel` can stop the

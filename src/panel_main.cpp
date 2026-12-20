@@ -2,6 +2,7 @@
 #include "panel_style.hpp"
 
 #include <cmath>
+#include <initializer_list>
 
 namespace knockthru {
 
@@ -12,7 +13,7 @@ namespace {
 // The names the action lists show.
 const char* action_name(KnockAction action) {
     switch (action) {
-    case KnockAction::Passthrough: return "Show or hide the room";
+    case KnockAction::Passthrough: return "Passthrough on or off";
     case KnockAction::Style: return "Translucent or opaque";
     case KnockAction::PerfGraph: return "Performance graph";
     case KnockAction::None: return "Do nothing";
@@ -22,14 +23,131 @@ const char* action_name(KnockAction action) {
 
 } // namespace
 
+// A sidebar icon on a 32 px grid, drawn with 2.5 px strokes that have round ends and joins. `behind` is the
+// fill under it, which the hollow parts show.
+void Panel::glyph(Screen page, float x, float cy, Color color, Color behind) {
+    constexpr float w = 2.5f;
+    const float top = cy - 16;
+    const auto stroke = [&](std::initializer_list<Point> grid) {
+        std::vector<Point> points;
+        for (const auto& p : grid) points.push_back({x + p.x, top + p.y});
+        for (std::size_t i = 0; i + 1 < points.size(); ++i) canvas_.line(points[i], points[i + 1], w, color);
+        for (const auto& p : points) canvas_.circle(p.x, p.y, w / 2, color);
+    };
+    // An arc of radius r around (ax, ay) from angle -a to a, with round ends.
+    const auto arc = [&](float ax, float ay, float r, float a) {
+        canvas_.arc(x + ax, top + ay, r - w / 2, r + w / 2, -a, a, color);
+        for (const float end : {-a, a})
+            canvas_.circle(x + ax + r * std::cos(end), top + ay - r * std::sin(end), w / 2, color);
+    };
+    // A hollow circle or square: the outline in `color`, the inside in `behind`.
+    const auto ring = [&](float rx, float ry, float r) {
+        canvas_.circle(x + rx, top + ry, r + w / 2, color);
+        canvas_.circle(x + rx, top + ry, r - w / 2, behind);
+    };
+    const auto square = [&](float sx, float sy) {
+        canvas_.rounded_rect({x + sx - w / 2, top + sy - w / 2, 9 + w, 9 + w}, 1 + w / 2, color);
+        canvas_.rounded_rect({x + sx + w / 2, top + sy + w / 2, 9 - w, 9 - w}, 0.5f, behind);
+    };
+    switch (page) {
+    case Screen::Home:
+        stroke({{5, 15}, {16, 6}, {27, 15}});
+        stroke({{8, 13}, {8, 26}, {14, 26}, {14, 19}, {18, 19}, {18, 26}, {24, 26}, {24, 13}});
+        break;
+    case Screen::Knocks:
+        ring(11, 16, 3);
+        arc(11.71f, 16, 8, 0.848f);
+        arc(12.69f, 16, 13, 0.876f);
+        break;
+    case Screen::Actions:
+        for (const float sx : {5.0f, 18.0f})
+            for (const float sy : {5.0f, 18.0f}) square(sx, sy);
+        break;
+    case Screen::General:
+        for (const float y : {9.0f, 16.0f, 23.0f}) stroke({{5, y}, {27, y}});
+        ring(11, 9, 3);
+        ring(21, 16, 3);
+        ring(14, 23, 3);
+        break;
+    case Screen::Updates:
+        stroke({{16, 5}, {16, 20}});
+        stroke({{9, 13}, {16, 20}, {23, 13}});
+        stroke({{6, 27}, {26, 27}});
+        break;
+    default: stroke({{4, 17}, {10, 17}, {13, 9}, {18, 24}, {21, 17}, {28, 17}}); break;
+    }
+}
+
+// The icon and name, then the pages in groups split by lines. The open page is lit, and Updates has a
+// yellow dot while an update waits for its install or its restart.
+void Panel::sidebar(const PanelState& state, Screen open) {
+    // The lockup sits on the header line, its name lined up with the item names below.
+    canvas_.draw(icon(56, wears_santa_hat(state.logo, state.santa_day)), 40, static_cast<int>(kHeaderY - 28));
+    canvas_.text(bold_, "KnockThru", 108, kHeaderY, kHeading, kText);
+    struct Item {
+        const char* name;
+        Screen page;
+    };
+    const std::optional<Item> items[] = {Item{"Home", Screen::Home}, std::nullopt,
+        Item{"Knocks", Screen::Knocks}, Item{"Actions", Screen::Actions}, std::nullopt,
+        Item{"General", Screen::General}, Item{"Updates", Screen::Updates}, std::nullopt,
+        Item{"Advanced", Screen::Debug}};
+    const bool waiting = state.update.status == UpdateView::Status::Available
+        || state.update.status == UpdateView::Status::Installed;
+    float y = kTop;
+    for (const auto& item : items) {
+        if (!item) {
+            canvas_.rounded_rect({56, y + 8, 184, 1.5f}, 0, kHairline);
+            y += 16;
+            continue;
+        }
+        // Items touch, so each one's fill is its whole press area.
+        const Rect rect{40, y, 216, 76};
+        const bool on = item->page == open;
+        Color behind = kBackground;
+        if (on)
+            behind = kActive;
+        else if (hovered(rect))
+            behind = kSurfaceHover;
+        if (behind != kBackground) canvas_.rounded_rect(rect, kControlRadius, behind);
+        const Color ink = on ? kText : kDim;
+        glyph(item->page, 60, y + 38, ink, behind);
+        canvas_.text(bold_, item->name, 108, y + 38, kBody, ink);
+        if (item->page == Screen::Updates && waiting) canvas_.circle(232, y + 38, 9, kUpdate);
+        Screen go_to = item->page;
+        if (go_to == Screen::Debug && !on && !state.advanced_warning_off) go_to = Screen::AdvancedWarning;
+        targets_.push_back({rect, std::nullopt, go_to});
+        y += 76;
+    }
+    canvas_.rounded_rect({276, 40, 1.5f, 690}, 0, kHairline);
+}
+
+// A sidebar page's title, on the header line beside the lockup.
+void Panel::page_title(const std::string& title) {
+    canvas_.text(bold_, title, kPage, kHeaderY, kTitle, kText);
+    title_end_ = kPage + canvas_.measure(bold_, title, kTitle);
+}
+
+// A note of up to two lines from `x` to `right`, centred on `cy`.
+void Panel::note(const std::string& text, Color color, float x, float right, float cy) {
+    const auto lines = canvas_.wrap(regular_, text, kDetail, right - x, 2);
+    paragraph(regular_, text, x, cy - kDetailLeading / 2 * (lines.size() - 1), kDetail, kDetailLeading,
+        right - x, 2, color);
+}
+
+// A note on the header line, between the page title and `right`.
+void Panel::header_note(const std::string& text, Color color, std::optional<float> right) {
+    note(text, color, title_end_ + 32, right.value_or(kPage + kPageWidth), kHeaderY);
+}
+
 void Panel::passthrough_tile(Rect rect, const PanelState& state) {
     const bool on = state.room_view.value_or(false);
     const bool broken = !state.room_view_error.empty();
-    const bool hover = hovered(rect);
+    const bool hover = !state.busy && hovered(rect);
     canvas_.rounded_rect(
         rect, kRadius, on ? (hover ? kAccentFillHover : kAccentFill) : (hover ? kRaisedHover : kRaised));
-    const float x = rect.x + 36, w = rect.w - 72;
-    canvas_.text(bold_, "Passthrough", x, rect.y + 52, 30, kText);
+    const float x = rect.x + kInset, w = rect.w - 2 * kInset;
+    canvas_.text(bold_, "Passthrough", x, rect.y + 48, kHeading, kText);
     std::string value = on ? "On" : "Off";
     if (state.busy)
         value = "Switching";
@@ -37,171 +155,215 @@ void Panel::passthrough_tile(Rect rect, const PanelState& state) {
         value = "Unavailable";
     else if (!state.room_view)
         value = "Checking";
-    canvas_.text(bold_, value, x, rect.y + 160, broken ? 64 : 96, kText);
     if (broken) {
-        paragraph(regular_, state.room_view_error, x, rect.y + rect.h - 92, 26, 36, w, 2, kText);
-    } else if (state.room_view && !state.busy) {
-        // What a press does, once the state is known and not changing.
-        canvas_.text(regular_, on ? "Press to turn off" : "Press to turn on", x, rect.y + rect.h - 52, 26,
-            on ? kText : kDim);
-    }
-    targets_.push_back({rect, PanelClick{PanelCommand::RoomView}, std::nullopt});
-}
-
-void Panel::style_control(Rect rect, const PanelState& state) {
-    canvas_.text(bold_, "Style", rect.x, rect.y + 16, 28, kText);
-    const Rect track{rect.x, rect.y + 46, rect.w, 84};
-    std::optional<int> selected;
-    if (state.opaque) selected = *state.opaque ? 1 : 0;
-    const auto halves = segments(track, {"Translucent", "Opaque"}, selected, 28, kRaisedHover);
-    for (int i = 0; i < 2; ++i)
-        if (state.opaque && selected != i)
-            targets_.push_back({halves[i], PanelClick{PanelCommand::Style}, std::nullopt});
-    std::string what;
-    if (state.opaque) what = *state.opaque ? "You see only the room" : "The room shows through your game";
-    canvas_.text(regular_, what, rect.x, track.y + track.h + 34, 26, kDim);
-}
-
-void Panel::knocks_row(Rect rect, const PanelState& state) {
-    const bool any_kind = state.enabled[0] || state.enabled[1] || state.enabled[2] || state.finger;
-    const bool active = !state.paused && any_kind;
-    const bool hover = hovered(rect);
-    canvas_.rounded_rect(
-        rect, kRadius, active ? (hover ? kActiveHover : kActive) : (hover ? kRaisedHover : kRaised));
-    const float cy = rect.y + rect.h / 2;
-    canvas_.text(bold_, "KnockThru", rect.x + 28, cy, 38, kText);
-    // The switch is 100 px wide at this scale. Its state in words sits to its left.
-    canvas_.text(bold_, state.paused ? "Off" : "On", rect.x + rect.w - 28 - 100 - 20, cy, 30,
-        state.paused ? kDim : kText, Align::Right);
-    switch_control(rect.x + rect.w - 28, cy, !state.paused, true, 1.25f);
-    targets_.push_back({rect, PanelClick{PanelCommand::Pause}, std::nullopt});
-}
-
-void Panel::main_screen(const PanelState& state) {
-    canvas_.draw(icon(56), static_cast<int>(kMargin), 40);
-    canvas_.text(bold_, "KnockThru", kMargin + 76, 68, 38, kText);
-    const Rect settings{kMargin + 500 - 160, 36, 160, 64};
-    button(settings, "Settings", std::nullopt, Screen::Settings);
-    // A dot on Settings while an update waits for its install or its restart, ringed in the background color
-    // so it reads on any fill.
-    if (state.update.status == UpdateView::Status::Available
-        || state.update.status == UpdateView::Status::Installed) {
-        canvas_.circle(settings.x + settings.w - 6, settings.y + 6, 13, kBackground);
-        canvas_.circle(settings.x + settings.w - 6, settings.y + 6, 9, kUpdate);
-    }
-    const float left_w = 500;
-    passthrough_tile({kMargin, 128, left_w, 340}, state);
-    style_control({kMargin, 500, left_w, 170}, state);
-
-    const float x = kMargin + left_w + 48, w = kWidth - kMargin - x;
-    canvas_.rounded_rect({x, 40, w, 648}, kRadius, kSurface);
-    float y = 40;
-
-    knocks_row({x + 8, y + 8, w - 16, 104}, state);
-    y += 112;
-
-    y += 24;
-    for (int k = 0; k < 2; ++k, y += 84)
-        switch_row({x, y, w, 84}, PanelClick{PanelCommand::Kind, static_cast<KnockKind>(k)}, state.enabled[k],
-            kKindTitles[k], "", !state.paused, false);
-    // 12 px under the group keeps its last row's hover clear of the game row's divider.
-    y = headset_group({x, y, w, 68}, 60, state, false, !state.paused) + 12;
-
-    if (state.app_key.empty()) {
-        switch_row({x, y, w, 128}, std::nullopt, false, "No game running", "", false, true);
+        canvas_.text(bold_, canvas_.fit(bold_, value, kLarge, w), x, rect.y + 130, kLarge, kText);
+        paragraph(
+            regular_, state.room_view_error, x, rect.y + rect.h - 100, kDetail, kDetailLeading, w, 2, kText);
     } else {
-        const auto name = state.game_name();
-        switch_row({x, y, w, 128}, PanelClick{PanelCommand::BlockApp}, !state.app_blocked,
-            "Knocks in " + name, state.app_blocked ? "Off for this game only" : "", true, true);
+        canvas_.text(
+            bold_, canvas_.fit(bold_, value, kDisplay, w), x, rect.y + rect.h / 2 + 4, kDisplay, kText);
+        // What a press does, once the state is known and not changing.
+        if (state.room_view && !state.busy)
+            canvas_.text(regular_, on ? "Press to turn off" : "Press to turn on", x, rect.y + rect.h - 48,
+                kDetail, on ? kText : kDim);
     }
-
-    // The tiles already show what worked, so the main screen only shows errors.
-    if (state.message_is_error) message(state, 718);
+    // While passthrough switches, the app ignores a press, so the tile takes none.
+    if (!state.busy) targets_.push_back({rect, PanelClick{PanelCommand::RoomView}, std::nullopt});
 }
 
-void Panel::settings_screen(const PanelState& state) {
-    back_header("Settings", Screen::Main);
-    update_control(state);
-    // Everyday rows in one card. Advanced and Factory reset can stop knocks or wipe settings, so they get a
-    // second card below a gap. Both cards end where the single card did, at 680.
-    const float top = 128, w = kWidth - 2 * kMargin, row = 76, risky = top + 5 * row + 20;
-    canvas_.rounded_rect({kMargin, top, w, 5 * row}, kRadius, kSurface);
-    canvas_.rounded_rect({kMargin, risky, w, 2 * row}, kRadius, kSurface);
-    button_row({kMargin, top, w, row}, "Knocks getting missed?", "Calibrate", std::nullopt, Screen::Pick,
-        false, false);
-    button_row({kMargin, top + row, w, row}, "Knock actions", "Change", std::nullopt, Screen::Actions, false);
-    switch_row({kMargin, top + 2 * row, w, row}, PanelClick{PanelCommand::Sounds}, state.sounds, "Sounds", "",
-        true, true);
-    button_row({kMargin, top + 3 * row, w, row}, "Guided tour", "Replay", PanelClick{PanelCommand::StartTour},
-        std::nullopt, false);
-    button_row({kMargin, top + 4 * row, w, row}, "Something wrong?", "Report",
-        PanelClick{PanelCommand::ShowReport}, Screen::Report, false);
-    button_row({kMargin, risky, w, row}, "Advanced", "Open", std::nullopt,
-        state.advanced_warning_off ? Screen::Debug : Screen::AdvancedWarning, false, false);
-    button_row({kMargin, risky + row, w, row}, "Factory reset", "Reset", std::nullopt, Screen::Reset, true);
-    if (state.message_is_error) message(state, risky + 2 * row + 40);
+// The Style card: its title, then one row per style with what it does. The chosen row has the selection fill
+// and a check, like a list item.
+void Panel::style_control(Rect rect, const PanelState& state) {
+    field(rect, kSurface);
+    canvas_.text(bold_, "Style", rect.x + kInset, rect.y + 48, kHeading, kText);
+    const char* names[2] = {"Translucent", "Opaque"};
+    const char* details[2] = {"The room shows through your game", "You see only the room"};
+    const float row_h = (rect.h - 96 - 8 - kRowGap) / 2;
+    for (int i = 0; i < 2; ++i) {
+        const Rect row{rect.x + 8, rect.y + 96 + i * (row_h + kRowGap), rect.w - 16, row_h};
+        const bool on = state.opaque && *state.opaque == (i == 1);
+        if (on)
+            canvas_.rounded_rect(row, kControlRadius, kActive);
+        else if (state.opaque && hovered(row))
+            canvas_.rounded_rect(row, kControlRadius, kSurfaceHover);
+        const float cy = row.y + row.h / 2, w = row.w - 16 - 64;
+        canvas_.text(bold_, names[i], row.x + kInset - 8, cy - 15, kBody, state.opaque ? kText : kDim);
+        canvas_.text(regular_, canvas_.fit(regular_, details[i], kDetail, w), row.x + kInset - 8, cy + 19,
+            kDetail, kDim);
+        if (on) check_mark(row.x + row.w - 36, cy, 20, 1);
+        if (state.opaque && !on) targets_.push_back({row, PanelClick{PanelCommand::Style}, std::nullopt});
+    }
 }
 
-// Knock twice and Knock thrice side by side, each a list of actions where one press picks.
-void Panel::actions_screen(const PanelState& state) {
-    back_header("Knock actions", Screen::Settings);
-    const float gap = 20, w = (kWidth - 2 * kMargin - gap) / kKnockCounts.size();
-    bool differ = false;
-    for (std::size_t i = 0; i < kKnockCounts.size(); ++i) {
-        action_list({kMargin + i * (w + gap), 128, w, 0}, state, kKnockCounts[i]);
-        differ = differ || !state.knock_actions.shared(kKnockCounts[i]);
+void Panel::home_page(const PanelState& state) {
+    page_title("Home");
+    // Two cards over two rows, down to the bottom margin.
+    const float rows = kBottom - 2 * kRowHeight - kRowGap, card_h = rows - kGroupGap - kTop;
+    const float card_w = (kPageWidth - kGroupGap) / 2;
+    passthrough_tile({kPage, kTop, card_w, card_h}, state);
+    style_control({kPage + card_w + kGroupGap, kTop, card_w, card_h}, state);
+    // The KnockThru row is lit only while knocks can act: KnockThru on and at least one way on. On with
+    // every way off, the row says why nothing happens.
+    const bool any_way = state.enabled[0] || state.enabled[1] || state.enabled[2] || state.finger;
+    field_switch({kPage, rows, kPageWidth, kRowHeight}, PanelClick{PanelCommand::Pause}, !state.paused,
+        "KnockThru", !state.paused && !any_way ? "No knocks are on" : "", true, true,
+        !state.paused && any_way ? kActive : kSurface);
+    // The game row works while KnockThru is off, so a game can be set apart before turning knocks back on.
+    const Rect game{kPage, rows + kRowHeight + kRowGap, kPageWidth, kRowHeight};
+    if (state.app_key.empty()) {
+        // Nothing to switch without a game, so the row is text only.
+        field(game, kSurface);
+        row_text(game, "No game running", "", true, kDim);
+    } else
+        field_switch(game, PanelClick{PanelCommand::BlockApp}, !state.app_blocked,
+            "Knocks in " + state.game_name(), state.app_blocked ? "Off for this game only" : "", true, true,
+            kSurface);
+    // The tiles already show what worked, so Home only shows errors.
+    if (state.message_is_error) page_message(state);
+}
+
+// A field per way: its picture, its name, where its strength comes from, a Calibrate button, and its switch.
+void Panel::knocks_page(const PanelState& state) {
+    page_title("Knocks");
+    const float h = (kBottom - kTop - 3 * kRowGap) / 4;
+    for (int way = 0; way < kWays; ++way) {
+        const Rect rect{kPage, kTop + way * (h + kRowGap), kPageWidth, h};
+        const auto target = CalibrationTarget::of_way(way);
+        const bool enabled = !state.paused;
+        const Rect calibrate{rect.x + rect.w - kInset - 80 - kInset - kButtonWidth,
+            rect.y + (rect.h - kButtonHeight) / 2, kButtonWidth, kButtonHeight};
+        field(rect, enabled && hovered(rect) && !hovered(calibrate) ? kSurfaceHover : kSurface);
+        knock_scene(target.kind, {rect.x + kInset, rect.y + (h - 96) / 2, 160, 96}, 0, 2, target.finger);
+        const char* strength = "Default";
+        if (state.calibrated[way])
+            strength = "Calibrated";
+        else if (state.tuned[way])
+            strength = "Manually tuned";
+        row_text(rect, kWayNames[way], strength, true, enabled ? kText : kDim, 216);
+        // The button's target goes first, so a press on it does not reach the row's switch.
+        button(calibrate, "Calibrate", std::nullopt, Screen::Learn);
+        targets_.back().learn = target;
+        switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, state.way_on(way), enabled, 1);
+        if (enabled)
+            targets_.push_back({rect,
+                way < 3 ? PanelClick{PanelCommand::Kind, target.kind} : PanelClick{PanelCommand::Finger}});
     }
-    // config.json can give each kind its own actions. The lists then pick nothing, and a press sets every
-    // kind.
-    const std::string note = differ
-        ? "Your config.json gives knock kinds different actions. A choice here sets them all"
-        : "Every kind of knock gets these actions. To set kinds apart, edit config.json";
+    // While KnockThru is off the switches go grey, so the page says why. An error takes the line first.
     if (state.message_is_error)
-        message(state, 600);
-    else
-        canvas_.text(regular_, note, kMargin, 590, 26, kDim);
+        page_message(state);
+    else if (state.paused)
+        header_note("KnockThru is off. Turn it on in Home", kDim);
 }
 
-// A card titled "Knock twice" or "Knock thrice" with one row per action. The
-// current action is filled, with a check mark, and the default says so. `rect`
-// gives the position and width.
-void Panel::action_list(Rect rect, const PanelState& state, int count) {
-    const float title_h = 66, row = 84;
-    canvas_.rounded_rect(
-        {rect.x, rect.y, rect.w, title_h + kKnockActionList.size() * row + 8}, kRadius, kSurface);
-    canvas_.text(bold_, std::string("Knock ") + count_word(count), rect.x + 24, rect.y + 38, 30, kText);
-    const auto current = state.knock_actions.shared(count);
+// What each way does on a knock twice and on a knock thrice. A press on a cell opens its list. Every knock
+// sets all ways at once, and says Mixed while they differ.
+void Panel::actions_page(const PanelState& state) {
+    page_title("Actions");
+    const float cells[2] = {kPage + kPageWidth - kInset - 2 * kPickerWidth - kControlGap,
+        kPage + kPageWidth - kInset - kPickerWidth};
+    for (std::size_t c = 0; c < kKnockCounts.size(); ++c) {
+        const int count = kKnockCounts[c];
+        const float x = cells[c] + 18, cy = kTop + 18;
+        for (int i = 0; i < count; ++i) canvas_.circle(x + 6 + i * 18, cy, 6, kText);
+        canvas_.text(bold_, std::string("Knock ") + count_word(count), x + count * 18 + 8, cy, kBody, kText);
+    }
+    const auto row = [&](int way, float y) {
+        const bool on = way < 0 || state.way_on(way);
+        const float h = kRowHeight;
+        field({kPage, y, kPageWidth, h}, kSurface);
+        // A way that is off is dim, and says where to turn it on.
+        const std::string name = way < 0 ? "Every knock" : kWayNames[way];
+        row_text({kPage, y, kPageWidth, h}, name, on ? "" : "Off in Knocks", true, on ? kText : kDim);
+        for (std::size_t c = 0; c < kKnockCounts.size(); ++c) {
+            const int count = kKnockCounts[c];
+            const auto action = way < 0 ? state.knock_actions.shared(count)
+                                        : std::optional(state.knock_actions.get(way, count));
+            const Rect cell{cells[c], y + (h - kButtonHeight) / 2, kPickerWidth, kButtonHeight};
+            picker(cell, action ? action_name(*action) : "Mixed", !action || !on);
+            targets_.push_back({cell, std::nullopt, Screen::ActionList});
+            targets_.back().cell = std::make_pair(way, count);
+        }
+    };
+    const float first = kTop + 52;
+    row(-1, first);
+    for (int way = 0; way < kWays; ++way)
+        row(way, first + kRowHeight + kGroupGap + way * (kRowHeight + kRowGap));
+    if (state.message_is_error) page_message(state);
+}
+
+// The list an Actions cell opens. A press sets that cell's way, or every way, and closes the list.
+void Panel::action_list(const PanelState& state) {
+    const auto current = list_way_ < 0 ? state.knock_actions.shared(list_count_)
+                                       : std::optional(state.knock_actions.get(list_way_, list_count_));
+    std::vector<std::string> names;
+    std::optional<int> selected, fallback;
     for (std::size_t i = 0; i < kKnockActionList.size(); ++i) {
         const auto action = kKnockActionList[i];
-        const Rect option{rect.x + 8, rect.y + title_h + i * row, rect.w - 16, row - 8};
-        const bool selected = current == action;
-        if (selected)
-            canvas_.rounded_rect(option, kRadius, kActive);
-        else if (hovered(option))
-            canvas_.rounded_rect(option, kRadius, kSurfaceHover);
-        const float cy = option.y + option.h / 2;
-        const auto name = action_name(action);
-        canvas_.text(bold_, name, option.x + 18, cy, 27, kText);
-        if (action == KnockActions::default_for(count))
-            canvas_.text(regular_, "(default)", option.x + 18 + canvas_.measure(bold_, name, 27) + 10, cy, 24,
-                selected ? kText : kDim);
-        if (selected)
-            check_mark(option.x + option.w - 18 - 20, cy, 20, 1);
-        else {
-            PanelClick click{PanelCommand::SetKnockAction};
-            click.count = count;
-            click.action = action;
-            targets_.push_back({option, click});
-        }
+        names.push_back(action_name(action));
+        if (current == action) selected = static_cast<int>(i);
+        if (action == KnockActions::default_for(list_count_)) fallback = static_cast<int>(i);
+    }
+    // The title names the row the list opened from.
+    const std::string title =
+        std::string(list_way_ < 0 ? "Every knock, " : kWayNames[list_way_] + std::string(", knock "))
+        + count_word(list_count_);
+    const auto items = list_card(title, names, selected, fallback, Screen::Actions);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        PanelClick click{PanelCommand::SetKnockAction};
+        click.way = list_way_;
+        click.count = list_count_;
+        click.action = kKnockActionList[i];
+        targets_.push_back({items[i], click, Screen::Actions});
     }
 }
 
-// The version and the update button, at the top right of Settings.
-void Panel::update_control(const PanelState& state) {
+// The logo choices, each with the icon it gives.
+void Panel::logo_list(const PanelState& state) {
+    std::vector<std::string> names, details;
+    std::optional<int> selected;
+    for (std::size_t i = 0; i < kLogoList.size(); ++i) {
+        names.push_back(logo_name(kLogoList[i]));
+        details.push_back(logo_detail(kLogoList[i]));
+        if (kLogoList[i] == state.logo) selected = static_cast<int>(i);
+    }
+    const auto items = list_card("Logo", names, selected, 0, Screen::General, 88, details);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        const auto logo = kLogoList[i];
+        canvas_.draw(icon(44, wears_santa_hat(logo, state.santa_day)), static_cast<int>(items[i].x + 20),
+            static_cast<int>(items[i].y + items[i].h / 2 - 22));
+        PanelClick click{PanelCommand::SetLogo};
+        click.logo = logo;
+        targets_.push_back({items[i], click, Screen::General});
+    }
+}
+
+void Panel::general_page(const PanelState& state) {
+    page_title("General");
+    const float pitch = kRowHeight + kRowGap, group = kRowHeight + kGroupGap;
+    float y = kTop;
+    field_switch({kPage, y, kPageWidth, kRowHeight}, PanelClick{PanelCommand::Sounds}, state.sounds, "Sounds",
+        "", true, false, kSurface);
+    // The whole Logo row opens the list, like a cell on Actions.
+    const Rect logo{kPage, y += pitch, kPageWidth, kRowHeight};
+    field(logo, hovered(logo) ? kSurfaceHover : kSurface);
+    row_text(logo, "Logo", "", false, kText);
+    picker({logo.x + logo.w - kInset - kPickerWidth, logo.y + (logo.h - kButtonHeight) / 2, kPickerWidth,
+               kButtonHeight},
+        logo_name(state.logo), false);
+    targets_.push_back({logo, std::nullopt, Screen::LogoList});
+    field_button({kPage, y += group, kPageWidth, kRowHeight}, "Guided tour", "Replay",
+        PanelClick{PanelCommand::StartTour}, std::nullopt);
+    field_button({kPage, y += pitch, kPageWidth, kRowHeight}, "Something wrong?", "Report",
+        PanelClick{PanelCommand::ShowReport}, Screen::Report);
+    field_button({kPage, y += group, kPageWidth, kRowHeight}, "Factory reset", "Reset", std::nullopt,
+        Screen::Reset, Look::Danger);
+    if (state.message_is_error) page_message(state);
+}
+
+// The version and the update button in every state, then What's new.
+void Panel::updates_page(const PanelState& state) {
     using Status = UpdateView::Status;
     const auto& update = state.update;
-    const float right = kWidth - kMargin, w = 250, h = 64, y = 36;
-    const Rect rect{right - w, y, w, h};
     std::string status = "Version " + state.version, label = "Check for updates";
     Look look = Look::Plain;
     std::optional<PanelClick> click = PanelClick{PanelCommand::CheckUpdate};
@@ -213,11 +375,13 @@ void Panel::update_control(const PanelState& state) {
         break;
     case Status::Current: status = "Version " + state.version + " is the latest"; break;
     case Status::Available:
-        status = "You have version " + state.version;
-        label = "Install " + update.latest;
+        status = "Version " + update.latest + " is ready";
+        label = "Install";
+        look = Look::Primary;
         click = PanelClick{PanelCommand::InstallUpdate};
         break;
     case Status::Installing:
+        status = "Version " + update.latest;
         label = "Installing " + std::to_string(std::lround(state.update_progress * 100)) + "%";
         break;
     case Status::Installed:
@@ -235,18 +399,34 @@ void Panel::update_control(const PanelState& state) {
     case Status::Failed:
         status = update.latest.empty() ? "Check failed" : "Install failed";
         label = "Try again";
+        // A failed install retries the install, a failed check checks again.
+        if (!update.latest.empty()) click = PanelClick{PanelCommand::InstallUpdate};
         break;
     }
-    canvas_.text(regular_, status, rect.x - 24, y + h / 2, 26,
-        update.status == Status::Failed ? kError : kDim, Align::Right);
-    // The alert mark ties the yellow dot on the Settings button to this row. It is as tall as the text's
-    // capitals.
-    if (update.status == Status::Available || update.status == Status::Installed)
-        alert_mark(rect.x - 24 - canvas_.measure(regular_, status, 26) - 14, y + h / 2, 1.05f, kUpdate);
+    // The row keeps its height. A failure with a reason puts the reason under the title, in red.
+    const std::string reason =
+        update.status == Status::Failed && !update.error.empty() ? update.error : std::string();
+    page_title("Updates");
+    const float cy = kTop + kRowHeight / 2;
+    field({kPage, kTop, kPageWidth, kRowHeight}, kSurface);
+    const Rect rect{
+        kPage + kPageWidth - kInset - kActionWidth, cy - kButtonHeight / 2, kActionWidth, kButtonHeight};
+    // The yellow dot matches the one beside Updates in the sidebar.
+    float x = kPage + kInset;
+    if (update.status == Status::Available || update.status == Status::Installed) {
+        canvas_.circle(x + 9, cy, 9, kUpdate);
+        x += 18 + 16;
+    }
+    const float text_w = rect.x - kInset - x;
+    canvas_.text(bold_, canvas_.fit(bold_, status, kBody, text_w), x, reason.empty() ? cy : cy - 15, kBody,
+        update.status == Status::Failed ? kError : kText);
+    if (!reason.empty())
+        canvas_.text(regular_, canvas_.fit(regular_, reason, kDetail, text_w), x, cy + 19, kDetail, kError);
     if (update.status == Status::Installing)
         progress_button(rect, label, state.update_progress);
     else
         button(rect, label, click, std::nullopt, look);
+    whats_new(state);
 }
 
 } // namespace knockthru
