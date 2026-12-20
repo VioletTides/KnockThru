@@ -14,17 +14,22 @@ using namespace panel_style;
 namespace {
 
 constexpr Color kTable{120, 92, 70};
+// Cel shading on the sprites, as in scripts/cad_sprites.py.
+constexpr Color kShade{178, 188, 206}, kShadeAccent{36, 104, 184}, kHighlight{255, 255, 255};
 
 std::string target_title(CalibrationTarget target) { return kWayNames[target.card()]; }
 
 float head_radius(float height) { return 0.2964f * height; } // measured on the controller sprites
 
 // Draws a sprite with its anchor at (x, y), `height` pixels tall, turned
-// counterclockwise by `angle` degrees.
-void draw_sprite(
-    DrawList& canvas, const sprites::Sprite& sprite, float x, float y, float height, float angle) {
+// counterclockwise by `angle` degrees. It takes the cel shading baked nearest
+// that angle, so the light stays at the upper left as the sprite swings.
+void draw_sprite(DrawList& canvas, const sprites::Sprite& sprite, float x, float y, float height, float angle) {
     const float a = angle * anim::kPi / 180, c = std::cos(a), s = std::sin(a);
-    const auto place = [&](const std::vector<std::vector<float>>& source) {
+    const sprites::Shading* shading = nullptr;
+    for (const auto& baked : sprite.shadings)
+        if (!shading || std::abs(baked.angle - angle) < std::abs(shading->angle - angle)) shading = &baked;
+    const auto place = [&](const sprites::Rings& source) {
         std::vector<std::vector<Point>> rings;
         for (const auto& ring : source) {
             auto& out = rings.emplace_back();
@@ -35,8 +40,13 @@ void draw_sprite(
         }
         return rings;
     };
-    canvas.polygon(place(sprite.body), kText);
-    if (!sprite.accent.empty()) canvas.polygon(place(sprite.accent), kAccent);
+    const auto fill = [&](const sprites::Rings& source, Color color) {
+        if (!source.empty()) canvas.polygon(place(source), color);
+    };
+    fill(sprite.body, kText);
+    if (shading) fill(shading->shade, kShade), fill(shading->highlight, kHighlight);
+    fill(sprite.accent, kAccent);
+    if (shading) fill(shading->accent_shade, kShadeAccent);
 }
 
 // Which way impact rays fly: all around the contact, or out to both sides along a
