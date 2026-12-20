@@ -608,6 +608,7 @@ def qr_box(flat):
 PHONE_CSS = (320, 694)
 BAR, URL_BAR = 40, 40  # status bar and browser address bar, in CSS pixels
 PAGE_LIGHT = (244, 245, 247)
+SCREEN_OFF = (6, 7, 9)
 FORM_BLUE = (38, 112, 188)  # the phone page's button blue
 
 
@@ -833,7 +834,12 @@ def report_phone(panel_dir):
     island = round(phone_w * 0.28)
 
     def phone(t):
-        screen = screen_at(max(t, -1.0)).convert("RGB").resize((screen_w, screen_h), Image.LANCZOS)
+        # The screen stays off until the phone rises to the lens, and the camera wakes on the way.
+        # It goes off again once the issue is created and the headset goes back on.
+        wake = ease_in_out((t + 0.3) / 0.3) * (1 - ease_in_out((t - (PHONE_SLEEP - STORY_START)) / 0.4))
+        screen = Image.new("RGB", (screen_w, screen_h), SCREEN_OFF)
+        if wake > 0:
+            screen = Image.blend(screen, screen_at(t).convert("RGB").resize((screen_w, screen_h), Image.LANCZOS), wake)
         image = body.copy()
         image.paste(screen, (bezel, bezel), mask)
         ImageDraw.Draw(image).rounded_rectangle([(phone_w - island) / 2, bezel + 8, (phone_w + island) / 2, bezel + 28],
@@ -852,6 +858,7 @@ PHONE_TO_LENS = (4.1, 4.9)  # the phone moves over the left lens
 STORY_START = 4.4           # the phone story's time 0, so its link tap lands while at the lens
 PHONE_BACK = (7.2, 7.8)     # the phone goes back beside the headset once the link opens
 PUT_ON = (16.5, 17.3)       # the view zooms into the left lens and back to the panel
+PHONE_SLEEP = 16.9          # the phone screen turns off, a moment after Create
 LENS = (20, 24, 32)         # the lens glass color in images/cad/headset-turn/, from cad_sprites.py
 
 
