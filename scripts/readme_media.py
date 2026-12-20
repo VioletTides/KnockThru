@@ -116,7 +116,7 @@ def seconds(s):
 # hand, rendered from images/icons/hand-pointing.svg.
 
 CAD = IMAGES / "cad"
-HEAD = (0.5, 0.29)  # controller head center, as a fraction of the sprite size
+HEAD = (0.5, 0.2963)  # controller head centre, as a fraction of the sprite size
 FINGERTIP = (1.0, 0.3567)  # on the hand, as in scripts/trace_sprites.py
 _sprites = {}
 
@@ -163,7 +163,7 @@ def place(image, name, x, y, height, angle=0.0):
 
 
 def head_radius(height):
-    return 0.288 * height  # measured on the controller sprites
+    return 0.2964 * height  # measured on the controller sprites
 
 
 def mix(color, amount, base=BACKGROUND):

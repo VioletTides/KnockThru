@@ -162,6 +162,26 @@ def thumbstick(depth, ids, head, dome):
     return cx, cy, r_top, int(np.median(wells))
 
 
+def fitted_circle(mask, grow=0):
+    """Returns a disk fitted to a mask's outline, grown by grow pixels.
+
+    The fit runs three times, each time dropping outline points more than 4 px off the
+    last circle, so a bump on one side does not pull the circle toward it.
+    """
+    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    points = max(contours, key=cv2.contourArea)[:, 0, :].astype(float)
+    keep = np.ones(len(points), bool)
+    for _ in range(3):
+        x, y = points[keep, 0], points[keep, 1]
+        (a, b, c), *_ = np.linalg.lstsq(np.stack([x, y, np.ones_like(x)], -1), x * x + y * y, rcond=None)
+        cx, cy = a / 2, b / 2
+        r = np.sqrt(c + cx * cx + cy * cy)
+        keep = np.abs(np.hypot(points[:, 0] - cx, points[:, 1] - cy) - r) < 4
+    out = np.zeros(mask.shape, np.uint8)
+    cv2.circle(out, (round(cx * 4), round(cy * 4)), round((r + grow) * 4), 1, -1, cv2.LINE_8, shift=2)
+    return out > 0
+
+
 def controller_sprite(depth, ids):
     sil = depth > -1e8
     head = head_mask(depth)
@@ -183,8 +203,14 @@ def controller_sprite(depth, ids):
             piece = cv2.morphologyEx(piece, cv2.MORPH_OPEN, disk(101))  # bezel crescent beside a button
         keep |= piece > 0
 
-    # Same layers as the logo: the grip stops 35 px short of the head.
-    body = (sil & ~cv2.dilate(head, disk(71)).astype(bool)) | (head > 0)
+    # Same layers as the logo: a round head, and a grip that stops 35 px short of it. The head
+    # is a circle fitted to the head mask, so a scrap of the collar left in the mask does not
+    # bend the gap. It strays from the CAD outline by about 5 px.
+    head = fitted_circle(head).astype(np.uint8)
+    grip = (sil & ~cv2.dilate(head, disk(71)).astype(bool)).astype(np.uint8)
+    # A 41 px opening trims the thin slivers at the grip's top corners and keeps the trigger.
+    grip = smooth(cv2.morphologyEx(grip, cv2.MORPH_OPEN, disk(41)), 4)
+    body = grip | (head > 0)
     body &= ~keep
     body &= ~cv2.circle(np.zeros(sil.shape, np.uint8), (int(cx), int(cy)), r_well, 1, -1).astype(bool)
     stick = cv2.circle(np.zeros(sil.shape, np.uint8), (int(cx), int(cy)), r_top, 1, -1).astype(bool)
@@ -200,7 +226,10 @@ def headset_sprite(depth, ids):
     contours, _ = cv2.findContours(visor, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     visor = np.zeros_like(visor)
     cv2.drawContours(visor, [max(contours, key=cv2.contourArea)], -1, 1, -1)
-    visor = cv2.erode(visor, disk(121))
+    # Smoothing the outlines irons out the kinks at the nose, where two CAD faces meet, and
+    # the bumps along the bottom edge, before the gap is cut.
+    visor = smooth_outline(cv2.erode(visor, disk(121)), 40).astype(np.uint8)
+    sil = smooth_outline(sil, 40)
     body = (sil & ~cv2.dilate(visor, disk(61)).astype(bool)) | (visor > 0)
     # The two front cameras: small round faces inside the visor.
     cams = np.zeros(sil.shape, bool)
@@ -210,7 +239,8 @@ def headset_sprite(depth, ids):
         contours, _ = cv2.findContours(piece, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
         perimeter = cv2.arcLength(contours[0], True)
         if st[i, 4] > 400 and 4 * np.pi * st[i, 4] / perimeter ** 2 > 0.8:  # round pieces only
-            cams |= piece > 0
+            # An ellipse fitted to the piece drops the nub where a lens edge meets the camera.
+            cams |= cv2.ellipse(np.zeros_like(piece), cv2.fitEllipse(contours[0]), 1, -1) > 0
     body &= ~cv2.dilate(cams.astype(np.uint8), disk(9)).astype(bool)
     return compose(body, np.zeros_like(body))
 
@@ -223,6 +253,30 @@ LENS = (20, 24, 32)  # lens glass in the turn frames, which readme_media.py find
 
 def smooth(mask, sigma=3):
     return cv2.GaussianBlur(mask.astype(np.float32), (0, 0), sigma) > 0.5
+
+
+def smooth_outline(mask, sigma):
+    """Fills the largest outline of a mask after a Gaussian blur along the outline itself.
+
+    sigma is in pixels along the outline. Unlike blurring the pixels, this evens out kinks and
+    bumps up to a few sigma long, while curves much wider than sigma keep their shape.
+    """
+    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    points = max(contours, key=cv2.contourArea)[:, 0, :].astype(float)
+    # Resample at 1 px steps, so sigma counts pixels along the outline.
+    step = np.hypot(*np.diff(points, axis=0, append=points[:1]).T)
+    at = np.concatenate([[0], np.cumsum(step)])
+    even = np.arange(0, at[-1], 1.0)
+    closed = np.vstack([points, points[:1]])
+    points = np.stack([np.interp(even, at, closed[:, 0]), np.interp(even, at, closed[:, 1])], -1)
+    reach = int(3 * sigma)
+    kernel = np.exp(-0.5 * (np.arange(-reach, reach + 1) / sigma) ** 2)
+    kernel /= kernel.sum()
+    wrapped = np.vstack([points[-reach:], points, points[:reach]])
+    points = np.stack([np.convolve(wrapped[:, i], kernel, "valid") for i in (0, 1)], -1)
+    out = np.zeros(mask.shape, np.uint8)
+    cv2.fillPoly(out, [np.round(points * 4).astype(np.int32)], 1, cv2.LINE_8, shift=2)
+    return out > 0
 
 
 def drop_specks(mask, area=400):
@@ -285,7 +339,7 @@ def headset_turn(cad):
     shape = np.zeros((size, size), np.uint8)
     cv2.drawContours(shape, [outline(cv2.morphologyEx(visor.astype(np.uint8), cv2.MORPH_CLOSE, disk(9))).astype(np.int32)],
                      -1, 1, -1)
-    inner = smooth(cv2.erode(shape, disk(61)), 4).astype(np.uint8)
+    inner = smooth(cv2.erode(shape, disk(61)), 6).astype(np.uint8)  # as in headset_sprite, at half size
     edges = []
     for mask in (inner, smooth(cv2.dilate(inner, disk(31))).astype(np.uint8)):
         xy = outline(mask)
@@ -319,7 +373,7 @@ def headset_turn(cad):
     angles = list(range(0, 181, TURN_STEP))
     for degrees in angles:
         depth, ids = view(degrees)
-        sil = smooth(depth > -1e8)
+        sil = smooth_outline(depth > -1e8, 20)  # as in headset_sprite, at half size
         body = sil.copy()
         glass = np.zeros_like(sil)
         if degrees <= 78:  # past this, the gap is seen edge on and breaks into specks
@@ -347,10 +401,7 @@ def headset_turn(cad):
         rgba = np.zeros(body.shape + (4,), np.uint8)
         rgba[body] = (*INK[::-1], 255)
         rgba[glass] = (*LENS[::-1], 255)
-        rgba = rgba[box]
-        height = TURN_HEIGHT
-        width = round(rgba.shape[1] * height / rgba.shape[0])
-        cv2.imwrite(str(folder / f"{degrees:03d}.png"), cv2.resize(rgba, (width, height), interpolation=cv2.INTER_AREA))
+        cv2.imwrite(str(folder / f"{degrees:03d}.png"), shrink(rgba[box], TURN_HEIGHT), [cv2.IMWRITE_PNG_COMPRESSION, 9])
     print(f"  wrote {folder}/")
 
 
@@ -359,12 +410,15 @@ def compose(body, accent):
     rgba[body] = (*INK[::-1], 255)  # cv2 writes BGRA
     rgba[accent] = (*ACCENT[::-1], 255)
     ys, xs = np.nonzero(rgba[..., 3])
-    rgba = rgba[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    scale = SPRITE_HEIGHT / rgba.shape[0]
-    # Premultiply so the edges do not pick up the transparent pixels' color.
+    return shrink(rgba[ys.min():ys.max() + 1, xs.min():xs.max() + 1], SPRITE_HEIGHT)
+
+
+def shrink(rgba, height):
+    """Scales an RGBA image to a height. It premultiplies first, so the edges do not pick up
+    the transparent pixels' colour."""
     a = rgba[..., 3:].astype(np.float32) / 255
     pre = np.dstack([rgba[..., :3] * a, a * 255])
-    small = cv2.resize(pre, (round(rgba.shape[1] * scale), SPRITE_HEIGHT), interpolation=cv2.INTER_AREA)
+    small = cv2.resize(pre, (round(rgba.shape[1] * height / rgba.shape[0]), height), interpolation=cv2.INTER_AREA)
     alpha = small[..., 3:] / 255
     out = np.dstack([small[..., :3] / np.maximum(alpha, 1e-6), small[..., 3:]])
     return np.clip(out, 0, 255).astype(np.uint8)

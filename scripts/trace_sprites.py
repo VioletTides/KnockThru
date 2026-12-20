@@ -24,8 +24,8 @@ IMAGES = ROOT / "images"
 
 # (name in the header, file in images/, anchor as a fraction of the image size)
 SPRITES = (
-    ("kControllerLeft", "cad/controller-left.png", (0.5, 0.29)),
-    ("kControllerRight", "cad/controller-right.png", (0.5, 0.29)),
+    ("kControllerLeft", "cad/controller-left.png", (0.5, 0.2963)),
+    ("kControllerRight", "cad/controller-right.png", (0.5, 0.2963)),
     ("kHeadset", "cad/headset-front.png", (0.5, 0.5)),
     ("kHand", "icons/hand-pointing.png", (1.0, 0.3567)),  # the fingertip
 )

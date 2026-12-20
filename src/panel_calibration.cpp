@@ -17,7 +17,7 @@ constexpr Color kTable{120, 92, 70};
 
 std::string target_title(CalibrationTarget target) { return kWayNames[target.card()]; }
 
-float head_radius(float height) { return 0.288f * height; } // measured on the controller sprites
+float head_radius(float height) { return 0.2964f * height; } // measured on the controller sprites
 
 // Draws a sprite with its anchor at (x, y), `height` pixels tall, turned
 // counterclockwise by `angle` degrees.
