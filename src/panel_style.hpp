@@ -17,6 +17,10 @@ inline constexpr Color kSurfaceHover{36, 40, 47};
 inline constexpr Color kRaised{44, 48, 57};
 inline constexpr Color kRaisedHover{54, 59, 69};
 inline constexpr Color kHairline{46, 50, 58};
+// Divider lines draw at half alpha, so they stay faint on the page and on cards alike.
+inline constexpr Color kDivider{kHairline.r, kHairline.g, kHairline.b, 128};
+inline constexpr Color kStepperGap{
+    kSurface.r, kSurface.g, kSurface.b, 128}; // between a stepper's ends and value
 inline constexpr Color kText{236, 238, 241};
 inline constexpr Color kDim{150, 156, 168};
 inline constexpr Color kAccent{58, 145, 232};

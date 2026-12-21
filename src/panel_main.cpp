@@ -97,7 +97,7 @@ void Panel::sidebar(const PanelState& state, Screen open) {
     float y = kTop;
     for (const auto& item : items) {
         if (!item) {
-            draw_.rounded_rect({56, y + 8, 184, 1.5f}, 0, kHairline);
+            draw_.rounded_rect({56, y + 8, 184, 1.5f}, 0, kDivider);
             y += 16;
             continue;
         }
@@ -119,7 +119,7 @@ void Panel::sidebar(const PanelState& state, Screen open) {
         targets_.push_back({rect, std::nullopt, go_to});
         y += 76;
     }
-    draw_.rounded_rect({276, 40, 1.5f, 690}, 0, kHairline);
+    draw_.rounded_rect({276, 40, 1.5f, 690}, 0, kDivider);
 }
 
 // A sidebar page's title, on the header line beside the lockup.

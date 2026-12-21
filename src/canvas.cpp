@@ -152,7 +152,9 @@ void Canvas::rounded_rect(Rect rect, float radius, Color color) {
         const float distance = std::sqrt(dx * dx + dy * dy) - radius;
         const float edge_x = std::min(px - rect.x, rect.x + rect.w - px) + 0.5f;
         const float edge_y = std::min(py - rect.y, rect.y + rect.h - py) + 0.5f;
-        return anim::clamp(0.5f - distance) * anim::clamp(edge_x) * anim::clamp(edge_y);
+        // With radius 0 the distance is 0 inside, which would cover every pixel only half way.
+        const float corner = radius > 0 ? anim::clamp(0.5f - distance) : 1.0f;
+        return corner * anim::clamp(edge_x) * anim::clamp(edge_y);
     };
     // The shape is convex, so each row's fully covered pixels form one run. Only
     // the pixels before and after it need the distance math. A clip edge inside the

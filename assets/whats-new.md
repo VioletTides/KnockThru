@@ -1,6 +1,6 @@
 # What's new
 
-The What's new screen in the headset reads this file. Newest version first.
+What's new in Updates, in the headset, reads this file. Newest version first.
 Each note starts with "- " and must fit in two lines. ctest checks the fit.
 
 ## 1.3.0

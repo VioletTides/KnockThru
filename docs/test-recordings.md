@@ -57,7 +57,7 @@ With finger knocks on, `play`, `noise`, and `straps` must give no actions. `toge
 
 ## Running the tests
 
-On any Linux machine with CMake and a C++17 compiler:
+On any Linux machine with CMake and a C++20 compiler:
 
 ```sh
 cmake -S . -B build

@@ -312,7 +312,7 @@ void Panel::whats_new(const PanelState& state) {
     float y = top + kListPad;
     for (std::size_t i = begin; i < end; ++i) {
         if (i != begin)
-            draw_.rounded_rect({x, y - kVersionGap / 2, kPageWidth - 2 * kInset, 1.5f}, 0, kHairline);
+            draw_.rounded_rect({x, y - kVersionGap / 2, kPageWidth - 2 * kInset, 1.5f}, 0, kDivider);
         draw_.text(bold_, versions[i].version, x, y + 18, kBody, kText);
         // A tag beside a version newer than this one, and beside this one when a newer version is listed.
         const float tag_x = x + draw_.measure(bold_, versions[i].version, kBody) + 16;

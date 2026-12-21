@@ -7,7 +7,7 @@ Read `docs/README.md` before you change knock detection, calibration, or how the
 ## Commands
 
 - Host build and tests: `cmake -S . -B build && cmake --build build && ctest --test-dir build`
-- Frame build: `scripts/build-arm64.sh` (Zig 0.16.0), output in `build-arm64/bin/`
+- Frame build: `scripts/build-arm64.sh` (Zig 0.16.0), output in `build-arm64/bin/`. It reads its source list from `CMakeLists.txt`, so add a new source file there only.
 - Release ZIP: `python3 scripts/package.py --build-dir build-arm64 --version X.Y.Z`
 - Detector tuning sweep: `KNOCKTHRU_TEST_SET="confirmed_peak=30" build/bin/detector_test`. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and event.
 - Replay a recording from a bug report: `build/bin/detector_test knockthru-knocks.csv.gz`
@@ -15,6 +15,7 @@ Read `docs/README.md` before you change knock detection, calibration, or how the
 - Panel frame time: `build/bin/panel_preview --bench`. Cross-compile it with Zig to time it on the Frame.
 - Slower pose rate trial: `KNOCKTHRU_TEST_DECIMATE=2 build/bin/detector_test` keeps every second sample.
 - Pose tests with nobody wearing the headset: `scripts/frame-awake.sh on` keeps the Frame awake and tracking for 1 hour. Run `scripts/frame-awake.sh off` when done.
+- Frame checks with nobody wearing the headset: `scripts/frame-check.sh passthrough` switches Room View and its style and reads each back. `cpu` measures the app with the panel closed and open, and `snap` copies a PNG of each sidebar page to `/tmp/knockthru-snaps`. `cpu` and `snap` need a `KNOCKTHRU_TEST_HOOK=1` build. SteamVR ignores Room View clicks while nobody wears the headset, so `passthrough` skips that part then.
 
 CI runs the host build, `ctest`, and the Frame build on every pull request.
 

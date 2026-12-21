@@ -100,7 +100,7 @@ Once a day, KnockThru asks GitHub about the latest release. Each release lists i
 4. Copies each new file in beside the old one under a temporary name, then swaps it into place, so a failed copy leaves the old version working.
 5. Restarts into the new version.
 
-After the restart, the new version reads `whats-new.md` from the install folder and picks the versions newer than the one it replaced. If only one version has notes and they fit, the update card lists them. Otherwise the card gets a **What's new** button that opens a paged list. `whats_new_test` fails the build if a note needs more than two lines, or if the current version has no notes.
+After the restart, the new version reads `whats-new.md` from the install folder and picks the versions newer than the one it replaced. If only one version has notes and they fit, the update card lists them. Otherwise the card gets a **What's new** button that opens What's new in Updates, every version's notes a page at a time. `whats_new_test` fails if a note needs more than two lines, or if the current version has no notes.
 
 The release workflow puts the same notes at the top of the GitHub release, above the generated list of pull requests.
 

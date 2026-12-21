@@ -198,22 +198,29 @@ void RoomView::tint_icon(const std::string& overlay_key, bool tint) const {
     }
     // A layer over the thumbnail, cut to its shape, multiplies it by currentColor. The
     // layer is the ::after of the img's parent, because an img has no pseudo-elements.
-    const auto url = "https://steamloopback.host/overlays/thumbnail?key=" + overlay_key;
-    const auto parent = ":has(> img[src*=\"key=" + overlay_key + "\"])";
-    const auto css = parent + " { position: relative; } " + parent
+    // The mask uses the img's own URL. Steam adds a cachebust value to it each time the
+    // icon changes, and a mask on the bare URL keeps showing the icon it first loaded.
+    const auto img = "img[src*=\"key=" + overlay_key + "\"]";
+    const auto parent = ":has(> " + img + ")";
+    const auto before = parent + " { position: relative; } " + parent
         + "::after { content: \"\"; position: absolute; inset: 0; background-color: currentColor; "
-          "mix-blend-mode: multiply; pointer-events: none; -webkit-mask: url(\""
-        + url + "\") center / contain no-repeat; }";
+          "mix-blend-mode: multiply; pointer-events: none; -webkit-mask: url(\"";
+    const auto after = "\") center / contain no-repeat; }";
     evaluate("(() => {\n"
-             "  let style = document.getElementById('knockthru-icon');\n"
-             "  if (!style) {\n"
-             "    style = document.createElement('style');\n"
-             "    style.id = 'knockthru-icon';\n"
-             "    document.head.append(style);\n"
-             "  }\n"
-             "  style.textContent = "
-        + json(css).dump()
+             "  const img = document.querySelector("
+        + json(img).dump()
+        + ");\n"
+          "  if (!img) return 'no icon';\n"
+          "  let style = document.getElementById('knockthru-icon');\n"
+          "  if (!style) {\n"
+          "    style = document.createElement('style');\n"
+          "    style.id = 'knockthru-icon';\n"
+          "    document.head.append(style);\n"
+          "  }\n"
+          "  const css = "
+        + json(before).dump() + " + img.src + " + json(after).dump()
         + ";\n"
+          "  if (style.textContent !== css) style.textContent = css;\n"
           "  return 'ok';\n"
           "})()");
 }

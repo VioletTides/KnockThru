@@ -55,7 +55,7 @@ void Panel::feed_rows(Rect rect, const std::vector<FeedEntry>& entries) {
     for (int i = 0; i < rows; ++i) {
         const auto& entry = entries[i];
         const float y = rect.y + 96 + i * 96;
-        if (i > 0) draw_.rounded_rect({x, y - 34, w, 1.5f}, 0, kHairline);
+        if (i > 0) draw_.rounded_rect({x, y - 34, w, 1.5f}, 0, kDivider);
         const float verdict_w = draw_.measure(bold_, entry.verdict, kDetail);
         draw_.text(bold_, entry.verdict, x + w, y, kDetail, verdict_color(entry), Align::Right);
         draw_.text(bold_, draw_.fit(bold_, entry.title, kBody, w - verdict_w - 16), x, y, kBody, kText);
@@ -165,7 +165,7 @@ void Panel::debug_live(const DebugView& view) {
 
 // A detector number: its name, its detail, and a stepper. A changed value is yellow until it is kept.
 void Panel::tuning_row(Rect rect, const Tunable& tunable, int index, bool divider) {
-    if (divider) draw_.rounded_rect({rect.x + kInset, rect.y, rect.w - 2 * kInset, 1.5f}, 0, kHairline);
+    if (divider) draw_.rounded_rect({rect.x + kInset, rect.y, rect.w - 2 * kInset, 1.5f}, 0, kDivider);
     const float cy = rect.y + rect.h / 2, right = rect.x + rect.w - kInset;
     row_text(
         {rect.x, rect.y, rect.w - 216 - kInset + 150 - 16, rect.h}, tunable.label, tunable.detail, kText);
@@ -186,7 +186,7 @@ void Panel::stepper(float right, float cy, const std::string& value, Color ink, 
         const float bx = area.x + end / 2;
         draw_.rounded_rect({bx - 8, cy - 1.5f, 16, 3}, 0.5f, kText);
         if (side == 1) draw_.rounded_rect({bx - 1.5f, cy - 8, 3, 16}, 0.5f, kText);
-        draw_.rounded_rect({side == 0 ? x + end : right - end - 1.5f, cy - 18, 1.5f, 36}, 0, kSurface);
+        draw_.rounded_rect({side == 0 ? x + end : right - end - 1.5f, cy - 18, 1.5f, 36}, 0, kStepperGap);
         PanelClick click{side == 0 ? PanelCommand::TuneDown : PanelCommand::TuneUp};
         click.tunable = index;
         targets_.push_back({area, click});
@@ -237,7 +237,7 @@ void Panel::debug_tuning(const DebugView& view) {
             ++n;
         }
     const Rect last = row(5);
-    draw_.rounded_rect({last.x + 24, last.y, last.w - 48, 1.5f}, 0, kHairline);
+    draw_.rounded_rect({last.x + 24, last.y, last.w - 48, 1.5f}, 0, kDivider);
     const float cy = last.y + last.h / 2;
     if (!debug_all_) {
         const Rect area{last.x + 8, last.y + 4, last.w - 16, last.h - 8};

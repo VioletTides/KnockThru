@@ -322,6 +322,8 @@ struct Recorder {
     std::vector<int> clicks; // frames where the pointer clicks
     std::ofstream log{(std::filesystem::create_directories(dir), dir / "pointer.txt")};
 
+    Recorder(Panel* p, std::filesystem::path d) : panel(p), dir(std::move(d)) {}
+
     void play(const PanelState& state, double seconds) { until(state, t + seconds); }
     void until(const PanelState& state, double end) {
         for (; t < end - 1e-6; t += 1 / 25.0) {
@@ -344,10 +346,11 @@ struct Recorder {
     }
     // Moves the pointer to (x, y) along a slight arc. Longer moves take longer, as with a real pointer.
     void aim(float x, float y) {
-        from = pointer;
+        const Point start = *pointer;
+        from = start;
         to = Point{x, y};
-        const float dx = x - from->first, dy = y - from->second, length = std::hypot(dx, dy);
-        bend = Point{(from->first + x) / 2 + dy * 0.12f, (from->second + y) / 2 - dx * 0.12f};
+        const float dx = x - start.first, dy = y - start.second, length = std::hypot(dx, dy);
+        bend = Point{(start.first + x) / 2 + dy * 0.12f, (start.second + y) / 2 - dx * 0.12f};
         move_t = t;
         move_s = 0.35 + length / 1600;
     }
@@ -552,7 +555,7 @@ int readme(const std::filesystem::path& out) {
     return 0;
 }
 
-// Knock actions: the defaults, the list for every knock thrice, picking the performance graph there, and
+// Actions: the defaults, the list for every knock thrice, picking the performance graph there, and
 // a config.json that gives ways different actions. The state changes as the app would.
 void knock_actions(const std::filesystem::path& out, PanelState state) {
     state.message.clear();
