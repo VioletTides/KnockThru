@@ -78,6 +78,12 @@ struct DebugParts {
 
 const char* sequence_name(const KnockEvent& event) { return event.count == 3 ? "triple" : "double"; }
 
+// A calibration in progress: what records the knocks, and what the panel shows.
+struct CalibrationRun {
+    Calibrator calibrator;
+    CalibrationView view;
+};
+
 // One line for the log: how each knock heard while recording ended.
 std::string heard_summary(const Calibrator& calibrator) {
     using Heard = Calibrator::Heard;
@@ -124,6 +130,8 @@ private:
     void cancel_calibration();
     void save_calibration(double t);
     void record_knocks(double t, const std::deque<Knock>& knocks, const std::optional<KnockEvent>& event);
+    void record_calibration(double t, const std::deque<Knock>& knocks);
+    void try_calibration(double t, const KnockEvent& event);
     Handled handle_knocks(double t, const std::deque<Knock>& knocks, const std::optional<KnockEvent>& event);
     void collect_jobs(double t);
     void take_recording();
@@ -175,10 +183,9 @@ private:
     AppConfig config_ = load_config_or_defaults(install_directory(), startup_error_);
     std::string stamp_ = config_stamp();
     KnockDetector detector_{config_.detector};
-    std::optional<Calibrator> calibrator_;
+    std::optional<CalibrationRun> calibration_;
     // The detector's numbers and the saved ones when calibration started, so unsaved tuning outlasts it.
     DetectorConfig live_before_calibration_, saved_before_calibration_;
-    std::optional<CalibrationView> calibration_;
     std::optional<TourView> tour_;
 
     Clock clock_;
@@ -360,7 +367,7 @@ void App::poll_panel(double t) {
     bool shown = false;
     for (const auto& click : panel_->poll(shown, t)) handle_click(click, t);
     if (!shown) return;
-    if (!config_.tour_done && !tour_ && !calibrator_) {
+    if (!config_.tour_done && !tour_ && !calibration_) {
         log("Starting the first-run tour");
         start_tour();
     }
@@ -372,7 +379,7 @@ void App::poll_panel(double t) {
 void App::choose_finger_reads(double t) {
     // A knock recording for a report, calibration, and the tour's practice act while paused, so they read
     // too. Only a tour the panel shows, as practice needs, so one left open doesn't keep reads going.
-    const bool guided = recording_ || calibrator_ || (tour_ && panel_ && panel_->visible());
+    const bool guided = recording_ || calibration_ || (tour_ && panel_ && panel_->visible());
     const bool finger = detector_.config().finger;
     // A blocked game ignores every knock, so it needs no fast reads either.
     const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
@@ -579,7 +586,6 @@ void App::toggle_blocked_app() {
 }
 
 void App::factory_reset() {
-    calibrator_.reset();
     calibration_.reset();
     try {
         reset_user_settings();
@@ -649,31 +655,31 @@ void App::save_report() {
 void App::start_calibration(KnockKind kind, bool finger, double t) {
     live_before_calibration_ = detector_.config();
     saved_before_calibration_ = config_.detector;
-    calibrator_.emplace(kind, finger, config_.detector, t);
-    detector_ = KnockDetector(calibrator_->detector_config());
-    calibration_.emplace();
-    calibration_->kind = kind;
-    calibration_->finger = finger;
-    calibration_->wanted = Calibrator::kWanted;
-    calibration_->started_t = t;
+    CalibrationView view;
+    view.kind = kind;
+    view.finger = finger;
+    view.wanted = Calibrator::kWanted;
+    view.started_t = t;
+    calibration_.emplace(CalibrationRun{Calibrator(kind, finger, config_.detector, t), view});
+    detector_ = KnockDetector(calibration_->calibrator.detector_config());
     show(std::string("Calibrating ") + to_string(kind, finger) + ": knock "
         + std::to_string(Calibrator::kWanted) + " times, about 1 s apart");
 }
 
 void App::cancel_calibration() {
-    if (calibrator_ && calibration_ && calibration_->phase == Phase::Recording)
-        log(heard_summary(*calibrator_));
+    if (calibration_ && calibration_->view.phase == Phase::Recording)
+        log(heard_summary(calibration_->calibrator));
     end_calibration();
     show("Calibration canceled. Nothing saved");
 }
 
 void App::save_calibration(double t) {
-    if (!calibrator_ || !calibration_ || !calibration_->trial_passed.value_or(false)) return;
-    const auto kind = calibrator_->kind();
-    const bool finger = calibrator_->finger();
+    if (!calibration_ || !calibration_->view.trial_passed.value_or(false)) return;
+    const auto kind = calibration_->calibrator.kind();
+    const bool finger = calibration_->calibrator.finger();
     try {
         log(std::string("Calibrated ") + to_string(kind, finger)
-            + " knocks: " + thresholds_text(calibrator_->save(), finger));
+            + " knocks: " + thresholds_text(calibration_->calibrator.save(), finger));
     } catch (const std::exception& error) {
         show(std::string("Calibration not saved: ") + error.what(), true);
         return;
@@ -726,66 +732,73 @@ void App::record_knocks(double t, const std::deque<Knock>& knocks, const std::op
     if (panel_) panel_->invalidate();
 }
 
+void App::record_calibration(double t, const std::deque<Knock>& knocks) {
+    auto& [calibrator, view] = *calibration_;
+    for (const auto& knock : knocks) calibrator.hear(knock);
+    while (const auto result = calibrator.next(t)) {
+        const auto& knock = result->knock;
+        switch (result->heard) {
+        case Calibrator::Heard::Counted:
+            haptics_.buzz(1, t);
+            view.peaks = calibrator.peaks();
+            view.speeds = calibrator.speeds();
+            view.counted_t = t;
+            view.knocked_t = knock.t;
+            break;
+        case Calibrator::Heard::OtherKind:
+            view.ignored = knock.kind;
+            view.ignored_finger = knock.finger;
+            view.ignored_t = t;
+            break;
+        case Calibrator::Heard::TooLight: view.too_light_t = t; break;
+        case Calibrator::Heard::TooSoon: view.too_soon_t = t; break;
+        default: break;
+        }
+    }
+    view.seconds_left = static_cast<int>(std::ceil(calibrator.seconds_left(t)));
+    if (calibrator.done()) {
+        // Straight on to the try step, which judges knocks at the new thresholds.
+        view.phase = Phase::Trying;
+        detector_ = KnockDetector(calibrator.trial_config(config_.detector));
+        haptics_.buzz(2, t + 0.3);
+        log(heard_summary(calibrator)
+            + ". Trying thresholds: " + thresholds_text(calibrator.result(), calibrator.finger()));
+    } else if (calibrator.seconds_left(t) <= 0) {
+        log(heard_summary(calibrator));
+        show("Time ran out after " + std::to_string(calibrator.count()) + " of "
+                + std::to_string(Calibrator::kWanted) + " knocks. Nothing saved",
+            true);
+        end_calibration();
+    }
+}
+
+// The try step judges knocks at the new threshold and never switches passthrough.
+void App::try_calibration(double t, const KnockEvent& event) {
+    auto& [calibrator, view] = *calibration_;
+    const bool passed = event.kind == calibrator.kind() && event.finger == calibrator.finger() && event.count == 2;
+    view.trial_passed = passed;
+    view.trial_heard = std::string("you knock ") + count_word(event.count) + " with "
+        + panel_style::kWayPhrases[way_of(event.kind, event.finger)];
+    view.trial_t = t;
+    log("Try step heard " + view.trial_heard + (passed ? ": passed" : ": missed"));
+    haptics_.buzz(passed ? 1 : 3, t);
+}
+
 Handled App::handle_knocks(
     double t, const std::deque<Knock>& knocks, const std::optional<KnockEvent>& event) {
     // Opens the click stream on the first knock, so it is ready if a triple knock follows.
     if (!config_.paused && !knocks.empty()) prepare_click();
 
-    if (calibrator_ && calibration_ && calibration_->phase == Phase::Recording) {
-        for (const auto& knock : knocks) calibrator_->hear(knock);
-        while (const auto result = calibrator_->next(t)) {
-            const auto& knock = result->knock;
-            switch (result->heard) {
-            case Calibrator::Heard::Counted:
-                haptics_.buzz(1, t);
-                calibration_->peaks = calibrator_->peaks();
-                calibration_->speeds = calibrator_->speeds();
-                calibration_->counted_t = t;
-                calibration_->knocked_t = knock.t;
-                break;
-            case Calibrator::Heard::OtherKind:
-                calibration_->ignored = knock.kind;
-                calibration_->ignored_finger = knock.finger;
-                calibration_->ignored_t = t;
-                break;
-            case Calibrator::Heard::TooLight: calibration_->too_light_t = t; break;
-            case Calibrator::Heard::TooSoon: calibration_->too_soon_t = t; break;
-            default: break;
-            }
-        }
-        calibration_->seconds_left = static_cast<int>(std::ceil(calibrator_->seconds_left(t)));
-        if (calibrator_->done()) {
-            // Straight on to the try step, which judges knocks at the new thresholds.
-            calibration_->phase = Phase::Trying;
-            detector_ = KnockDetector(calibrator_->trial_config(config_.detector));
-            haptics_.buzz(2, t + 0.3);
-            log(heard_summary(*calibrator_)
-                + ". Trying thresholds: " + thresholds_text(calibrator_->result(), calibrator_->finger()));
-        } else if (calibrator_->seconds_left(t) <= 0) {
-            log(heard_summary(*calibrator_));
-            show("Time ran out after " + std::to_string(calibrator_->count()) + " of "
-                    + std::to_string(Calibrator::kWanted) + " knocks. Nothing saved",
-                true);
-            end_calibration();
-        }
+    if (calibration_) {
+        if (calibration_->view.phase == Phase::Recording)
+            record_calibration(t, knocks);
+        else if (event)
+            try_calibration(t, *event);
         return {};
     }
     if (!event) return {};
     const std::string what = std::string(" (") + to_string(event->kind, event->finger) + " knock "
         + count_word(event->count) + ")";
-    if (calibrator_ && calibration_ && calibration_->phase == Phase::Trying) {
-        // The try step judges knocks at the new threshold and never switches passthrough.
-        const bool passed =
-            event->kind == calibrator_->kind() && event->finger == calibrator_->finger() && event->count == 2;
-        calibration_->trial_passed = passed;
-        calibration_->trial_heard = std::string("you knock ") + count_word(event->count) + " with "
-            + panel_style::kWayPhrases[way_of(event->kind, event->finger)];
-        calibration_->trial_t = t;
-        log("Try step heard " + calibration_->trial_heard + (passed ? ": passed" : ": missed"));
-        haptics_.buzz(passed ? 1 : 3, t);
-        return {};
-    }
-    if (calibrator_) return {};
     // The tour's knock steps act even when paused or off in this game, so the user can practice.
     // Only while the panel shows them, so a tour left open never overrides the settings in a game.
     const bool practicing =
@@ -906,7 +919,7 @@ void App::draw_panel(double t) {
     state_.app_blocked = config_.blocked_apps.count(state_.app_key) > 0;
     state_.debug = &debug_.view;
     state_.advanced_warning_off = config_.advanced_warning_off;
-    state_.calibration = calibration_;
+    state_.calibration = calibration_ ? std::optional(calibration_->view) : std::nullopt;
     panel_->draw(state_, t);
 }
 
@@ -930,7 +943,7 @@ void App::feed_debug(const Handled& handled) {
 
 // Steps, undoes, saves, or restores the detector numbers Advanced tunes.
 void App::tune_detector(const PanelClick& click) {
-    if (calibrator_) {
+    if (calibration_) {
         show("Tuning waits until the calibration ends");
         return;
     }
@@ -1201,7 +1214,7 @@ void App::reload(bool keep) {
     std::string error;
     config_ = load_config_or_defaults(install_directory(), error);
     stamp_ = config_stamp();
-    if (!calibrator_) {
+    if (!calibration_) {
         auto next = config_.detector;
         if (keep) keep_tuning(next, detector_.config(), saved);
         detector_ = KnockDetector(next);
@@ -1214,9 +1227,10 @@ void App::reload(bool keep) {
 void App::note_calibrated() {
     try {
         auto calibration = load_calibration();
-        for (int card = 0; card < 4; ++card)
-            state_.calibrated[card] =
-                calibration.at(static_cast<KnockKind>(std::min(card, 2)), card == 3).has_value();
+        for (int card = 0; card < 4; ++card) {
+            const auto target = CalibrationTarget::of_way(card);
+            state_.calibrated[card] = calibration.at(target.kind, target.finger).has_value();
+        }
     } catch (const std::exception& error) {
         state_.calibrated = {}; // the app skips a calibration file it cannot read
         log(error.what());
@@ -1390,7 +1404,6 @@ bool App::save(const std::function<void()>& write, bool keep) {
 
 // Keeps each unsaved tuned number whose saved value the calibration left alone.
 void App::end_calibration() {
-    calibrator_.reset();
     calibration_.reset();
     auto next = config_.detector;
     keep_tuning(next, live_before_calibration_, saved_before_calibration_);
