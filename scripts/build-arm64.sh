@@ -12,49 +12,11 @@ mkdir -p "$build/bin"
 export ZIG_GLOBAL_CACHE_DIR="$build/zig-global-cache"
 export ZIG_LOCAL_CACHE_DIR="$build/zig-local-cache"
 
-sources=(
-    src/main.cpp
-    src/app.cpp
-    src/dashboard_panel.cpp
-    src/steamvr.cpp
-    src/poses.cpp
-    src/diagnostics.cpp
-    src/install.cpp
-    src/knock_detector.cpp
-    src/knock_actions.cpp
-    src/room_view.cpp
-    src/perf_overlay.cpp
-    src/style.cpp
-    src/sound.cpp
-    src/config.cpp
-    src/calibrator.cpp
-    src/update.cpp
-    src/report.cpp
-    src/http.cpp
-    src/report_server.cpp
-    src/debug_model.cpp
-    src/usage.cpp
-    third_party/qrcodegen/qrcodegen.cpp
-    src/canvas.cpp
-    src/debug_view.cpp
-    src/draw_list.cpp
-    src/panel.cpp
-    src/panel_main.cpp
-    src/panel_calibration.cpp
-    src/panel_cards.cpp
-    src/panel_debug.cpp
-    src/panel_tour.cpp
-    src/overlay_texture.cpp
-    third_party/openvr/src/openvr_api_public.cpp
-    third_party/openvr/src/jsoncpp.cpp
-    third_party/openvr/src/vrcore/dirtools_public.cpp
-    third_party/openvr/src/vrcore/envvartools_public.cpp
-    third_party/openvr/src/vrcore/pathtools_public.cpp
-    third_party/openvr/src/vrcore/sharedlibtools_public.cpp
-    third_party/openvr/src/vrcore/hmderrors_public.cpp
-    third_party/openvr/src/vrcore/vrpathregistry_public.cpp
-    third_party/openvr/src/vrcore/strtools_public.cpp
-)
+# The source lists come from CMakeLists.txt and cmake/OpenVRLoader.cmake, so both builds compile the same files.
+read -ra sources <<<"$(sed -n 's/^add_library(knockthru_\(core\|ui\) STATIC \(.*\))$/\2/p; s/^add_executable(knockthru \(.*\))$/\1/p' "$root/CMakeLists.txt" | tr '\n' ' ')"
+read -ra openvr <<<"$(sed -n '/^set(openvr_sources$/,/)$/s/^ *\(src\/[^)]*\.cpp\))*$/third_party\/openvr\/\1/p' "$root/cmake/OpenVRLoader.cmake" | tr '\n' ' ')"
+[ "${#sources[@]}" -gt 20 ] && [ "${#openvr[@]}" -gt 5 ] || { echo "Cannot read the source lists from CMakeLists.txt and cmake/OpenVRLoader.cmake" >&2; exit 1; }
+sources+=("${openvr[@]}")
 includes=(src third_party/json third_party/stb third_party/qrcodegen third_party/vulkan/include third_party/openvr/headers third_party/openvr/src third_party/openvr/src/vrcore)
 
 cd "$root"

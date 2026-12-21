@@ -7,7 +7,7 @@ Read `docs/README.md` before you change knock detection, calibration, or how the
 ## Commands
 
 - Host build and tests: `cmake -S . -B build && cmake --build build && ctest --test-dir build`
-- Frame build: `scripts/build-arm64.sh` (Zig 0.16.0), output in `build-arm64/bin/`
+- Frame build: `scripts/build-arm64.sh` (Zig 0.16.0), output in `build-arm64/bin/`. It reads its source list from `CMakeLists.txt`, so add a new source file there only.
 - Release ZIP: `python3 scripts/package.py --build-dir build-arm64 --version X.Y.Z`
 - Detector tuning sweep: `KNOCKTHRU_TEST_SET="confirmed_peak=30" build/bin/detector_test`. Add `KNOCKTHRU_TEST_VERBOSE=1` to print every knock and event.
 - Replay a recording from a bug report: `build/bin/detector_test knockthru-knocks.csv.gz`
