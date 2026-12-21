@@ -1162,11 +1162,12 @@ void App::replay_poses(double t) {
 //   action KIND COUNT        a double (2) or triple (3) knock
 //   snapshot PATH            saves the panel as a PNG
 //   replay PATH FROM TO      plays seconds FROM to TO of a .csv.gz knock recording in place of the live poses
-// KIND is together, surface, headset, or finger. The sidebar items are at x 148: `click 148 Y` with Y 158
-// (Home), 250 (Knocks), 326 (Actions), 418 (General), 494 (Updates), or 586 (Advanced). On the Advanced
-// warning, `click 900 441` flips "Don't remind me" and `click 812 551` opens. `click X 68` then picks a tab,
-// with X 780 (Live), 932 (Tuning), or 1084 (Status). Reopens the file for each read, because glibc keeps a
-// stream at end of file once it got there, so an open stream never sees lines added later.
+// KIND is together, surface, headset, or finger. For `action`, surface_right is a right hand surface knock.
+// The sidebar items are at x 148: `click 148 Y` with Y 158 (Home), 250 (Knocks), 326 (Actions), 418
+// (General), 494 (Updates), or 586 (Advanced). On the Advanced warning, `click 900 441` flips "Don't remind
+// me" and `click 812 551` opens. `click X 68` then picks a tab, with X 780 (Live), 932 (Tuning), or 1084
+// (Status). Reopens the file for each read, because glibc keeps a stream at end of file once it got there, so
+// an open stream never sees lines added later.
 void App::run_test_commands(double t, std::deque<Knock>& knocks, std::optional<KnockEvent>& event) {
     std::error_code error;
     const auto size = fs::file_size(test_commands_, error);
@@ -1239,8 +1240,9 @@ void App::run_test_command(
             int count = 0;
             if (!(in >> name >> count) || (count != 2 && count != 3))
                 throw std::runtime_error("action needs KIND 2 or 3");
-            const auto [kind, finger] = kind_of(name);
-            event = KnockEvent{t, kind, count, finger};
+            const bool right = name == "surface_right";
+            const auto [kind, finger] = kind_of(right ? "surface" : name);
+            event = KnockEvent{t, kind, count, finger, right ? static_cast<int>(Device::Right) : -1};
         } else if (verb == "replay") {
             std::string path;
             double from = 0, to = 0;
@@ -1532,6 +1534,14 @@ std::string App::room_view_text() const {
 int run_app() {
     open_log();
     log(std::string("KnockThru ") + kVersion + " starting");
+#ifdef KNOCKTHRU_TEST_HOOK
+    // The version named in this file stops at start, so scripts/frame-check.sh can test the update rollback.
+    if (std::string version;
+        std::ifstream(user_directory() / "test-fail-start") >> version && version == kVersion) {
+        log("Test: stopping at start, as test-fail-start asks");
+        return 1;
+    }
+#endif
     VrSession session(vr::VRApplication_Overlay, true);
     log("SteamVR " + steamvr_version());
     App().run();
