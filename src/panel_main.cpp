@@ -16,6 +16,8 @@ const char* action_name(KnockAction action) {
     case KnockAction::Passthrough: return "Passthrough on or off";
     case KnockAction::Style: return "Translucent or opaque";
     case KnockAction::PerfGraph: return "Performance graph";
+    case KnockAction::Dashboard: return "Dashboard";
+    case KnockAction::Recenter: return "Recenter";
     case KnockAction::None: return "Do nothing";
     }
     return "";

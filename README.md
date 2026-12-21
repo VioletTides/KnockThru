@@ -79,7 +79,7 @@ Pause for a moment, then knock at a steady pace. After your last knock, KnockThr
 | Thrice | The style switches between translucent and opaque. If passthrough is off, it stays off and opens in the new style next time | Two buzzes |
 | Four or more times, or mixed kinds | Nothing | Nothing |
 
-Those are the defaults. To change what knocking twice or thrice does, open **Actions** in the KnockThru tab and press a cell. The choices are: switch passthrough, switch the style, show or hide SteamVR's performance graph, or do nothing. The **Every knock** row sets every kind of knock at once, and the rows under it set one kind each.
+Those are the defaults. To change what knocking twice or thrice does, open **Actions** in the KnockThru tab and press a cell. The choices are: switch passthrough, switch the style, show or hide SteamVR's performance graph, open or close the dashboard, recenter, or do nothing. Recenter makes the spot where you stand and the way you face the new centre. The **Every knock** row sets every kind of knock at once, and the rows under it set one kind each.
 
 You also hear a click. Steam clicks when passthrough turns on or off, and KnockThru clicks when the style or the performance graph switches. To turn off KnockThru's click, use **Sounds** in General.
 
@@ -124,6 +124,7 @@ If the install or the restart fails, a card gives the reason. To check right awa
 
 - **Soft knocks don't register**: [Calibrate](#calibrate) that knock kind
 - **Three buzzes after a knock**: KnockThru heard you but could not change passthrough. One cause is that **CEF Remote Debugging** is off. Turn it back on in the Frame's Developer settings. The dashboard tab also shows the reason.
+- **One knock on the headset does two things**: another app, such as [frame-aux-shortcuts](https://github.com/sasaken1102r/frame-aux-shortcuts), also acts on knocks on the headset. Turn off headset knocks in one of the two apps.
 - **Knocks do nothing in one game**: check the **Knocks in** switch for that game in the dashboard tab
 - **Passthrough says "A Steam update moved the Room View button"**: KnockThru presses that button through Steam's own dashboard, so a Steam update can break it. Install the KnockThru [update](#updates) that fixes it. If none is out yet, report it.
 - **Anything else**: [report it](#report-a-problem) from the headset

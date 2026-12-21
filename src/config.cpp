@@ -118,7 +118,7 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             // they had their own row.
             const auto bad = [&] {
                 fail("knock_actions maps together, surface, headset, or finger to counts 2 and 3, each "
-                     "passthrough, style, perf_graph, or none");
+                     "passthrough, style, perf_graph, dashboard, recenter, or none");
             };
             if (!value.is_object()) bad();
             config.knock_actions = {};

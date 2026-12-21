@@ -16,7 +16,7 @@ Put your settings in `~/.config/knockthru/config.json`. This file survives updat
 - `logo`: which logo the KnockThru tab and the dashboard bar show: `auto`, `plain`, or `santa_hat`. The default `auto` wears a Santa hat from December 20 to January 1. **Logo** in General writes this key.
 - `check_updates`: `false` stops the daily update check. By default, KnockThru asks GitHub for the latest release once a day, a minute after it starts. **Check for updates** in Updates works either way.
 - `sounds`: `false` silences the click. By default, KnockThru plays SteamVR's dashboard click when a knock switches the style or the performance graph, and on panel buttons. Steam already clicks when passthrough changes.
-- `knock_actions`: what each kind of knock (`together`, `surface`, `headset`, or `finger`) does twice (`"2"`) and thrice (`"3"`): `passthrough`, `style`, `perf_graph`, or `none`. Kinds and counts you leave out keep their default. If `finger` is left out, finger knocks do what `headset` knocks do. **Actions** in the KnockThru tab writes this key. Its **Every knock** row sets every kind the same. For example, this makes knocking thrice on the headset show and hide the performance graph:
+- `knock_actions`: what each kind of knock (`together`, `surface`, `headset`, or `finger`) does twice (`"2"`) and thrice (`"3"`): `passthrough`, `style`, `perf_graph`, `dashboard`, `recenter`, or `none`. Kinds and counts you leave out keep their default. If `finger` is left out, finger knocks do what `headset` knocks do. **Actions** in the KnockThru tab writes this key. Its **Every knock** row sets every kind the same. For example, this makes knocking thrice on the headset show and hide the performance graph:
 
   ```json
   {

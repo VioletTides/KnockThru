@@ -8,14 +8,14 @@
 
 namespace knockthru {
 
-enum class KnockAction { Passthrough, Style, PerfGraph, None };
-constexpr std::array<KnockAction, 4> kKnockActionList{
-    KnockAction::Passthrough, KnockAction::Style, KnockAction::PerfGraph, KnockAction::None};
+enum class KnockAction { Passthrough, Style, PerfGraph, Dashboard, Recenter, None };
+constexpr std::array<KnockAction, 6> kKnockActionList{KnockAction::Passthrough, KnockAction::Style,
+    KnockAction::PerfGraph, KnockAction::Dashboard, KnockAction::Recenter, KnockAction::None};
 
 // The knock counts a person can give an action to: twice and thrice.
 constexpr std::array<int, 2> kKnockCounts{2, 3};
 
-// The name in config.json: passthrough, style, perf_graph, or none.
+// The name in config.json: passthrough, style, perf_graph, dashboard, recenter, or none.
 const char* to_string(KnockAction action);
 std::optional<KnockAction> parse_knock_action(const std::string& name);
 

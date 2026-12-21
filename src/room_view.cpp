@@ -191,6 +191,17 @@ bool RoomView::toggle() const {
     throw std::runtime_error("Clicked Room View, but its state did not change");
 }
 
+void RoomView::hide_dashboard() const {
+    // The bar page lacks the dashboard calls, but the Steam page that opened it has them.
+    const auto done = evaluate("(() => {\n"
+                               "  const overlay = window.opener?.SteamClient?.OpenVR?.VROverlay;\n"
+                               "  if (!overlay?.HideDashboard) return 'missing';\n"
+                               "  overlay.HideDashboard();\n"
+                               "  return 'hidden';\n"
+                               "})()");
+    if (done != "hidden") throw DashboardChanged("Steam's HideDashboard call not found");
+}
+
 void RoomView::tint_icon(const std::string& overlay_key, bool tint) const {
     if (!tint) {
         evaluate("(() => { document.getElementById('knockthru-icon')?.remove(); return 'ok'; })()");

@@ -41,6 +41,8 @@ const char* action_word(KnockAction action) {
     case KnockAction::Passthrough: return "Passthrough";
     case KnockAction::Style: return "Style";
     case KnockAction::PerfGraph: return "Performance graph";
+    case KnockAction::Dashboard: return "Dashboard";
+    case KnockAction::Recenter: return "Recenter";
     case KnockAction::None: break;
     }
     return "No action";

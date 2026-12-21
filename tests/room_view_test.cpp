@@ -45,6 +45,9 @@ globalThis.document = {querySelectorAll: (selector) => {
   if (state.broken) throw new Error('querySelectorAll is gone');
   return selector === '[role="button"]' ? buttons : [];
 }};
+// The Steam page that opened the bar has the dashboard calls.
+globalThis.window = {opener: state.present && {SteamClient: {OpenVR: {VROverlay: {
+  HideDashboard: () => { state.hidden = true; }}}}}};
 let value;
 try { value = (EXPRESSION); } finally { fs.writeFileSync(statePath, JSON.stringify(state)); }
 process.stdout.write(JSON.stringify(value));
@@ -87,6 +90,7 @@ public:
             << json{{"on", on}, {"present", present}, {"broken", broken}}.dump();
     }
     bool on() const { return json::parse(read(directory_ / "state.json")).value("on", false); }
+    bool hidden() const { return json::parse(read(directory_ / "state.json")).value("hidden", false); }
 
 private:
     void loop() {
@@ -241,6 +245,8 @@ int main() {
         steam.set_state(false, true, false);
         check(room_view.toggle() == true && steam.on(), "toggle clicks the Room View button and returns on");
         check(room_view.toggle() == false && !steam.on(), "toggle again returns off");
+        room_view.hide_dashboard();
+        check(steam.hidden(), "hide_dashboard calls HideDashboard on the page that opened the bar");
 
         steam.set_state(false, false, false);
         const auto [missing, missing_changed] = error_of([&] { room_view.active(); });
@@ -248,6 +254,8 @@ int main() {
             "a bar without the button throws DashboardChanged: " + missing);
         const auto [click, click_changed] = error_of([&] { room_view.toggle(); });
         check(click_changed, "toggle without the button throws DashboardChanged");
+        check(error_of([&] { room_view.hide_dashboard(); }).second,
+            "hide_dashboard without Steam's call throws DashboardChanged");
 
         steam.set_state(false, true, true);
         const auto [broken, broken_changed] = error_of([&] { room_view.active(); });

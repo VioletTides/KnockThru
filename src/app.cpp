@@ -198,6 +198,7 @@ private:
     bool room_view_failed_ = false;
     bool dashboard_changed_ = false; // the button went missing and the log says so
     std::future<void> tint_job_;
+    std::future<void> hide_dashboard_job_;
 
     std::atomic<bool> cancel_downloads_{false};
     std::atomic<float> install_progress_{0}; // 0 to 1, from the install job
@@ -895,6 +896,15 @@ void App::collect_jobs(double t) {
         }
     }
 
+    if (ready(hide_dashboard_job_)) {
+        try {
+            hide_dashboard_job_.get();
+        } catch (const std::exception& error) {
+            show(std::string("Dashboard not closed: ") + error.what(), true);
+            haptics_.buzz(3, t);
+        }
+    }
+
     if (ready(check_job_)) {
         try {
             const auto release = check_job_.get();
@@ -1378,6 +1388,25 @@ bool App::run_action(KnockAction action, const KnockEvent& event, const std::str
         if (changed) tick_tour();
         return changed;
     }
+    case KnockAction::Dashboard:
+        if (!vr::VROverlay()->IsDashboardVisible()) {
+            vr::VROverlay()->ShowDashboard("valve.steam.gamepadui.main"); // Steam's own tab
+            show("Dashboard open" + why);
+        } else if (hide_dashboard_job_.valid()) {
+            log("Ignored" + why + ": the dashboard is still closing");
+            return false;
+        } else {
+            const RoomView bar(config_.debug_port);
+            hide_dashboard_job_ = std::async(std::launch::async, [bar] { bar.hide_dashboard(); });
+            show("Dashboard closed" + why);
+        }
+        haptics_.buzz(buzzes, t);
+        return true;
+    case KnockAction::Recenter:
+        vr::VRChaperone()->ResetZeroPose(vr::TrackingUniverseStanding);
+        show("Recentered" + why);
+        haptics_.buzz(buzzes, t);
+        return true;
     case KnockAction::None: log("Ignored" + why + ": Knock actions says do nothing"); return false;
     }
     return false;
