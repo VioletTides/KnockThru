@@ -13,6 +13,8 @@ Knock twice to turn on passthrough and see your room without taking off your Ste
 
 - **Finger knocks**: knock twice on the side of the headset with a finger or your knuckles, no controller needed. Turn on **Finger on the headset** in [Knocks](#the-dashboard-tab).
 - **A new KnockThru tab**: a sidebar like Steam's settings, and shaded drawings of the controllers and headset made from Valve's CAD files
+- **More knock actions**: open or close the dashboard, recenter, or peek at the room for 10 s. Each hand can knock on a surface for a different action. See [How to knock](#how-to-knock).
+- **Safer updates**: if a new version does not start, KnockThru goes back to the version you had
 - **Less CPU**: with the KnockThru tab open, KnockThru uses 4 to 7 times less CPU. See [How well it works](#how-well-it-works).
 
 ## Install
