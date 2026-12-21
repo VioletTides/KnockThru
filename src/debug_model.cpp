@@ -27,11 +27,11 @@ const char* verdict_word(Verdict verdict) {
     case Verdict::FastBefore: return "Came in too fast";
     case Verdict::MovingAfter: return "Kept moving";
     case Verdict::Untracked: return "Not tracked";
+    case Verdict::NoSpin: return "No rotation jolt";
+    case Verdict::MovingHead: return "Head changed course";
     case Verdict::Counted:
     case Verdict::Bounce:
-    case Verdict::Rebound:
-    case Verdict::NoSpin:
-    case Verdict::MovingHead: break;
+    case Verdict::Rebound: break;
     }
     return "";
 }
@@ -92,12 +92,13 @@ std::string spike_detail(const Candidate& c) {
         return number(c.speed_30ms_before, 2) + " m/s before (max " + number(c.before_limit, 2) + ")";
     case Verdict::MovingAfter:
         return number(c.speed_30ms_after, 2) + " m/s after (max " + number(c.after_limit, 2) + ")";
+    case Verdict::NoSpin: return number(c.spin, 0) + " rad/s² jolt (min " + number(c.spin_limit, 0) + ")";
+    case Verdict::MovingHead:
+        return number(c.course, 2) + " m/s off course (max " + number(c.course_limit, 2) + ")";
     case Verdict::Untracked:
     case Verdict::Counted:
     case Verdict::Bounce:
-    case Verdict::Rebound:
-    case Verdict::NoSpin:
-    case Verdict::MovingHead: break;
+    case Verdict::Rebound: break;
     }
     return "";
 }
@@ -126,9 +127,12 @@ void DebugModel::add_feed(FeedEntry entry) {
 }
 
 bool DebugModel::add_candidate(const Candidate& c) {
+    // A head turn makes many spikes far off course, so only the ones within 25% of the limit show.
     const bool near_miss = c.verdict == Verdict::FastBefore || c.verdict == Verdict::MovingAfter
         || c.verdict == Verdict::Untracked
-        || (c.verdict == Verdict::BelowPeak && c.knock.peak >= 0.75 * c.threshold);
+        || (c.verdict == Verdict::BelowPeak && c.knock.peak >= 0.75 * c.threshold)
+        || (c.verdict == Verdict::NoSpin && c.spin >= 0.75 * c.spin_limit)
+        || (c.verdict == Verdict::MovingHead && 0.75 * c.course <= c.course_limit);
     if (!near_miss) return false;
     add_feed({c.knock.t, title_of(c.knock), verdict_word(c.verdict), spike_detail(c), false});
     return true;

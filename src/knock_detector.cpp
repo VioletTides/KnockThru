@@ -224,13 +224,17 @@ std::optional<Candidate> KnockDetector::judge_finger(std::size_t i) const {
     // is a head movement. Finger reads leave gaps under 7 ms in every recording.
     constexpr double kSlowRead = 0.008; // s
     const bool slow_read = i > 0 && sample.t - history[i - 1].t > kSlowRead;
+    candidate.course = course.value_or(0);
+    candidate.course_limit = config_.finger_jolt;
+    candidate.spin = peak_in(history, sample.t - 0.01, sample.t + 0.01, &Sample::spin);
+    candidate.spin_limit = config_.finger_spin;
     if (sample.finger_accel < config_.finger_peak)
         candidate.verdict = Verdict::BelowPeak;
     else if (!course || slow_read)
         candidate.verdict = Verdict::Untracked;
-    else if (*course >= config_.finger_jolt)
+    else if (candidate.course >= config_.finger_jolt)
         candidate.verdict = Verdict::MovingHead;
-    else if (peak_in(history, sample.t - 0.01, sample.t + 0.01, &Sample::spin) < config_.finger_spin)
+    else if (candidate.spin < config_.finger_spin)
         candidate.verdict = Verdict::NoSpin;
     return candidate;
 }
