@@ -1,7 +1,7 @@
 #include "panel.hpp"
 #include "panel_style.hpp"
 #include "calibrator.hpp"
-#include "room_photo.hpp"
+#include "card_views.hpp"
 #include "sprite_shapes.hpp"
 
 #include <algorithm>
@@ -148,13 +148,6 @@ constexpr float kPipsAbove = 36;
 // The views behind the tour's knock card, at the card's size.
 constexpr int kViewWidth = static_cast<int>(kSceneBox.w), kViewHeight = static_cast<int>(kSceneBox.h);
 
-// Fills a rectangle with hard edges. rounded_rect with radius 0 covers each pixel only halfway.
-void fill(Canvas& view, Rect rect, Color color) {
-    view.polygon({{{rect.x, rect.y}, {rect.x + rect.w, rect.y}, {rect.x + rect.w, rect.y + rect.h},
-                     {rect.x, rect.y + rect.h}}},
-        color);
-}
-
 // Fits a view to the card. The card's colour fades in over the bottom 200 px, so the knock dots and
 // the name sit on plain card, and the corners are rounded to match.
 void fit_to_card(Canvas& view) {
@@ -177,54 +170,43 @@ void fit_to_card(Canvas& view) {
     view.erase(corners);
 }
 
-// A night sky with aurora light rising behind dark mountains, after SteamVR's Aurora home. Each ray is five
-// stacked faint bands, so it is brightest at the horizon and fades as it rises.
-Canvas aurora_view() {
-    Canvas view(kViewWidth, kViewHeight);
-    const int w = kViewWidth, horizon = 236;
-    const auto mixed = [](Color a, Color b, float f) {
-        return Color{static_cast<std::uint8_t>(a.r + (b.r - a.r) * f),
-            static_cast<std::uint8_t>(a.g + (b.g - a.g) * f),
-            static_cast<std::uint8_t>(a.b + (b.b - a.b) * f)};
-    };
-    for (int y = 0; y < horizon; y += 4)
-        fill(view, {0, static_cast<float>(y), static_cast<float>(w), 4},
-            mixed({5, 6, 14}, {14, 18, 40}, static_cast<float>(y) / horizon));
-    // Blue, pink, orange, green, and blue again across the sky.
-    constexpr Color kHues[5] = {
-        {40, 90, 200}, {170, 60, 150}, {230, 110, 50}, {40, 170, 130}, {40, 110, 210}};
-    const auto rise = [](float x) {
-        return 50 + 80 * (0.5f + 0.5f * std::sin(x / 23.0f)) * (0.6f + 0.4f * std::sin(x / 7.3f + 2));
-    };
-    for (int x = 0; x < w; x += 4) {
-        const float f = 4.0f * x / w, x0 = static_cast<float>(x), x1 = x0 + 4,
-                    base = static_cast<float>(horizon);
-        const auto i = std::min(static_cast<int>(f), 3);
-        const Color hue = mixed(kHues[i], kHues[i + 1], f - i);
-        for (int k = 1; k <= 5; ++k)
-            view.polygon(
-                {{{x0, base}, {x0, base - rise(x0) * k / 5}, {x1, base - rise(x1) * k / 5}, {x1, base}}},
-                faded(hue, 0.1f));
+// Scales a small image up to the view's size, blending neighbouring pixels. `colour(p, wx, wy)` gets
+// the image's pixel p and its blend weights to the right and below.
+template <class Colour> Canvas scaled_view(int w, int h, Colour colour) {
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kViewWidth) * kViewHeight * 4);
+    auto* out = pixels.data();
+    for (int y = 0; y < kViewHeight; ++y) {
+        const float fy = std::clamp((y + 0.5f) * h / kViewHeight - 0.5f, 0.0f, h - 1.0f);
+        const int y0 = std::min(static_cast<int>(fy), h - 2);
+        for (int x = 0; x < kViewWidth; ++x, out += 4) {
+            const float fx = std::clamp((x + 0.5f) * w / kViewWidth - 0.5f, 0.0f, w - 1.0f);
+            const int x0 = std::min(static_cast<int>(fx), w - 2);
+            const Color c = colour(y0 * w + x0, fx - x0, fy - y0);
+            out[0] = c.r, out[1] = c.g, out[2] = c.b, out[3] = 255;
+        }
     }
-    std::uint32_t seed = 7; // the same stars every time
-    const auto next = [&] { return (seed = seed * 1664525u + 1013904223u) / 4294967296.0f; };
-    for (int i = 0; i < 40; ++i) {
-        const float x = next() * w, y = next() * (horizon - 60), r = 0.7f + 0.7f * next();
-        view.arc(x, y, 0, r, 0, 7, faded({220, 225, 240}, 0.4f + 0.6f * next()));
-    }
-    std::vector<Point> hills{{0, static_cast<float>(horizon + 4)}};
-    for (int x = 0; x <= w; x += 12) {
-        const float peak = std::max(0.0f, std::sin(x / 60.0f + 0.8f));
-        hills.push_back(
-            {static_cast<float>(x), horizon - 10 - 26 * peak * peak * peak - 5 * std::sin(x / 13.0f)});
-    }
-    hills.push_back({static_cast<float>(w), static_cast<float>(horizon + 4)});
-    view.polygon({hills}, {14, 16, 30});
-    fill(view,
-        {0, static_cast<float>(horizon), static_cast<float>(w), static_cast<float>(kViewHeight - horizon)},
-        {7, 8, 14});
+    Canvas view(kViewWidth, kViewHeight, std::move(pixels));
     fit_to_card(view);
     return view;
+}
+
+// A value blended from an image's four pixels around p. `at(i)` reads pixel i.
+template <class At> float blended(At at, int p, int w, float wx, float wy) {
+    const float top = at(p) + (at(p + 1) - at(p)) * wx;
+    const float bottom = at(p + w) + (at(p + w + 1) - at(p + w)) * wx;
+    return top + (bottom - top) * wy;
+}
+
+// hero.gif's aurora, from card_views.hpp.
+Canvas aurora_view() {
+    return scaled_view(aurora::kWidth, aurora::kHeight, [](int p, float wx, float wy) {
+        const auto channel = [&](int c) {
+            const float v = blended([c](int i) { return static_cast<float>(aurora::kPixels[i * 3 + c]); }, p,
+                aurora::kWidth, wx, wy);
+            return static_cast<std::uint8_t>(std::lround(v));
+        };
+        return Color{channel(0), channel(1), channel(2)};
+    });
 }
 
 // A grey level as the Frame's monochrome passthrough shows it: tinted at SteamVR's default hue of 0.67,
@@ -239,33 +221,15 @@ Color room_grey(float level) {
     return {channel(kTint[0]), channel(kTint[1]), channel(kTint[2])};
 }
 
-// The room photo from room_photo.hpp. Scaling it up three times softens it like the cameras do.
+// The room photo from card_views.hpp. Scaling it up three times softens it like the cameras do.
 Canvas room_view() {
     std::array<Color, 256> tint;
     for (std::size_t i = 0; i < tint.size(); ++i) tint[i] = room_grey(static_cast<float>(i) / 255);
-    const auto level = [](int x, int y) {
-        return static_cast<float>(room::kLevels[std::clamp(y, 0, room::kHeight - 1) * room::kWidth
-            + std::clamp(x, 0, room::kWidth - 1)]);
-    };
-    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kViewWidth) * kViewHeight * 4);
-    auto* out = pixels.data();
-    for (int y = 0; y < kViewHeight; ++y) {
-        const float fy = (y + 0.5f) * room::kHeight / kViewHeight - 0.5f;
-        const int y0 = static_cast<int>(std::floor(fy));
-        const float wy = fy - y0;
-        for (int x = 0; x < kViewWidth; ++x, out += 4) {
-            const float fx = (x + 0.5f) * room::kWidth / kViewWidth - 0.5f;
-            const int x0 = static_cast<int>(std::floor(fx));
-            const float wx = fx - x0;
-            const float top = level(x0, y0) + (level(x0 + 1, y0) - level(x0, y0)) * wx;
-            const float bottom = level(x0, y0 + 1) + (level(x0 + 1, y0 + 1) - level(x0, y0 + 1)) * wx;
-            const Color c = tint[static_cast<std::size_t>(std::lround(top + (bottom - top) * wy))];
-            out[0] = c.r, out[1] = c.g, out[2] = c.b, out[3] = 255;
-        }
-    }
-    Canvas view(kViewWidth, kViewHeight, std::move(pixels));
-    fit_to_card(view);
-    return view;
+    return scaled_view(room::kWidth, room::kHeight, [&](int p, float wx, float wy) {
+        const float level =
+            blended([](int i) { return static_cast<float>(room::kLevels[i]); }, p, room::kWidth, wx, wy);
+        return tint[static_cast<std::size_t>(std::lround(level))];
+    });
 }
 } // namespace
 
