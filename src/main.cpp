@@ -5,6 +5,7 @@
 #include "haptics.hpp"
 #include "install.hpp"
 #include "knock_detector.hpp"
+#include "pose_csv.hpp"
 #include "poses.hpp"
 #include "room_view.hpp"
 #include "steamvr.hpp"

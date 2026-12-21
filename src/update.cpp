@@ -5,6 +5,7 @@
 #include <json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
@@ -38,6 +39,32 @@ std::vector<long> numbers(const std::string& core) {
         }
     }
     return parts;
+}
+
+// Natural order for prerelease suffixes: runs of digits compare as numbers, so rc10 comes after rc2.
+int compare_suffixes(const std::string& a, const std::string& b) {
+    const auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
+    std::size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        if (digit(a[i]) && digit(b[j])) {
+            const auto end_i = std::find_if_not(a.begin() + i, a.end(), digit) - a.begin();
+            const auto end_j = std::find_if_not(b.begin() + j, b.end(), digit) - b.begin();
+            while (i + 1 < static_cast<std::size_t>(end_i) && a[i] == '0') ++i;
+            while (j + 1 < static_cast<std::size_t>(end_j) && b[j] == '0') ++j;
+            const auto run_a = a.substr(i, end_i - i), run_b = b.substr(j, end_j - j);
+            if (run_a.size() != run_b.size()) return run_a.size() < run_b.size() ? -1 : 1;
+            if (run_a != run_b) return run_a < run_b ? -1 : 1;
+            i = end_i;
+            j = end_j;
+        } else {
+            if (a[i] != b[j]) return a[i] < b[j] ? -1 : 1;
+            ++i;
+            ++j;
+        }
+    }
+    if (i < a.size()) return 1;
+    if (j < b.size()) return -1;
+    return 0;
 }
 
 std::string read_file(const fs::path& path) {
@@ -113,6 +140,24 @@ void download(const std::string& url, const fs::path& path, int seconds, const s
     throw std::runtime_error("Download failed, curl exit code " + std::to_string(code));
 }
 
+// An empty folder for one job's downloads, deleted when the job ends, whether it worked or threw.
+class WorkFolder {
+public:
+    explicit WorkFolder(const fs::path& path) : path_(path) {
+        fs::remove_all(path_);
+        fs::create_directories(path_);
+    }
+    ~WorkFolder() {
+        std::error_code ignored;
+        fs::remove_all(path_, ignored);
+    }
+    WorkFolder(const WorkFolder&) = delete;
+    WorkFolder& operator=(const WorkFolder&) = delete;
+
+private:
+    const fs::path path_;
+};
+
 } // namespace
 
 int compare_versions(const std::string& a, const std::string& b) {
@@ -131,7 +176,7 @@ int compare_versions(const std::string& a, const std::string& b) {
     if (suffix_a == suffix_b) return 0;
     if (suffix_a.empty()) return 1;
     if (suffix_b.empty()) return -1;
-    return suffix_a < suffix_b ? -1 : 1;
+    return compare_suffixes(suffix_a, suffix_b);
 }
 
 std::vector<VersionNotes> parse_whats_new(const std::string& text) {
@@ -246,28 +291,20 @@ void start_detached(const std::vector<std::string>& args) {
 }
 
 Release fetch_latest_release(const fs::path& work, const std::atomic<bool>* cancel) {
-    fs::remove_all(work);
-    fs::create_directories(work);
+    const WorkFolder folder(work);
     const auto path = work / "knockthru.framedrop.json";
     const char* override_url = std::getenv("KNOCKTHRU_UPDATE_MANIFEST");
     const std::string url = override_url && *override_url ? override_url : kLatestManifestUrl;
+    download(url, path, 20, "No KnockThru release is published on GitHub yet", cancel);
+    auto release = parse_manifest(read_file(path), url.rfind("file://", 0) == 0);
     try {
-        download(url, path, 20, "No KnockThru release is published on GitHub yet", cancel);
-        auto release = parse_manifest(read_file(path), url.rfind("file://", 0) == 0);
-        try {
-            const auto notes = work / "whats-new.md";
-            download(whats_new_url(release.version, url), notes, 10, "No notes", cancel);
-            release.whats_new = parse_whats_new(read_file(notes));
-        } catch (const Canceled&) {
-            throw;
-        } catch (const std::exception&) {} // the update still works without its notes
-        fs::remove_all(work);
-        return release;
-    } catch (...) {
-        std::error_code ignored;
-        fs::remove_all(work, ignored);
+        const auto notes = work / "whats-new.md";
+        download(whats_new_url(release.version, url), notes, 10, "No notes", cancel);
+        release.whats_new = parse_whats_new(read_file(notes));
+    } catch (const Canceled&) {
         throw;
-    }
+    } catch (const std::exception&) {} // the update still works without its notes
+    return release;
 }
 
 void install_release(const Release& release, const fs::path& install_directory, const fs::path& work,
@@ -276,39 +313,30 @@ void install_release(const Release& release, const fs::path& install_directory, 
         if (progress) *progress = value;
     };
     reach(0);
-    fs::remove_all(work);
-    fs::create_directories(work);
-    try {
-        const auto zip = work / "release.zip";
-        download(release.url, zip, 180, "The release ZIP is missing on GitHub", cancel, progress, 0.9f);
-        reach(0.9f);
-        // Runs a system tool and returns its exit code, unless it is missing or the install was canceled.
-        const auto tool = [&](const std::vector<std::string>& args) {
-            const int code = run_program(args, cancel);
-            if (code == -2) throw Canceled("Install canceled");
-            if (code == -1 || code == 127) throw std::runtime_error(args[0] + " is missing on this system");
-            return code;
-        };
-        // sha256sum reads the hash to expect from a file of "hash  path" lines.
-        const auto sums = work / "release.zip.sha256";
-        if (!(std::ofstream(sums) << release.sha256 << "  " << zip.string() << "\n" << std::flush))
-            throw std::runtime_error("Cannot write " + sums.string());
-        if (tool({"sha256sum", "--status", "--check", sums.string()}) != 0)
-            throw std::runtime_error("The download was damaged");
-        const auto staging = work / "files";
-        fs::create_directories(staging);
-        if (const int code = tool({"unzip", "-q", "-o", zip.string(), "-d", staging.string()}))
-            throw std::runtime_error(
-                "Cannot unpack the release ZIP, unzip exit code " + std::to_string(code));
-        reach(0.95f);
-        replace_files(staging, install_directory);
-        reach(1);
-        fs::remove_all(work);
-    } catch (...) {
-        std::error_code ignored;
-        fs::remove_all(work, ignored);
-        throw;
-    }
+    const WorkFolder folder(work);
+    const auto zip = work / "release.zip";
+    download(release.url, zip, 180, "The release ZIP is missing on GitHub", cancel, progress, 0.9f);
+    reach(0.9f);
+    // Runs a system tool and returns its exit code, unless it is missing or the install was canceled.
+    const auto tool = [&](const std::vector<std::string>& args) {
+        const int code = run_program(args, cancel);
+        if (code == -2) throw Canceled("Install canceled");
+        if (code == -1 || code == 127) throw std::runtime_error(args[0] + " is missing on this system");
+        return code;
+    };
+    // sha256sum reads the hash to expect from a file of "hash  path" lines.
+    const auto sums = work / "release.zip.sha256";
+    if (!(std::ofstream(sums) << release.sha256 << "  " << zip.string() << "\n" << std::flush))
+        throw std::runtime_error("Cannot write " + sums.string());
+    if (tool({"sha256sum", "--status", "--check", sums.string()}) != 0)
+        throw std::runtime_error("The download was damaged");
+    const auto staging = work / "files";
+    fs::create_directories(staging);
+    if (const int code = tool({"unzip", "-q", "-o", zip.string(), "-d", staging.string()}))
+        throw std::runtime_error("Cannot unpack the release ZIP, unzip exit code " + std::to_string(code));
+    reach(0.95f);
+    replace_files(staging, install_directory);
+    reach(1);
 }
 
 void replace_files(const fs::path& staging, const fs::path& install) {

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(KnockThru VERSION 1.4.0 LANGUAGES CXX)
+project(KnockThru VERSION 1.4.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,7 +16,7 @@ find_package(Threads REQUIRED)
 # Every target below gets the warnings. The OpenVR loader above is Valve's code and stays as it is.
 add_compile_options(-Wall -Wextra -Wpedantic)
 
-add_library(knockthru_core STATIC src/knock_detector.cpp src/knock_actions.cpp src/config.cpp src/calibrator.cpp src/update.cpp src/report.cpp src/http.cpp src/report_server.cpp src/room_view.cpp src/debug_model.cpp src/usage.cpp)
+add_library(knockthru_core STATIC src/knock_detector.cpp src/pose_csv.cpp src/knock_actions.cpp src/config.cpp src/calibrator.cpp src/update.cpp src/report.cpp src/http.cpp src/report_server.cpp src/room_view.cpp src/debug_model.cpp src/usage.cpp)
 target_include_directories(knockthru_core PUBLIC src third_party/json)
 
 add_library(knockthru_ui STATIC src/canvas.cpp src/draw_list.cpp src/debug_view.cpp src/panel.cpp src/panel_main.cpp src/panel_calibration.cpp src/panel_cards.cpp src/panel_debug.cpp src/panel_tour.cpp third_party/qrcodegen/qrcodegen.cpp)
@@ -24,7 +24,7 @@ target_include_directories(knockthru_ui PUBLIC src)
 target_include_directories(knockthru_ui SYSTEM PRIVATE third_party/stb third_party/qrcodegen)
 target_link_libraries(knockthru_ui PUBLIC knockthru_core)
 
-add_executable(knockthru src/main.cpp src/app.cpp src/dashboard_panel.cpp src/steamvr.cpp src/poses.cpp src/diagnostics.cpp src/install.cpp src/perf_overlay.cpp src/style.cpp src/sound.cpp src/overlay_texture.cpp)
+add_executable(knockthru src/main.cpp src/app.cpp src/updater.cpp src/dashboard_panel.cpp src/steamvr.cpp src/poses.cpp src/diagnostics.cpp src/install.cpp src/perf_overlay.cpp src/style.cpp src/sound.cpp src/overlay_texture.cpp)
 target_include_directories(knockthru SYSTEM PRIVATE third_party/vulkan/include)
 target_link_libraries(knockthru PRIVATE knockthru_core knockthru_ui openvr_loader Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_definitions(knockthru PRIVATE KNOCKTHRU_VERSION="${PROJECT_VERSION}")

@@ -4,12 +4,12 @@
 #include "calibrator.hpp"
 #include "config.hpp"
 #include "knock_detector.hpp"
+#include "pose_csv.hpp"
 #include "pose_rate.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <map>
@@ -155,12 +155,6 @@ void slow_read_finger_test() {
     }
 }
 
-struct Row {
-    double t;
-    Device device;
-    Vec3 position, velocity, angular{};
-};
-
 // KNOCKTHRU_TEST_DECIMATE=N keeps every Nth sample of each device, to try a
 // slower pose rate. The recordings were sampled every millisecond.
 int decimate() {
@@ -168,31 +162,13 @@ int decimate() {
     return value ? std::max(1, std::atoi(value)) : 1;
 }
 
-std::vector<Row> load(const std::string& path) {
-    std::vector<Row> rows;
+// The recording's tracked poses, keeping every decimate()th sample of each device.
+std::vector<PoseSample> load(const std::string& path) {
+    std::vector<PoseSample> rows;
     const int every = decimate();
     std::map<Device, int> seen;
-    FILE* pipe = popen(("gzip -dc '" + path + "'").c_str(), "r");
-    if (!pipe) return rows;
-    char buffer[512];
-    bool header = true;
-    while (std::fgets(buffer, sizeof buffer, pipe)) {
-        if (header) {
-            header = false;
-            continue;
-        }
-        std::stringstream line(buffer);
-        std::string field;
-        std::vector<std::string> f;
-        while (std::getline(line, field, ',')) f.push_back(field);
-        if (f.size() < 12 || f[2] != "1") continue;
-        const Device device = f[1] == "hmd" ? Device::Hmd : f[1] == "left" ? Device::Left : Device::Right;
-        if (seen[device]++ % every) continue;
-        rows.push_back({std::stod(f[0]), device, {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
-            {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])},
-            {std::stod(f[9]), std::stod(f[10]), std::stod(f[11])}});
-    }
-    pclose(pipe);
+    for (const auto& sample : read_recording_file(path))
+        if (seen[sample.device]++ % every == 0) rows.push_back(sample);
     return rows;
 }
 
@@ -229,11 +205,12 @@ std::optional<PoseRate> test_rate() {
 // picks. Each read returns the latest pose of each device, stamped with the
 // read time. The recordings keep only changed controller poses, so a read
 // between two of them returns the earlier one again, as SteamVR does.
-std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, bool finger = false) {
+std::vector<PoseSample> as_read(
+    const std::vector<PoseSample>& rows, int* reads = nullptr, bool finger = false) {
     auto rate = test_rate();
     if (rate) rate->finger = finger;
-    std::array<std::optional<Row>, 3> latest;
-    std::vector<Row> out;
+    std::array<std::optional<PoseSample>, 3> latest;
+    std::vector<PoseSample> out;
     double next = -1e9;
     int count = 0;
     for (std::size_t i = 0; i < rows.size();) {
@@ -246,7 +223,7 @@ std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, boo
         double fastest = 0;
         for (const auto& row : latest) {
             if (!row) continue;
-            out.push_back({t, row->device, row->position, row->velocity, row->angular});
+            out.push_back({row->device, t, row->position, row->velocity, row->angular});
             if (row->device == Device::Hmd) continue;
             ++controllers;
             const auto& v = row->velocity;
@@ -262,11 +239,11 @@ std::vector<Row> as_read(const std::vector<Row>& rows, int* reads = nullptr, boo
 // Returns the rows the pose thread would push with finger knocks on, wake by wake, timed by PoseRate::after
 // as PoseThread does. Every 7th finger wake is 1 ms late. A late 1 ms wake would read twice at one time, so
 // those stay on time.
-std::vector<Row> as_read_on_schedule(const std::vector<Row>& rows) {
+std::vector<PoseSample> as_read_on_schedule(const std::vector<PoseSample>& rows) {
     PoseRate rate;
     rate.finger = true;
-    std::array<std::optional<Row>, 3> latest;
-    std::vector<Row> out;
+    std::array<std::optional<PoseSample>, 3> latest;
+    std::vector<PoseSample> out;
     using Seconds = std::chrono::duration<double>;
     Seconds due(rows.front().t);
     std::chrono::milliseconds step{0};
@@ -279,7 +256,7 @@ std::vector<Row> as_read_on_schedule(const std::vector<Row>& rows) {
         double fastest = 0;
         for (const auto& row : latest) {
             if (!row) continue;
-            out.push_back({t, row->device, row->position, row->velocity, row->angular});
+            out.push_back({row->device, t, row->position, row->velocity, row->angular});
             if (row->device == Device::Hmd) continue;
             ++controllers;
             fastest = std::max(fastest, norm(row->velocity));
@@ -293,11 +270,11 @@ std::vector<Row> as_read_on_schedule(const std::vector<Row>& rows) {
 // next read sees it, and a double half a second later counts.
 void pose_rate_tests() {
     std::cout << "pose rate\n";
-    std::vector<Row> rows;
+    std::vector<PoseSample> rows;
     for (int ms = 0; ms < 3000; ++ms) {
         const double t = ms / 1000.0;
         const double jitter = 0.001 * (ms % 2 ? 1 : -1);
-        rows.push_back({t, Device::Hmd, {0, 1.6, 0}, {0, jitter, 0}});
+        rows.push_back({Device::Hmd, t, {0, 1.6, 0}, {0, jitter, 0}});
         if (ms < 1000 || ms % 4) continue;
         double speed = 0;
         for (const double k : {1.5, 1.75})
@@ -305,11 +282,11 @@ void pose_rate_tests() {
         // Controllers update about every 4 ms. Each update jitters a little,
         // so every one counts as a new measurement.
         const double controller_jitter = 0.001 * (ms / 4 % 2 ? 1 : -1);
-        rows.push_back({t, Device::Right, {0.2, 0.8, -0.3}, {controller_jitter, -speed, 0}});
+        rows.push_back({Device::Right, t, {0.2, 0.8, -0.3}, {controller_jitter, -speed, 0}});
     }
     const auto read = as_read(rows);
-    const auto first_controller =
-        std::find_if(read.begin(), read.end(), [](const Row& row) { return row.device == Device::Right; });
+    const auto first_controller = std::find_if(
+        read.begin(), read.end(), [](const PoseSample& row) { return row.device == Device::Right; });
     check(first_controller != read.end() && first_controller->t < 1.05,
         "a controller turning on is read within 50 ms");
     KnockDetector detector;
@@ -321,7 +298,7 @@ void pose_rate_tests() {
     drain(detector, 4, events);
     check(events.size() == 1 && events[0].count == 2, "a double after the controller turns on counts");
     if (std::getenv("KNOCKTHRU_TEST_RATE")) return;
-    const auto reads_between = [](const std::vector<Row>& rows_read, double from, double to) {
+    const auto reads_between = [](const std::vector<PoseSample>& rows_read, double from, double to) {
         std::vector<double> times;
         for (const auto& row : rows_read)
             if (row.t >= from && row.t < to && (times.empty() || times.back() != row.t))
@@ -387,14 +364,14 @@ std::string recording_path(const std::string& name) {
 }
 
 // The rows the pose thread would push for a recording, at the finger rate if `finger`.
-std::vector<Row> read_recording(const std::string& name, int* reads = nullptr, bool finger = false) {
+std::vector<PoseSample> read_recording(const std::string& name, int* reads = nullptr, bool finger = false) {
     return as_read(load(recording_path(name)), reads, finger);
 }
 
 // Feeds rows to a detector, with explain mode on if `explain`. `verbose` prints every knock, spike, sequence,
 // and action as it goes, and needs explain mode for the spikes and sequences.
-std::vector<KnockEvent> replay_rows(
-    const std::vector<Row>& rows, const DetectorConfig& config, bool explain = false, bool verbose = false) {
+std::vector<KnockEvent> replay_rows(const std::vector<PoseSample>& rows, const DetectorConfig& config,
+    bool explain = false, bool verbose = false) {
     KnockDetector detector(config);
     detector.set_explain(explain);
     std::vector<KnockEvent> events;
@@ -536,7 +513,7 @@ void finger_replay_tests() {
     }
     auto controllers_off = load(recording_path("finger"));
     controllers_off.erase(std::remove_if(controllers_off.begin(), controllers_off.end(),
-                              [](const Row& row) { return row.device != Device::Hmd; }),
+                              [](const PoseSample& row) { return row.device != Device::Hmd; }),
         controllers_off.end());
     only_doubles("finger without controllers",
         tally(replay_rows(as_read(controllers_off, nullptr, true), config)), 19);

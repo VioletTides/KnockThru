@@ -65,18 +65,20 @@ double timed(const std::function<void()>& body) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
-} // namespace
-
-int main() {
-    const auto root = fs::temp_directory_path() / ("knockthru-update-test-" + std::to_string(getpid()));
-    fs::remove_all(root);
-
+// Version order, including prerelease suffixes.
+void version_tests() {
     check(compare_versions("0.2.0", "0.1.0") > 0, "0.2.0 is newer than 0.1.0");
     check(compare_versions("0.10.0", "0.9.9") > 0, "0.10.0 is newer than 0.9.9");
     check(compare_versions("1.0", "1.0.0") == 0, "1.0 equals 1.0.0");
     check(compare_versions("0.2.0-rc1", "0.2.0") < 0, "0.2.0-rc1 is older than 0.2.0");
     check(compare_versions("0.2.0-rc1", "0.1.0") > 0, "0.2.0-rc1 is newer than 0.1.0");
+    check(compare_versions("0.2.0-rc10", "0.2.0-rc2") > 0, "0.2.0-rc10 is newer than 0.2.0-rc2");
+    check(compare_versions("0.2.0-beta", "0.2.0-alpha") > 0, "0.2.0-beta is newer than 0.2.0-alpha");
+    check(compare_versions("0.2.0-rc2", "0.2.0-rc2") == 0, "0.2.0-rc2 equals itself");
+}
 
+// The FrameDrop manifest: its fields, and the URLs and hashes it rejects.
+void manifest_tests() {
     const std::string hash(64, 'a');
     const auto url =
         "https://github.com/VioletTides/KnockThru/releases/download/v0.2.0/knockthru-0.2.0-linux-arm64.zip";
@@ -93,7 +95,10 @@ int main() {
     check(parse_manifest(manifest(local_zip, hash), true).version == "0.2.0",
         "manifest accepts a file:// ZIP for tests");
     check(expect_throw([] { parse_manifest("not json"); }), "manifest rejects invalid JSON");
+}
 
+// The issue link and the report text it carries.
+void issue_link_tests() {
     check(issue_url({"0.1.0", "2.18.2", "on", ""})
             == "https://github.com/VioletTides/KnockThru/issues/"
                "new?template=bug.yml&version=0.1.0&steamvr=2.18.2&passthrough=on",
@@ -101,214 +106,214 @@ int main() {
     check(issue_url({"0.1.0", "2.18.2", "on", "Style not changed"}).find("&last-error=Style%20not%20changed")
             != std::string::npos,
         "issue_url adds the last error");
-    {
-        std::string big = "KnockThru: 0.1.0\n";
-        for (int i = 0; i < 2000; ++i)
-            big += "2026-10-15 21:50:36  log line " + std::to_string(i) + " with some padding text\n";
-        const auto fitted = fit_report(big);
-        check(fit_report("short\n") == "short\n", "fit_report keeps a short report");
-        check(fitted.size() <= 60000, "fit_report stays under the limit: " + std::to_string(fitted.size()));
-        check(fitted.rfind("KnockThru: 0.1.0\n", 0) == 0
-                && fitted.find("log line 1999 with") != std::string::npos
-                && fitted.find("characters of older log lines cut") != std::string::npos,
-            "fit_report keeps the start and the newest lines, and marks the cut");
-    }
+    const auto page = report_page("text", "https://x.test/\"</script><b>", "/d", "");
+    check(page.find("const link = \"https://x.test/\\\"<\\/script><b>\";") != std::string::npos,
+        "report_page escapes the issue link inside its script");
+    check(page.find("</script><b>") == std::string::npos, "the issue link cannot end the script");
+    std::string big = "KnockThru: 0.1.0\n";
+    for (int i = 0; i < 2000; ++i)
+        big += "2026-10-15 21:50:36  log line " + std::to_string(i) + " with some padding text\n";
+    const auto fitted = fit_report(big);
+    check(fit_report("short\n") == "short\n", "fit_report keeps a short report");
+    check(fitted.size() <= 60000, "fit_report stays under the limit: " + std::to_string(fitted.size()));
+    check(fitted.rfind("KnockThru: 0.1.0\n", 0) == 0 && fitted.find("log line 1999 with") != std::string::npos
+            && fitted.find("characters of older log lines cut") != std::string::npos,
+        "fit_report keeps the start and the newest lines, and marks the cut");
     const auto long_url = issue_url({"0.1.0", "2.18.2", std::string(300, 'x'), ""});
     check(long_url.find(std::string(100, 'x')) != std::string::npos
             && long_url.find(std::string(101, 'x')) == std::string::npos,
         "issue_url cuts long fields to 100 characters");
+}
 
+// The report server answers its page and file, and nothing else. curl fetches them.
+void report_server_tests(const fs::path& root) {
+    ReportServer server("line one\n<b>log</b>\n", issue_url({"0.1.0", "2.18.2", "on", ""}));
+    const auto page = root / "page.html", file = root / "report.txt", other = root / "other";
+    fs::create_directories(root);
+    check(server.url().rfind("http://", 0) == 0, "report server has an http link: " + server.url());
+    check(get(server.url(), page) == 0 && read(page).find("&lt;b&gt;log&lt;/b&gt;") != std::string::npos,
+        "report server serves the page with the report escaped");
+    check(read(page).find("const link = "
+                          "\"https://github.com/VioletTides/KnockThru/issues/new?template=bug.yml&version=")
+            != std::string::npos,
+        "report page opens the prefilled GitHub form");
+    check(get(server.url() + "/report/knockthru-report.txt", file) == 0
+            && read(file) == "line one\n<b>log</b>\n",
+        "report server serves the report file");
+    const auto base = server.url().substr(0, server.url().rfind('/'));
+    check(get(base + "/0000000000000000", other) == 22, "report server refuses a wrong token");
+    check(read(page).find("knockthru-report.zip") == std::string::npos,
+        "report page has no report file link without a recording");
+    check(get(server.url() + "/report/knockthru-report.zip", other) == 22,
+        "report server has no report file yet");
+    server.set_report("newer report\n");
+    const auto recording = root / "knocks.csv.gz";
+    write(recording, "gz bytes");
+    server.set_recording(recording);
+    check(get(server.url(), page) == 0 && read(page).find("Download the report file") != std::string::npos
+            && read(page).find("newer report") != std::string::npos
+            && read(page).find("id=\"go\"") == std::string::npos,
+        "report page leads with the report file when there is a recording");
+    const auto zip = root / "knockthru-report.zip", unpacked = root / "unpacked";
     {
-        // The report server answers its page and file, and nothing else. curl fetches them.
-        ReportServer server("line one\n<b>log</b>\n", issue_url({"0.1.0", "2.18.2", "on", ""}));
-        const auto page = root / "page.html", file = root / "report.txt", other = root / "other";
-        fs::create_directories(root);
-        check(server.url().rfind("http://", 0) == 0, "report server has an http link: " + server.url());
-        check(get(server.url(), page) == 0 && read(page).find("&lt;b&gt;log&lt;/b&gt;") != std::string::npos,
-            "report server serves the page with the report escaped");
-        check(
-            read(page).find("const link = "
-                            "\"https://github.com/VioletTides/KnockThru/issues/new?template=bug.yml&version=")
-                != std::string::npos,
-            "report page opens the prefilled GitHub form");
-        check(get(server.url() + "/report/knockthru-report.txt", file) == 0
-                && read(file) == "line one\n<b>log</b>\n",
-            "report server serves the report file");
-        const auto base = server.url().substr(0, server.url().rfind('/'));
-        check(get(base + "/0000000000000000", other) == 22, "report server refuses a wrong token");
-        check(read(page).find("knockthru-report.zip") == std::string::npos,
-            "report page has no report file link without a recording");
-        check(get(server.url() + "/report/knockthru-report.zip", other) == 22,
-            "report server has no report file yet");
+        // Downloads keep the whole report, while the page's copy fits a GitHub issue.
+        std::string big;
+        for (int i = 0; i < 4000; ++i)
+            big += "log line " + std::to_string(i) + " with padding to make it longer\n";
+        server.set_report(big);
+        const auto whole = root / "whole.txt";
+        check(get(server.url() + "/report/knockthru-report.txt", whole) == 0 && read(whole) == big
+                && get(server.url(), page) == 0 && read(page).size() < big.size(),
+            "downloads keep the whole report, and the page's copy is shortened");
         server.set_report("newer report\n");
-        const auto recording = root / "knocks.csv.gz";
-        write(recording, "gz bytes");
-        server.set_recording(recording);
-        check(get(server.url(), page) == 0 && read(page).find("Download the report file") != std::string::npos
-                && read(page).find("newer report") != std::string::npos
-                && read(page).find("id=\"go\"") == std::string::npos,
-            "report page leads with the report file when there is a recording");
-        const auto zip = root / "knockthru-report.zip", unpacked = root / "unpacked";
-        {
-            // Downloads keep the whole report, while the page's copy fits a GitHub issue.
-            std::string big;
-            for (int i = 0; i < 4000; ++i)
-                big += "log line " + std::to_string(i) + " with padding to make it longer\n";
-            server.set_report(big);
-            const auto whole = root / "whole.txt";
-            check(get(server.url() + "/report/knockthru-report.txt", whole) == 0 && read(whole) == big
-                    && get(server.url(), page) == 0 && read(page).size() < big.size(),
-                "downloads keep the whole report, and the page's copy is shortened");
-            server.set_report("newer report\n");
-        }
-        check(get(server.url() + "/report/knockthru-report.zip", zip) == 0
-                && run_program({"unzip", "-q", "-o", zip.string(), "-d", unpacked.string()}) == 0
-                && read(unpacked / "knockthru-report.txt") == "newer report\n"
-                && read(unpacked / "knockthru-knocks.csv.gz") == "gz bytes",
-            "the report file is a ZIP that unzip opens, with the report and the recording");
+    }
+    check(get(server.url() + "/report/knockthru-report.zip", zip) == 0
+            && run_program({"unzip", "-q", "-o", zip.string(), "-d", unpacked.string()}) == 0
+            && read(unpacked / "knockthru-report.txt") == "newer report\n"
+            && read(unpacked / "knockthru-knocks.csv.gz") == "gz bytes",
+        "the report file is a ZIP that unzip opens, with the report and the recording");
+}
+
+// A connection that sends nothing, like a browser's spare one, holds the server at most 300 ms.
+void idle_connection_tests(const fs::path& root) {
+    auto server = std::make_unique<ReportServer>("report\n", "https://example.com");
+    const int idle = ::socket(AF_INET, SOCK_STREAM, 0);
+    connect_to(idle, server->url());
+    usleep(50000);
+    int got = 0;
+    const double waited = timed([&] { got = get(server->url(), root / "idle-page.html"); });
+    check(got == 0 && waited < 1,
+        "an idle connection delays the page under 1 s: " + std::to_string(waited) + " s");
+    ::close(idle);
+    // Closing the report card stops the server without waiting out its accept poll.
+    const double stopping = timed([&] { server.reset(); });
+    check(stopping < 0.05, "the report server stops at once: " + std::to_string(stopping) + " s");
+}
+
+// A phone that stops reading mid-download must not hold up Done, which destroys the server.
+void stalled_download_test() {
+    auto server = std::make_unique<ReportServer>(std::string(20 * 1024 * 1024, 'x'), "https://example.com");
+    const auto path = server->url().substr(server->url().find('/', 7)) + "/report/knockthru-report.txt";
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    int small = 4096;
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+    connect_to(fd, server->url());
+    const auto request = "GET " + path + " HTTP/1.1\r\n\r\n";
+    ::send(fd, request.data(), request.size(), 0);
+    usleep(500000); // the server is now waiting on a full socket
+    const double seconds = timed([&] { server.reset(); });
+    ::close(fd);
+    check(seconds < 2,
+        "the report server stops within 2 s while a phone stalls: " + std::to_string(seconds) + " s");
+}
+
+// Fetching a release: a missing ZIP's message, and the ready version's notes.
+void fetch_tests(const fs::path& root) {
+    // A missing file:// ZIP fails with a readable message, whatever curl's exit code.
+    Release missing{"0.9.0", "file://" + (root / "no-such.zip").string(), std::string(64, '0')};
+    try {
+        install_release(missing, root / "install-missing", root / "work-missing");
+        check(false, "install_release fails for a missing ZIP");
+    } catch (const std::exception& error) {
+        check(std::string(error.what()).find("curl exit code") != std::string::npos
+                || std::string(error.what()).find("missing") != std::string::npos,
+            std::string("install_release fails for a missing ZIP: ") + error.what());
     }
 
-    {
-        // A connection that sends nothing, like a browser's spare one, holds the server at most 300 ms.
-        auto server = std::make_unique<ReportServer>("report\n", "https://example.com");
-        const int idle = ::socket(AF_INET, SOCK_STREAM, 0);
-        connect_to(idle, server->url());
-        usleep(50000);
-        int got = 0;
-        const double waited = timed([&] { got = get(server->url(), root / "idle-page.html"); });
-        check(got == 0 && waited < 1,
-            "an idle connection delays the page under 1 s: " + std::to_string(waited) + " s");
-        ::close(idle);
-        // Closing the report card stops the server without waiting out its accept poll.
-        const double stopping = timed([&] { server.reset(); });
-        check(stopping < 0.05, "the report server stops at once: " + std::to_string(stopping) + " s");
-    }
+    // The ready version's notes come from its tag on GitHub, or from beside a test manifest.
+    check(whats_new_url("1.4.0")
+            == "https://raw.githubusercontent.com/VioletTides/KnockThru/v1.4.0/assets/whats-new.md",
+        "a release's notes come from its tag");
+    check(whats_new_url("1.4.0", "file:///tmp/trial/knockthru.framedrop.json")
+            == "file:///tmp/trial/whats-new.md",
+        "a test release's notes sit beside its manifest");
 
-    {
-        // A missing file:// ZIP fails with a readable message, whatever curl's exit code.
-        Release missing{"0.9.0", "file://" + (root / "no-such.zip").string(), std::string(64, '0')};
-        try {
-            install_release(missing, root / "install-missing", root / "work-missing");
-            check(false, "install_release fails for a missing ZIP");
-        } catch (const std::exception& error) {
-            check(std::string(error.what()).find("curl exit code") != std::string::npos
-                    || std::string(error.what()).find("missing") != std::string::npos,
-                std::string("install_release fails for a missing ZIP: ") + error.what());
-        }
-    }
+    const auto trial = root / "trial";
+    const auto zip_url = "file://" + (trial / "knockthru-0.9.0-linux-arm64.zip").string();
+    write(trial / "knockthru.framedrop.json", manifest(zip_url, std::string(64, '0')));
+    setenv(
+        "KNOCKTHRU_UPDATE_MANIFEST", ("file://" + (trial / "knockthru.framedrop.json").string()).c_str(), 1);
+    const auto bare = fetch_latest_release(root / "work-notes");
+    check(bare.version == "0.9.0" && bare.whats_new.empty(), "a release without notes still updates");
+    write(trial / "whats-new.md", "# What's new\n\n## 0.9.0\n- Knock thrice\n\n## 0.8.0\n- Knock twice\n");
+    const auto noted = fetch_latest_release(root / "work-notes");
+    unsetenv("KNOCKTHRU_UPDATE_MANIFEST");
+    check(noted.whats_new.size() == 2 && noted.whats_new[0].version == "0.9.0"
+            && noted.whats_new[0].notes == std::vector<std::string>{"Knock thrice"},
+        "the check reads the release's notes");
+}
 
-    {
-        // A phone that stops reading mid-download must not hold up Done, which destroys the server.
-        auto server =
-            std::make_unique<ReportServer>(std::string(20 * 1024 * 1024, 'x'), "https://example.com");
-        const auto path = server->url().substr(server->url().find('/', 7)) + "/report/knockthru-report.txt";
-        const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-        int small = 4096;
-        ::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
-        connect_to(fd, server->url());
-        const auto request = "GET " + path + " HTTP/1.1\r\n\r\n";
-        ::send(fd, request.data(), request.size(), 0);
-        usleep(500000); // the server is now waiting on a full socket
-        const double seconds = timed([&] { server.reset(); });
-        ::close(fd);
-        check(seconds < 2,
-            "the report server stops within 2 s while a phone stalls: " + std::to_string(seconds) + " s");
-    }
-
-    {
-        // The ready version's notes come from its tag on GitHub, or from beside a test manifest.
-        check(whats_new_url("1.4.0")
-                == "https://raw.githubusercontent.com/VioletTides/KnockThru/v1.4.0/assets/whats-new.md",
-            "a release's notes come from its tag");
-        check(whats_new_url("1.4.0", "file:///tmp/trial/knockthru.framedrop.json")
-                == "file:///tmp/trial/whats-new.md",
-            "a test release's notes sit beside its manifest");
-
-        const auto trial = root / "trial";
-        const auto zip_url = "file://" + (trial / "knockthru-0.9.0-linux-arm64.zip").string();
-        write(trial / "knockthru.framedrop.json", manifest(zip_url, std::string(64, '0')));
-        setenv("KNOCKTHRU_UPDATE_MANIFEST",
-            ("file://" + (trial / "knockthru.framedrop.json").string()).c_str(), 1);
-        const auto bare = fetch_latest_release(root / "work-notes");
-        check(bare.version == "0.9.0" && bare.whats_new.empty(), "a release without notes still updates");
-        write(
-            trial / "whats-new.md", "# What's new\n\n## 0.9.0\n- Knock thrice\n\n## 0.8.0\n- Knock twice\n");
-        const auto noted = fetch_latest_release(root / "work-notes");
-        unsetenv("KNOCKTHRU_UPDATE_MANIFEST");
-        check(noted.whats_new.size() == 2 && noted.whats_new[0].version == "0.9.0"
-                && noted.whats_new[0].notes == std::vector<std::string>{"Knock thrice"},
-            "the check reads the release's notes");
-    }
-
-    {
-        // Canceling stops a running program, a download that hangs, and an install, quickly.
-        std::atomic<bool> cancel{false};
-        std::thread canceler([&] {
-            usleep(200000);
-            cancel = true;
-        });
-        int code = 0;
-        const double slept = timed([&] { code = run_program({"sleep", "30"}, &cancel); });
-        canceler.join();
-        check(code == -2 && slept < 1, "cancel stops a running program: " + std::to_string(slept) + " s");
-
-        // 10.255.255.1 never answers, so curl would wait out its 20 s timeout.
-        setenv("KNOCKTHRU_UPDATE_MANIFEST", "https://10.255.255.1/knockthru.framedrop.json", 1);
-        cancel = false;
-        std::thread canceler2([&] {
-            usleep(300000);
-            cancel = true;
-        });
-        bool canceled = false;
-        const double fetched = timed([&] {
-            try {
-                fetch_latest_release(root / "work-cancel", &cancel);
-            } catch (const Canceled&) {
-                canceled = true;
-            } catch (const std::exception&) {}
-        });
-        canceler2.join();
-        unsetenv("KNOCKTHRU_UPDATE_MANIFEST");
-        check(canceled && fetched < 2 && !fs::exists(root / "work-cancel"),
-            "cancel stops a hanging download and cleans up: " + std::to_string(fetched) + " s");
-
-        write(root / "install-cancel" / "knockthru", "old");
+// Canceling stops a running program, a download that hangs, and an install, quickly.
+void cancel_tests(const fs::path& root) {
+    std::atomic<bool> cancel{false};
+    std::thread canceler([&] {
+        usleep(200000);
         cancel = true;
-        bool install_canceled = false;
-        try {
-            install_release(
-                {"0.9.0", "http://10.255.255.1/knockthru-0.9.0-linux-arm64.zip", std::string(64, '0')},
-                root / "install-cancel", root / "work-cancel", &cancel);
-        } catch (const Canceled&) {
-            install_canceled = true;
-        }
-        check(install_canceled && read(root / "install-cancel" / "knockthru") == "old",
-            "a canceled install changes nothing");
-    }
+    });
+    int code = 0;
+    const double slept = timed([&] { code = run_program({"sleep", "30"}, &cancel); });
+    canceler.join();
+    check(code == -2 && slept < 1, "cancel stops a running program: " + std::to_string(slept) + " s");
 
+    // 10.255.255.1 never answers, so curl would wait out its 20 s timeout.
+    setenv("KNOCKTHRU_UPDATE_MANIFEST", "https://10.255.255.1/knockthru.framedrop.json", 1);
+    cancel = false;
+    std::thread canceler2([&] {
+        usleep(300000);
+        cancel = true;
+    });
+    bool canceled = false;
+    const double fetched = timed([&] {
+        try {
+            fetch_latest_release(root / "work-cancel", &cancel);
+        } catch (const Canceled&) {
+            canceled = true;
+        } catch (const std::exception&) {}
+    });
+    canceler2.join();
+    unsetenv("KNOCKTHRU_UPDATE_MANIFEST");
+    check(canceled && fetched < 2 && !fs::exists(root / "work-cancel"),
+        "cancel stops a hanging download and cleans up: " + std::to_string(fetched) + " s");
+
+    write(root / "install-cancel" / "knockthru", "old");
+    cancel = true;
+    bool install_canceled = false;
+    try {
+        install_release(
+            {"0.9.0", "http://10.255.255.1/knockthru-0.9.0-linux-arm64.zip", std::string(64, '0')},
+            root / "install-cancel", root / "work-cancel", &cancel);
+    } catch (const Canceled&) {
+        install_canceled = true;
+    }
+    check(install_canceled && read(root / "install-cancel" / "knockthru") == "old",
+        "a canceled install changes nothing");
+}
+
+// run_program exit codes, and start_detached closing inherited descriptors.
+void program_tests(const fs::path& root) {
     check(run_program({"true"}) == 0 && run_program({"false"}) == 1, "run_program returns exit codes");
     check(run_program({"knockthru-no-such-program"}) == -1, "run_program returns -1 for a missing program");
-    {
-        // start_detached runs the program in a new session without the caller's descriptors.
-        fs::create_directories(root);
-        const auto out = root / "detached.txt";
-        // Fd 50, because ls itself opens a low descriptor to read /proc/self/fd. Not close-on-exec.
-        const int opened = ::open((root / "held").c_str(), O_CREAT | O_WRONLY, 0644);
-        const int held = ::dup2(opened, 50);
-        ::close(opened);
-        start_detached({"/bin/sh", "-c",
-            "ls /proc/self/fd > '" + out.string() + "'; ps -o sid= -p $$ >> '" + out.string() + "'"});
-        for (int i = 0; i < 50 && read(out).find('\n') == std::string::npos; ++i) usleep(20000);
-        usleep(100000);
-        // Whole lines only: the session ID on the last line can end in the same digits.
-        std::istringstream lines(read(out));
-        bool inherited = false;
-        for (std::string line; std::getline(lines, line);)
-            inherited = inherited || line == std::to_string(held);
-        check(!inherited, "start_detached closes inherited descriptors");
-        ::close(held);
-    }
+    // start_detached runs the program in a new session without the caller's descriptors.
+    fs::create_directories(root);
+    const auto out = root / "detached.txt";
+    // Fd 50, because ls itself opens a low descriptor to read /proc/self/fd. Not close-on-exec.
+    const int opened = ::open((root / "held").c_str(), O_CREAT | O_WRONLY, 0644);
+    const int held = ::dup2(opened, 50);
+    ::close(opened);
+    start_detached({"/bin/sh", "-c",
+        "ls /proc/self/fd > '" + out.string() + "'; ps -o sid= -p $$ >> '" + out.string() + "'"});
+    for (int i = 0; i < 50 && read(out).find('\n') == std::string::npos; ++i) usleep(20000);
+    usleep(100000);
+    // Whole lines only: the session ID on the last line can end in the same digits.
+    std::istringstream lines(read(out));
+    bool inherited = false;
+    for (std::string line; std::getline(lines, line);) inherited = inherited || line == std::to_string(held);
+    check(!inherited, "start_detached closes inherited descriptors");
+    ::close(held);
+}
 
+// The file swap, a full install from a local ZIP, and the rollback. Each step starts from the last one.
+void install_tests(const fs::path& root) {
     // The file swap: new files land, extra files stay, modes carry over.
     const auto staging = root / "staging", install = root / "install";
     write(staging / "knockthru", "new binary");
@@ -371,6 +376,24 @@ int main() {
         check(!fs::exists(previous), "restore_previous deletes the kept files");
         check(!restore_previous(install), "restore_previous does nothing with no kept files");
     }
+}
+
+} // namespace
+
+int main() {
+    const auto root = fs::temp_directory_path() / ("knockthru-update-test-" + std::to_string(getpid()));
+    fs::remove_all(root);
+
+    version_tests();
+    manifest_tests();
+    issue_link_tests();
+    report_server_tests(root);
+    idle_connection_tests(root);
+    stalled_download_test();
+    fetch_tests(root);
+    cancel_tests(root);
+    program_tests(root);
+    install_tests(root);
 
     fs::remove_all(root);
     return finish();

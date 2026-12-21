@@ -83,6 +83,35 @@ std::optional<KindCalibration>* calibrated_entry(Calibration& calibration, const
     return nullptr;
 }
 
+// {"surface": {"2": "passthrough", "3": "perf_graph"}}, or nothing if the value has another shape. Missing
+// rows and counts keep their default. "surface" sets both hands, and surface_left or surface_right one. The
+// keys come in sorted order, so a hand's own entry wins over "surface". Without a finger entry, finger knocks
+// do what headset knocks do, as they did before they had their own row.
+std::optional<KnockActions> parse_knock_actions(const json& value) {
+    if (!value.is_object()) return std::nullopt;
+    KnockActions actions;
+    for (const auto& [row_name, counts] : value.items()) {
+        std::vector<int> rows;
+        if (row_name == "surface") rows = {kLeftHandRow, kRightHandRow};
+        for (int row = 0; row < kActionRows; ++row)
+            if (row_name == kActionRowNames[row]) rows = {row};
+        if (rows.empty() || !counts.is_object()) return std::nullopt;
+        for (const auto& [count_name, action_name] : counts.items()) {
+            const auto action =
+                action_name.is_string() ? parse_knock_action(action_name.get<std::string>()) : std::nullopt;
+            const int count = std::atoi(count_name.c_str());
+            const bool known =
+                std::find(kKnockCounts.begin(), kKnockCounts.end(), count) != kKnockCounts.end();
+            if (!action || !known || count_name != std::to_string(count)) return std::nullopt;
+            for (const int row : rows) actions.set(row, count, *action);
+        }
+    }
+    if (!value.contains("finger"))
+        for (const int count : kKnockCounts)
+            actions.set(action_row(KnockKind::Headset, true), count, actions.get(KnockKind::Headset, count));
+    return actions;
+}
+
 void merge(AppConfig& config, const json& file, const fs::path& path, Source source) {
     const auto fail = [&](const std::string& what) { throw std::runtime_error(path.string() + ": " + what); };
     const std::map<std::string, bool*> flags{{"paused", &config.paused},
@@ -114,40 +143,13 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             if (!value.is_boolean()) fail(key + " must be true or false");
             *flag->second = value.get<bool>();
         } else if (key == "knock_actions") {
-            // {"surface": {"2": "passthrough", "3": "perf_graph"}}. Missing rows and counts keep their
-            // default. "surface" sets both hands, and surface_left or surface_right one. The keys come in
-            // sorted order, so a hand's own entry wins over "surface". Without a finger entry, finger knocks
-            // do what headset knocks do, as they did before they had their own row.
-            const auto bad = [&] {
+            auto actions = parse_knock_actions(value);
+            if (!actions)
                 fail("knock_actions maps together, surface, surface_left, surface_right, headset, or finger "
                      "to "
                      "counts 2 and 3, each passthrough, style, perf_graph, dashboard, recenter, peek, or "
                      "none");
-            };
-            if (!value.is_object()) bad();
-            config.knock_actions = {};
-            const int finger_row = action_row(KnockKind::Headset, true);
-            for (const auto& [row_name, counts] : value.items()) {
-                std::vector<int> rows;
-                if (row_name == "surface") rows = {kLeftHandRow, kRightHandRow};
-                for (int row = 0; row < kActionRows; ++row)
-                    if (row_name == kActionRowNames[row]) rows = {row};
-                if (rows.empty() || !counts.is_object()) bad();
-                for (const auto& [count_name, action_name] : counts.items()) {
-                    const auto action = action_name.is_string()
-                        ? parse_knock_action(action_name.get<std::string>())
-                        : std::nullopt;
-                    const int count = std::atoi(count_name.c_str());
-                    const bool known =
-                        std::find(kKnockCounts.begin(), kKnockCounts.end(), count) != kKnockCounts.end();
-                    if (!action || !known || count_name != std::to_string(count)) bad();
-                    for (const int row : rows) config.knock_actions.set(row, count, *action);
-                }
-            }
-            if (!value.contains("finger"))
-                for (const int count : kKnockCounts)
-                    config.knock_actions.set(
-                        finger_row, count, config.knock_actions.get(KnockKind::Headset, count));
+            config.knock_actions = *actions;
         } else if (key == "logo") {
             const auto logo = value.is_string() ? parse_logo(value.get<std::string>()) : std::nullopt;
             if (!logo) fail("logo must be auto, plain, or santa_hat");

@@ -1,6 +1,7 @@
 #include "diagnostics.hpp"
 
 #include "config.hpp"
+#include "pose_csv.hpp"
 #include "steamvr.hpp"
 #include "style.hpp"
 #include "update.hpp"
