@@ -121,6 +121,8 @@ private:
     void record_knocks(double t, const std::deque<Knock>& knocks, const std::optional<KnockEvent>& event);
     Handled handle_knocks(double t, const std::deque<Knock>& knocks, const std::optional<KnockEvent>& event);
     void collect_jobs(double t);
+    void take_recording();
+    void take_room_view(double t);
     void draw_panel(double t);
     void feed_debug(const Handled& handled);
     void tune_detector(const PanelClick& click);
@@ -791,66 +793,8 @@ Handled App::handle_knocks(
 }
 
 void App::collect_jobs(double t) {
-    if (ready(recording_job_)) {
-        try {
-            recording_job_.get();
-            state_.recorded = true;
-            log("Knock recording saved to " + recording_path().string());
-            if (report_server_) {
-                report_server_->set_report(report_text(true, room_view_text()));
-                report_server_->set_recording(recording_path());
-            }
-        } catch (const std::exception& error) {
-            state_.report_error = std::string("recording not saved: ") + error.what();
-            log(std::string("Knock recording not saved: ") + error.what());
-        }
-        if (panel_) panel_->invalidate();
-    }
-
-    if (ready(room_view_job_)) {
-        room_view_ms_ = (clock_.now() - room_view_started_) * 1000;
-        const bool toggled = room_view_job_toggles_;
-        room_view_job_toggles_ = false;
-        try {
-            const auto result = room_view_job_.get();
-            if (state_.room_view != result.on && panel_) panel_->invalidate();
-            state_.room_view = result.on;
-            // A peek that found passthrough already on leaves it on.
-            if (!result.changed) peek_end_.reset();
-            state_.room_view_error.clear();
-            room_view_failed_ = false;
-            dashboard_changed_ = false;
-            if (!result.message.empty()) show(result.message);
-        } catch (const DashboardChanged& error) {
-            // Logged once per change, with the SteamVR version, for bug reports.
-            if (!dashboard_changed_)
-                log(std::string(error.what()) + ". SteamVR " + steamvr_version()
-                    + ". A Steam update may have changed the dashboard.");
-            dashboard_changed_ = true;
-            room_view_failed_ = true;
-            state_.room_view.reset();
-            state_.room_view_error = "A Steam update moved the Room View button. Update KnockThru in Updates";
-            if (toggled) {
-                show("Passthrough not changed: Room View button not found", true);
-                haptics_.buzz(3, t);
-                peek_end_.reset(); // a peek that did not start has nothing to end
-            }
-        } catch (const std::exception& error) {
-            room_view_failed_ = true;
-            state_.room_view.reset();
-            const std::string reason = error.what();
-            state_.room_view_error = reason.find("debug port") != std::string::npos
-                ? "Turn on CEF Remote Debugging in the Frame's Developer settings"
-                : reason;
-            // The passthrough tile shows the reason, so only a press gets a message too.
-            if (toggled) {
-                show("Passthrough not changed: " + reason, true);
-                haptics_.buzz(3, t);
-                peek_end_.reset();
-            }
-        }
-    }
-
+    if (ready(recording_job_)) take_recording();
+    if (ready(room_view_job_)) take_room_view(t);
     if (ready(hide_dashboard_job_)) {
         try {
             hide_dashboard_job_.get();
@@ -859,7 +803,6 @@ void App::collect_jobs(double t) {
             haptics_.buzz(3, t);
         }
     }
-
     const auto polled = updater_.poll(t);
     if (polled.daily_failed) {
         // Try again in an hour, not a day, since the Wi-Fi may only have been down.
@@ -868,6 +811,62 @@ void App::collect_jobs(double t) {
     }
     if (!polled.error.empty()) show(polled.error, true);
     if (polled.changed && panel_) panel_->invalidate();
+}
+
+void App::take_recording() {
+    try {
+        recording_job_.get();
+        state_.recorded = true;
+        log("Knock recording saved to " + recording_path().string());
+        if (report_server_) {
+            report_server_->set_report(report_text(true, room_view_text()));
+            report_server_->set_recording(recording_path());
+        }
+    } catch (const std::exception& error) {
+        state_.report_error = std::string("recording not saved: ") + error.what();
+        log(std::string("Knock recording not saved: ") + error.what());
+    }
+    if (panel_) panel_->invalidate();
+}
+
+void App::take_room_view(double t) {
+    room_view_ms_ = (clock_.now() - room_view_started_) * 1000;
+    const bool toggled = room_view_job_toggles_;
+    room_view_job_toggles_ = false;
+    std::string failure; // why Room View could not be read or switched
+    try {
+        const auto result = room_view_job_.get();
+        if (state_.room_view != result.on && panel_) panel_->invalidate();
+        state_.room_view = result.on;
+        // A peek that found passthrough already on leaves it on.
+        if (!result.changed) peek_end_.reset();
+        state_.room_view_error.clear();
+        room_view_failed_ = false;
+        dashboard_changed_ = false;
+        if (!result.message.empty()) show(result.message);
+        return;
+    } catch (const DashboardChanged& error) {
+        // Logged once per change, with the SteamVR version, for bug reports.
+        if (!dashboard_changed_)
+            log(std::string(error.what()) + ". SteamVR " + steamvr_version()
+                + ". A Steam update may have changed the dashboard.");
+        dashboard_changed_ = true;
+        state_.room_view_error = "A Steam update moved the Room View button. Update KnockThru in Updates";
+        failure = "Room View button not found";
+    } catch (const std::exception& error) {
+        failure = error.what();
+        state_.room_view_error = failure.find("debug port") != std::string::npos
+            ? "Turn on CEF Remote Debugging in the Frame's Developer settings"
+            : failure;
+    }
+    room_view_failed_ = true;
+    state_.room_view.reset();
+    // The passthrough tile shows the reason, so only a press gets a message too.
+    if (toggled) {
+        show("Passthrough not changed: " + failure, true);
+        haptics_.buzz(3, t);
+        peek_end_.reset(); // a peek that did not start has nothing to end
+    }
 }
 
 void App::draw_panel(double t) {
