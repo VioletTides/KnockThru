@@ -99,7 +99,16 @@ int install() {
         // before that fails with ApplicationAlreadyRunning.
         for (int i = 0; i < 30 && vr::VRApplications()->GetApplicationProcessId(kAppKey) != 0; ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        check_app(vr::VRApplications()->LaunchDashboardOverlay(kAppKey), "Start KnockThru");
+        auto error = vr::VRApplications()->LaunchDashboardOverlay(kAppKey);
+        if (error == vr::VRApplicationError_ApplicationAlreadyRunning) {
+            // SteamVR keeps an app that quit before it connected marked as running. A new register clears it.
+            vr::VRApplications()->RemoveApplicationManifest(manifest_path().string().c_str());
+            register_app();
+            check_app(
+                vr::VRApplications()->SetApplicationAutoLaunch(kAppKey, true), "Turn on SteamVR autostart");
+            error = vr::VRApplications()->LaunchDashboardOverlay(kAppKey);
+        }
+        check_app(error, "Start KnockThru");
     };
     launch();
     // After an update, the new app deletes the old files once it has run a while.
@@ -164,8 +173,11 @@ int update() {
     }
     std::cout << "Installing KnockThru " << release.version << " from " << release.url << "\n";
     install_release(release, install_directory(), work);
-    // The new files are in place. install() restarts the resident app from them.
-    return install();
+    // The new knockthru-ctl restarts the app, so a rollback names the version that failed, not this one.
+    const auto ctl = (install_directory() / "knockthru-ctl").string();
+    char* argv[] = {const_cast<char*>(ctl.c_str()), const_cast<char*>("--install"), nullptr};
+    ::execv(argv[0], argv);
+    throw std::runtime_error("Cannot start " + ctl);
 }
 
 } // namespace knockthru
