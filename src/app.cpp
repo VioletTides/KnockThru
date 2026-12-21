@@ -117,6 +117,9 @@ private:
     bool feed_samples();
     int loop_step(double t, bool controllers) const;
     bool slow_check(double t); // false when the app should exit
+    void tint_bar_icon();
+    void check_daily_update(long long now);
+    bool install_removed(double t);
     void handle_click(const PanelClick& click, double t);
     void set_knock_action(int row, int count, KnockAction action);
     void toggle_kind(KnockKind kind);
@@ -150,7 +153,13 @@ private:
 #endif
 
     void note_versions();
+    void identify_app();
     void load_haptics();
+    void skip_tour_for_known_user();
+    bool panel_shown() const { return panel_ && panel_->visible(); }
+    void redraw() {
+        if (panel_) panel_->invalidate();
+    }
     void save_app_state();
     std::string config_stamp() const;
     void show(const std::string& message, bool error = false);
@@ -238,33 +247,14 @@ App::App() {
     log("Test hook reads " + test_commands_.string());
 #endif
 
-    const auto pid = static_cast<uint32_t>(getpid());
-    std::array<char, vr::k_unMaxApplicationKeyLength> key{};
-    vr::VRApplications()->GetApplicationKeyByProcessId(pid, key.data(), static_cast<uint32_t>(key.size()));
-    if (std::string(key.data()) != kAppKey && vr::VRApplications()->IsApplicationInstalled(kAppKey))
-        vr::VRApplications()->IdentifyApplication(pid, kAppKey);
-
+    identify_app();
     load_haptics();
     try {
         panel_ = std::make_unique<DashboardPanel>(install_directory() / "fonts");
     } catch (const std::exception& error) {
         log(error.what());
     }
-
-    // Someone with settings or a calibration already knows KnockThru, so the tour
-    // only shows itself to new users. General can replay it.
-    if (!config_.tour_done
-        && (fs::exists(user_directory() / "config.json")
-            || fs::exists(user_directory() / "calibration.json"))) {
-        try {
-            save_tour_done(true);
-            config_ = load_config(install_directory());
-            stamp_ = config_stamp();
-        } catch (const std::exception& error) {
-            log(std::string("Tour not marked done: ") + error.what());
-        }
-    }
-
+    skip_tour_for_known_user();
     if (!startup_error_.empty()) show("A settings file did not load: " + startup_error_, true);
 
     state_.version = kVersion;
@@ -294,6 +284,31 @@ void App::note_versions() {
     }
     app_state_.knockthru_version = kVersion;
     save_app_state();
+}
+
+// Tells SteamVR this process is KnockThru, when it was started from a shell rather than by SteamVR.
+void App::identify_app() {
+    const auto pid = static_cast<uint32_t>(getpid());
+    std::array<char, vr::k_unMaxApplicationKeyLength> key{};
+    vr::VRApplications()->GetApplicationKeyByProcessId(pid, key.data(), static_cast<uint32_t>(key.size()));
+    if (std::string(key.data()) != kAppKey && vr::VRApplications()->IsApplicationInstalled(kAppKey))
+        vr::VRApplications()->IdentifyApplication(pid, kAppKey);
+}
+
+// Someone with settings or a calibration already knows KnockThru, so the tour only shows itself to new
+// users. General can replay it.
+void App::skip_tour_for_known_user() {
+    if (config_.tour_done
+        || (!fs::exists(user_directory() / "config.json")
+            && !fs::exists(user_directory() / "calibration.json")))
+        return;
+    try {
+        save_tour_done(true);
+        config_ = load_config(install_directory());
+        stamp_ = config_stamp();
+    } catch (const std::exception& error) {
+        log(std::string("Tour not marked done: ") + error.what());
+    }
 }
 
 void App::load_haptics() {
@@ -380,7 +395,7 @@ void App::poll_panel(double t) {
 void App::choose_finger_reads(double t) {
     // A knock recording for a report, calibration, and the tour's practice act while paused, so they read
     // too. Only a tour the panel shows, as practice needs, so one left open doesn't keep reads going.
-    const bool guided = recording_ || calibration_ || (tour_ && panel_ && panel_->visible());
+    const bool guided = recording_ || calibration_ || (tour_ && panel_shown());
     const bool finger = detector_.config().finger;
     // A blocked game ignores every knock, so it needs no fast reads either.
     const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
@@ -423,7 +438,7 @@ bool App::feed_samples() {
 // 5 ms for pulse spacing.
 int App::loop_step(double t, bool controllers) const {
     int step = (controllers || (detector_.config().finger && !detector_.sequence().empty())) ? 20 : 100;
-    if (panel_ && panel_->visible()) step = std::min(step, panel_->wait_ms(t));
+    if (panel_shown()) step = std::min(step, panel_->wait_ms(t));
     if (haptics_.pending()) step = std::min(step, 5);
     return step;
 }
@@ -433,31 +448,15 @@ int App::loop_step(double t, bool controllers) const {
 bool App::slow_check(double t) {
     next_slow_check_ = t + 2;
     // Keeps the click stream open while the panel shows, so a press clicks at once.
-    if (panel_ && panel_->visible()) prepare_click();
-    // Restyles the bar icon while the dashboard is open, in case the bar page
-    // reloaded. If this fails, the icon stays undimmed. The classic icon has no tint.
-    if (vr::VROverlay()->IsDashboardVisible() && (!tint_job_.valid() || ready(tint_job_))) {
-        if (tint_job_.valid()) try {
-                tint_job_.get();
-            } catch (const std::exception&) {}
-        const RoomView bar(config_.debug_port);
-        const bool tint = !config_.classic_bar_icon;
-        tint_job_ = std::async(std::launch::async, [bar, tint] { bar.tint_icon(kPanelKey, tint); });
-    }
+    if (panel_shown()) prepare_click();
+    if (vr::VROverlay()->IsDashboardVisible() && (!tint_job_.valid() || ready(tint_job_))) tint_bar_icon();
     state_.app_key = scene_app_key();
     state_.app_name = app_name(state_.app_key);
     const std::time_t now_time = std::time(nullptr);
     santa_day_ = santa_hat_day(*std::localtime(&now_time));
     updater_.keep_update(t);
-    // The daily check waits a minute after start, for the Wi-Fi. It fails quietly.
-    const auto now_epoch = static_cast<long long>(now_time);
-    if (config_.check_updates && t > 60 && updater_.idle()
-        && (state_.update.status == UpdateStatus::Idle || state_.update.status == UpdateStatus::Updated)
-        && now_epoch - app_state_.last_update_check >= 24 * 3600) {
-        app_state_.last_update_check = now_epoch;
-        save_app_state();
-        updater_.check_daily();
-    }
+    // The daily check waits a minute after start, for the Wi-Fi.
+    if (config_.check_updates && t > 60) check_daily_update(static_cast<long long>(now_time));
     if (const auto now_stamp = config_stamp(); now_stamp != stamp_) {
         stamp_ = now_stamp;
         try {
@@ -468,12 +467,38 @@ bool App::slow_check(double t) {
         }
     }
     // Room View can also change from the bar or the side button
-    if (panel_ && panel_->visible()) {
+    if (panel_shown()) {
         read_room_view();
         read_opaque();
     }
-    // FrameDrop updates delete the install directory, then copy the new
-    // one. A binary gone for 15 s means the app was removed.
+    return !install_removed(t);
+}
+
+// Restyles the bar icon while the dashboard is open, in case the bar page reloaded. If this fails, the icon
+// stays undimmed. The classic icon has no tint.
+void App::tint_bar_icon() {
+    if (tint_job_.valid()) try {
+            tint_job_.get();
+        } catch (const std::exception&) {}
+    const RoomView bar(config_.debug_port);
+    const bool tint = !config_.classic_bar_icon;
+    tint_job_ = std::async(std::launch::async, [bar, tint] { bar.tint_icon(kPanelKey, tint); });
+}
+
+// Once a day, while no check or install runs. It fails quietly.
+void App::check_daily_update(long long now) {
+    if (!updater_.idle()
+        || (state_.update.status != UpdateStatus::Idle && state_.update.status != UpdateStatus::Updated)
+        || now - app_state_.last_update_check < 24 * 3600)
+        return;
+    app_state_.last_update_check = now;
+    save_app_state();
+    updater_.check_daily();
+}
+
+// FrameDrop updates delete the install directory, then copy the new one. A binary gone for 15 s means the
+// app was removed, so this unregisters it.
+bool App::install_removed(double t) {
     if (fs::exists(binary_)) {
         binary_missing_since_ = -1;
     } else if (binary_missing_since_ < 0) {
@@ -481,9 +506,9 @@ bool App::slow_check(double t) {
     } else if (t - binary_missing_since_ > 15) {
         log("Install directory removed. Unregistering and exiting.");
         unregister();
-        return false;
+        return true;
     }
-    return true;
+    return false;
 }
 
 void App::handle_click(const PanelClick& click, double t) {
@@ -731,7 +756,7 @@ void App::record_knocks(double t, const std::deque<Knock>& knocks, const std::op
             std::launch::async, [finished = std::move(*recording_)] { write_recording(finished); });
         recording_.reset();
     }
-    if (panel_) panel_->invalidate();
+    redraw();
 }
 
 void App::record_calibration(double t, const std::deque<Knock>& knocks) {
@@ -805,7 +830,7 @@ Handled App::handle_knocks(
     // The tour's knock steps act even when paused or off in this game, so the user can practice.
     // Only while the panel shows them, so a tour left open never overrides the settings in a game.
     const bool practicing =
-        tour_ && (tour_->step == Step::Double || tour_->step == Step::Triple) && panel_ && panel_->visible();
+        tour_ && (tour_->step == Step::Double || tour_->step == Step::Triple) && panel_shown();
     if (config_.paused && !practicing) {
         log("Ignored" + what + ": paused");
         return {SetOutcome::Paused};
@@ -847,7 +872,7 @@ void App::collect_jobs(double t) {
         save_app_state();
     }
     if (!polled.error.empty()) show(polled.error, true);
-    if (polled.changed && panel_) panel_->invalidate();
+    if (polled.changed) redraw();
 }
 
 void App::take_recording() {
@@ -863,7 +888,7 @@ void App::take_recording() {
         state_.report_error = std::string("recording not saved: ") + error.what();
         log(std::string("Knock recording not saved: ") + error.what());
     }
-    if (panel_) panel_->invalidate();
+    redraw();
 }
 
 void App::take_room_view(double t) {
@@ -873,7 +898,7 @@ void App::take_room_view(double t) {
     std::string failure; // why Room View could not be read or switched
     try {
         const auto result = room_view_job_.get();
-        if (state_.room_view != result.on && panel_) panel_->invalidate();
+        if (state_.room_view != result.on) redraw();
         state_.room_view = result.on;
         // A peek that found passthrough already on leaves it on.
         if (!result.changed) peek_end_.reset();
@@ -1195,7 +1220,7 @@ void App::show(const std::string& message, bool error) {
     state_.message = message;
     state_.message_is_error = error;
     state_.calibration_saved.reset();
-    if (panel_) panel_->invalidate();
+    redraw();
 }
 
 void App::reload(bool keep) {
