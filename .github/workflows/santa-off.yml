@@ -1,0 +1,54 @@
+# On January 2, merges the open pull request from the santa-off branch, which
+# takes the Santa hat off the README logo. Then the workflow disables itself.
+#
+# The Actions token cannot open pull requests in this repository, so the
+# santa-off pull request has to exist before January 2. To set up the next
+# holiday: run `python3 scripts/logo.py --santa`, merge that, open a pull
+# request from a santa-off branch that runs the script without the flag, and
+# enable this workflow again.
+#
+# A manual run with dry_run set checks that the pull request is ready to
+# merge, and changes nothing.
+name: santa-off
+
+on:
+  schedule:
+    - cron: "17 6 2,3 1 *" # January 2 and 3, 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only check the pull request
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+    steps:
+      - name: Merge the santa-off pull request
+        run: |
+          pr=$(gh pr list --head santa-off --base main --state open --json number --jq '.[0].number')
+          if [ -z "$pr" ]; then
+            echo "No open pull request from santa-off."
+            exit 0
+          fi
+          state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus)
+          echo "Pull request $pr is $state."
+          if [ "$DRY_RUN" = "true" ]; then
+            [ "$state" = "CLEAN" ]
+            exit
+          fi
+          gh pr merge "$pr" --merge --delete-branch
+
+      - name: Disable this workflow
+        if: inputs.dry_run != true
+        run: gh workflow disable santa-off.yml
