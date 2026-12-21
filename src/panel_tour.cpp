@@ -118,8 +118,7 @@ void Panel::tour_screen(const PanelState& state, const TourView& tour) {
     case Step::Welcome: {
         draw_.draw(icon(152, wears_santa_hat(state.logo, state.santa_day)), (kWidth - 152) / 2, 150);
         draw_.text(bold_, "Welcome to KnockThru", cx, 370, kHero, kText, Align::Center);
-        draw_.text(regular_, "Knock to switch passthrough, without the side button", cx, 440, kBody, kDim,
-            Align::Center);
+        draw_.text(regular_, "Knock to switch passthrough", cx, 440, kBody, kDim, Align::Center);
         tour_buttons(true, false, Look::Primary);
         break;
     }
