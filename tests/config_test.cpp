@@ -1,4 +1,5 @@
-// Config tests: the tour flag and factory reset, in a scratch user directory.
+// Config tests: settings, knock actions, the state file, detector sources, and saving, in a scratch user
+// directory.
 #include "check.hpp"
 #include "calibrator.hpp"
 #include "config.hpp"
@@ -14,14 +15,10 @@
 using namespace knockthru;
 namespace fs = std::filesystem;
 
-int main() {
-    const auto root = fs::temp_directory_path() / ("knockthru-config-test-" + std::to_string(getpid()));
-    fs::remove_all(root);
-    fs::create_directories(root);
-    setenv("XDG_CONFIG_HOME", root.c_str(), 1);
-    const auto user = user_directory();
-    const auto install = root / "install"; // has no config.json, so defaults apply
+namespace {
 
+// The tour flag, and factory reset deleting settings and calibration but not the log.
+void reset_tests(const fs::path& user, const fs::path& install) {
     check(!expect_throw([] { reset_user_settings(); }), "reset with no files does not throw");
 
     check(!load_config(install).tour_done, "tour_done starts false");
@@ -42,7 +39,11 @@ int main() {
     const auto after = load_config(install);
     check(!after.tour_done && !after.paused, "settings are back to defaults after reset");
     check(after.check_updates, "the daily update check is on by default");
+}
 
+// True or false settings, and the number settings rejecting values out of range.
+void setting_tests(const fs::path& user, const fs::path& install) {
+    check(load_config(install).peek_seconds == 10, "a peek lasts 10 s by default");
     std::ofstream(user / "config.json") << R"({"paused": true, "classic_bar_icon": true, "sounds": false,
         "tour_done": true, "check_updates": false})";
     const auto flags = load_config(install);
@@ -54,7 +55,6 @@ int main() {
     std::ofstream(user / "config.json", std::ios::trunc) << R"({"debug_port": 70000})";
     check(expect_throw([&] { load_config(install); }, "debug_port must be a whole number from 1 to 65535"),
         "a debug_port that is no port is rejected");
-    check(after.peek_seconds == 10, "a peek lasts 10 s by default");
     std::ofstream(user / "config.json", std::ios::trunc)
         << R"({"peek_seconds": 30, "knock_actions": {"headset": {"2": "peek"}}})";
     const auto peek = load_config(install);
@@ -65,8 +65,10 @@ int main() {
     check(expect_throw([&] { load_config(install); }, "peek_seconds must be a whole number from 2 to 60"),
         "a peek shorter than 2 s is rejected");
     fs::remove(user / "config.json");
+}
 
-    // Finger knocks: off by default, on when knock_types lists "finger", and saved only while on.
+// Finger knocks: off by default, on when knock_types lists "finger", and saved only while on.
+void finger_type_tests(const fs::path& user, const fs::path& install) {
     check(!load_config(install).detector.finger, "finger knocks are off by default");
     std::ofstream(user / "config.json") << R"({"knock_types": ["headset", "finger"]})";
     const auto finger = load_config(install).detector;
@@ -84,8 +86,10 @@ int main() {
             && !load_config(install).detector.finger,
         "save_knock_types never writes finger while it is off");
     fs::remove(user / "config.json");
+}
 
-    // knock_actions: defaults, a partial table from the file, a bad action, and saving.
+// knock_actions: defaults, a partial table from the file, bad actions, and saving.
+void knock_action_tests(const fs::path& user, const fs::path& install) {
     const auto defaults = load_config(install).knock_actions;
     check(defaults.is_default() && defaults.get(KnockKind::Headset, 2) == KnockAction::Passthrough
             && defaults.get(KnockKind::Headset, 3) == KnockAction::Style,
@@ -145,7 +149,10 @@ int main() {
             && read(user / "config.json").find("knock_actions") == std::string::npos,
         "saving the defaults removes knock_actions and keeps other settings");
     fs::remove(user / "config.json");
+}
 
+// The logo setting: automatic by default, saved, and rejecting unknown names.
+void logo_tests(const fs::path& user, const fs::path& install) {
     check(load_config(install).logo == Logo::Automatic, "the logo is automatic by default");
     save_logo(Logo::SantaHat);
     check(load_config(install).logo == Logo::SantaHat, "save_logo loads back");
@@ -154,31 +161,32 @@ int main() {
     std::ofstream(user / "config.json", std::ios::trunc) << R"({"logo": "reindeer"})";
     check(expect_throw([&] { load_config(install); }, "logo must be"), "logo rejects an unknown name");
     fs::remove(user / "config.json");
+}
 
-    {
-        AppState state = load_state();
-        check(state.steamvr_version.empty() && state.last_update_check == 0, "state defaults without a file");
-        check(note_steamvr_version(state, "2.18.2", "2026-10-15").empty()
-                && state.steamvr_since == "2026-10-15",
-            "the first SteamVR version is not a change");
-        check(note_steamvr_version(state, "2.18.2", "2026-10-16").empty()
-                && state.steamvr_since == "2026-10-15",
-            "the same SteamVR version is not a change");
-        check(note_steamvr_version(state, "2.19.0", "2026-10-20") == "2.18.2"
-                && state.steamvr_previous == "2.18.2" && state.steamvr_since == "2026-10-20",
-            "a new SteamVR version reports the old one");
-        state.last_update_check = 1792000000;
-        state.running = true;
-        save_state(state);
-        const auto loaded = load_state();
-        check(loaded.steamvr_version == "2.19.0" && loaded.steamvr_previous == "2.18.2"
-                && loaded.last_update_check == 1792000000 && loaded.running,
-            "state survives a save and load");
-        std::ofstream(user / "state.json") << "not json";
-        check(load_state().steamvr_version.empty(), "a damaged state file gives defaults");
-    }
+// state.json: defaults, SteamVR version changes, and a damaged file.
+void state_tests(const fs::path& user) {
+    AppState state = load_state();
+    check(state.steamvr_version.empty() && state.last_update_check == 0, "state defaults without a file");
+    check(note_steamvr_version(state, "2.18.2", "2026-10-15").empty() && state.steamvr_since == "2026-10-15",
+        "the first SteamVR version is not a change");
+    check(note_steamvr_version(state, "2.18.2", "2026-10-16").empty() && state.steamvr_since == "2026-10-15",
+        "the same SteamVR version is not a change");
+    check(note_steamvr_version(state, "2.19.0", "2026-10-20") == "2.18.2"
+            && state.steamvr_previous == "2.18.2" && state.steamvr_since == "2026-10-20",
+        "a new SteamVR version reports the old one");
+    state.last_update_check = 1792000000;
+    state.running = true;
+    save_state(state);
+    const auto loaded = load_state();
+    check(loaded.steamvr_version == "2.19.0" && loaded.steamvr_previous == "2.18.2"
+            && loaded.last_update_check == 1792000000 && loaded.running,
+        "state survives a save and load");
+    std::ofstream(user / "state.json") << "not json";
+    check(load_state().steamvr_version.empty(), "a damaged state file gives defaults");
+}
 
-    // The Advanced warning flag, Restore defaults, and detector sources.
+// The Advanced warning flag, and Restore defaults keeping settings that are not detector numbers.
+void restore_defaults_tests(const fs::path& user, const fs::path& install) {
     check(!load_config(install).advanced_warning_off, "the Advanced warning starts on");
     save_advanced_warning_off(true);
     check(load_config(install).advanced_warning_off, "Don't remind me saves");
@@ -190,116 +198,142 @@ int main() {
             && !fs::exists(user / "calibration.json"),
         "Restore defaults drops tuned and calibrated numbers and keeps other settings");
     fs::remove(user / "config.json");
+}
 
+// Which file each detector number comes from. Leaves surface and together calibrated for the tests after it.
+void detector_source_tests(const fs::path& user, const fs::path& install) {
     fs::create_directories(install);
     std::ofstream(install / "config.json")
         << R"({"detector": {"max_gap_s": 0.3, "merge_s": 0.07, "partner_peak": 40}})";
     std::ofstream(user / "config.json") << R"({"detector": {"merge_s": 0.06, "same_spot": 0.05}})";
-    calibration = {};
+    Calibration calibration;
     calibration.surface = KindCalibration{90, 0.5, {}, {}};
     calibration.together = KindCalibration{45, 0.5, {}, {}};
     save_calibration(calibration);
-    {
-        const auto loaded = load_config(install);
-        const auto& sources = loaded.detector_sources;
-        check(sources.size() == 20 && sources.at("headset_peak") == Source::Default,
-            "every detector key has a source, and untouched keys are Default");
-        check(sources.at("max_gap_s") == Source::Install, "an install value has the Install source");
-        check(sources.at("merge_s") == Source::User && loaded.detector.merge_s == 0.06,
-            "a user value overrides the install value and has the User source");
-        check(sources.at("same_spot") == Source::User, "a user value has the User source");
-        check(sources.at("controller_peak") == Source::Calibration && loaded.detector.controller_peak == 90
-                && sources.at("confirmed_peak") == Source::Calibration
-                && sources.at("headset_knock_peak") == Source::Default,
-            "calibrated kinds have the Calibration source");
-        check(sources.at("partner_peak") == Source::Calibration && loaded.detector.partner_peak == 30,
-            "partner_peak is Calibration when calibration lowers it");
-    }
+    const auto loaded = load_config(install);
+    const auto& sources = loaded.detector_sources;
+    check(sources.size() == 20 && sources.at("headset_peak") == Source::Default,
+        "every detector key has a source, and untouched keys are Default");
+    check(sources.at("max_gap_s") == Source::Install, "an install value has the Install source");
+    check(sources.at("merge_s") == Source::User && loaded.detector.merge_s == 0.06,
+        "a user value overrides the install value and has the User source");
+    check(sources.at("same_spot") == Source::User, "a user value has the User source");
+    check(sources.at("controller_peak") == Source::Calibration && loaded.detector.controller_peak == 90
+            && sources.at("confirmed_peak") == Source::Calibration
+            && sources.at("headset_knock_peak") == Source::Default,
+        "calibrated kinds have the Calibration source");
+    check(sources.at("partner_peak") == Source::Calibration && loaded.detector.partner_peak == 30,
+        "partner_peak is Calibration when calibration lowers it");
     calibration.together->peak = 90;
     save_calibration(calibration);
     check(load_config(install).detector_sources.at("partner_peak") == Source::Install,
         "partner_peak keeps its source when calibration leaves it");
     calibration.together->peak = 45;
     save_calibration(calibration);
+}
 
-    // Saving tuned detector numbers.
+// Saving tuned detector numbers, each to config.json or calibration.json.
+void save_detector_tests(const fs::path& user, const fs::path& install) {
     std::ofstream(user / "config.json") << R"({"sounds": false, "detector": {"same_spot": 0.05}})";
-    {
-        const auto loaded = load_config(install);
-        auto tuned = loaded.detector;
-        save_detector(tuned, loaded);
-        check(read(user / "config.json").find("merge_s") == std::string::npos
-                && read(user / "calibration.json").find("\"peak\": 90") != std::string::npos,
-            "unchanged values are not written");
-        tuned.max_gap_s = 0.33;
-        tuned.controller_peak = 100;
-        save_detector(tuned, loaded);
-        const auto saved = load_config(install);
-        check(saved.detector.max_gap_s == 0.33 && saved.detector_sources.at("max_gap_s") == Source::User,
-            "a plain value goes to config.json");
-        check(!saved.sounds && saved.detector.same_spot == 0.05, "saving a detector keeps the other keys");
-        check(read(user / "config.json").find("controller_peak") == std::string::npos,
-            "a calibrated peak stays out of config.json");
-        check(saved.detector.controller_peak == 100
-                && saved.detector_sources.at("controller_peak") == Source::Calibration,
-            "a calibrated peak goes to calibration.json and loads back");
-        check(load_calibration().surface->approach == 0.5, "saving a peak keeps the rest of the calibration");
-        tuned = saved.detector;
-        tuned.controller_peak = 10;
-        save_detector(tuned, saved);
-        check(load_config(install).detector.controller_peak == Calibrator::floor(KnockKind::Surface),
-            "a calibrated peak under the floor loads back at the floor");
-    }
+    const auto loaded = load_config(install);
+    auto tuned = loaded.detector;
+    save_detector(tuned, loaded);
+    check(read(user / "config.json").find("merge_s") == std::string::npos
+            && read(user / "calibration.json").find("\"peak\": 90") != std::string::npos,
+        "unchanged values are not written");
+    tuned.max_gap_s = 0.33;
+    tuned.controller_peak = 100;
+    save_detector(tuned, loaded);
+    const auto saved = load_config(install);
+    check(saved.detector.max_gap_s == 0.33 && saved.detector_sources.at("max_gap_s") == Source::User,
+        "a plain value goes to config.json");
+    check(!saved.sounds && saved.detector.same_spot == 0.05, "saving a detector keeps the other keys");
+    check(read(user / "config.json").find("controller_peak") == std::string::npos,
+        "a calibrated peak stays out of config.json");
+    check(saved.detector.controller_peak == 100
+            && saved.detector_sources.at("controller_peak") == Source::Calibration,
+        "a calibrated peak goes to calibration.json and loads back");
+    check(load_calibration().surface->approach == 0.5, "saving a peak keeps the rest of the calibration");
+    tuned = saved.detector;
+    tuned.controller_peak = 10;
+    save_detector(tuned, saved);
+    check(load_config(install).detector.controller_peak == Calibrator::floor(KnockKind::Surface),
+        "a calibrated peak under the floor loads back at the floor");
+}
 
-    {
-        // A finger calibration sets finger_peak alone, and tuning finger_peak keeps it in calibration.json.
-        auto calibrated = load_calibration();
-        calibrated.finger = KindCalibration{4.5, 0, {4.5, 7.5}, {}};
-        save_calibration(calibrated);
-        const auto loaded = load_config(install);
-        check(load_calibration().finger->peaks.size() == 2 && loaded.detector.finger_peak == 4.5
-                && loaded.detector_sources.at("finger_peak") == Source::Calibration
-                && loaded.detector_sources.at("headset_peak") == Source::Default,
-            "a finger calibration saves, loads, and sets finger_peak alone");
-        auto tuned = loaded.detector;
-        tuned.finger_peak = 1;
-        save_detector(tuned, loaded);
-        check(read(user / "config.json").find("finger_peak") == std::string::npos
-                && load_config(install).detector.finger_peak == Calibrator::floor(KnockKind::Headset, true),
-            "a tuned finger_peak goes to calibration.json and loads back at the finger floor");
-        check(load_calibration().surface->approach == 0.5, "a finger calibration keeps the other kinds");
-    }
+// A finger calibration sets finger_peak alone, and tuning finger_peak keeps it in calibration.json.
+void finger_calibration_tests(const fs::path& user, const fs::path& install) {
+    auto calibrated = load_calibration();
+    calibrated.finger = KindCalibration{4.5, 0, {4.5, 7.5}, {}};
+    save_calibration(calibrated);
+    const auto loaded = load_config(install);
+    check(load_calibration().finger->peaks.size() == 2 && loaded.detector.finger_peak == 4.5
+            && loaded.detector_sources.at("finger_peak") == Source::Calibration
+            && loaded.detector_sources.at("headset_peak") == Source::Default,
+        "a finger calibration saves, loads, and sets finger_peak alone");
+    auto tuned = loaded.detector;
+    tuned.finger_peak = 1;
+    save_detector(tuned, loaded);
+    check(read(user / "config.json").find("finger_peak") == std::string::npos
+            && load_config(install).detector.finger_peak == Calibrator::floor(KnockKind::Headset, true),
+        "a tuned finger_peak goes to calibration.json and loads back at the finger floor");
+    check(load_calibration().surface->approach == 0.5, "a finger calibration keeps the other kinds");
+}
 
-    {
-        // A bad file is skipped, and the files that load still count.
-        std::ofstream(user / "config.json", std::ios::trunc) << R"({"sounds": false})";
-        std::ofstream(user / "calibration.json", std::ios::trunc) << R"({"surface": {)";
-        std::string error;
-        const auto loaded = load_config_or_defaults(install, error);
-        check(!loaded.sounds && error.find("calibration.json") != std::string::npos,
-            "a bad calibration.json keeps the config.json settings");
-        check(expect_throw([&] { load_config(install); }), "load_config throws on a bad file");
-        std::ofstream(user / "calibration.json", std::ios::trunc) << R"({"surface": {"peak": 90}})";
-        std::ofstream(user / "config.json", std::ios::trunc) << "{";
-        error.clear();
-        const auto calibrated = load_config_or_defaults(install, error);
-        check(calibrated.detector_sources.at("controller_peak") == Source::Calibration
-                && error.find("config.json") != std::string::npos,
-            "a bad config.json keeps the calibration");
-        fs::remove(user / "calibration.json");
-        fs::remove(user / "config.json");
-    }
+// A bad file is skipped, and the files that load still count.
+void bad_file_tests(const fs::path& user, const fs::path& install) {
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"sounds": false})";
+    std::ofstream(user / "calibration.json", std::ios::trunc) << R"({"surface": {)";
+    std::string error;
+    const auto loaded = load_config_or_defaults(install, error);
+    check(!loaded.sounds && error.find("calibration.json") != std::string::npos,
+        "a bad calibration.json keeps the config.json settings");
+    check(expect_throw([&] { load_config(install); }), "load_config throws on a bad file");
+    std::ofstream(user / "calibration.json", std::ios::trunc) << R"({"surface": {"peak": 90}})";
+    std::ofstream(user / "config.json", std::ios::trunc) << "{";
+    error.clear();
+    const auto calibrated = load_config_or_defaults(install, error);
+    check(calibrated.detector_sources.at("controller_peak") == Source::Calibration
+            && error.find("config.json") != std::string::npos,
+        "a bad config.json keeps the calibration");
+    fs::remove(user / "calibration.json");
+    fs::remove(user / "config.json");
+}
 
-    if (fs::exists("/dev/full")) {
-        // A temp file that is a symlink to /dev/full fails every flush, like a full disk.
-        save_paused(false);
-        const auto before = read(user / "config.json");
-        fs::create_symlink("/dev/full", user / "config.json.tmp");
-        check(expect_throw([] { save_paused(true); }), "a failed write throws");
-        check(read(user / "config.json") == before, "a failed write keeps the old config.json");
-        check(!fs::is_symlink(user / "config.json.tmp") && !fs::exists(user / "config.json.tmp"),
-            "a failed write removes the temp file");
-    }
+// A temp file that is a symlink to /dev/full fails every flush, like a full disk.
+void failed_write_tests(const fs::path& user) {
+    if (!fs::exists("/dev/full")) return;
+    save_paused(false);
+    const auto before = read(user / "config.json");
+    fs::create_symlink("/dev/full", user / "config.json.tmp");
+    check(expect_throw([] { save_paused(true); }), "a failed write throws");
+    check(read(user / "config.json") == before, "a failed write keeps the old config.json");
+    check(!fs::is_symlink(user / "config.json.tmp") && !fs::exists(user / "config.json.tmp"),
+        "a failed write removes the temp file");
+}
+
+} // namespace
+
+int main() {
+    const auto root = fs::temp_directory_path() / ("knockthru-config-test-" + std::to_string(getpid()));
+    fs::remove_all(root);
+    fs::create_directories(root);
+    setenv("XDG_CONFIG_HOME", root.c_str(), 1);
+    const auto user = user_directory();
+    const auto install = root / "install"; // has no config.json, so defaults apply
+
+    reset_tests(user, install);
+    setting_tests(user, install);
+    finger_type_tests(user, install);
+    knock_action_tests(user, install);
+    logo_tests(user, install);
+    state_tests(user);
+    restore_defaults_tests(user, install);
+    detector_source_tests(user, install);
+    save_detector_tests(user, install);
+    finger_calibration_tests(user, install);
+    bad_file_tests(user, install);
+    failed_write_tests(user);
 
     fs::remove_all(root);
     return finish();
