@@ -274,6 +274,8 @@ build/bin/detector_test knockthru-knocks.csv.gz
 
 </details>
 
+## Contributing
+
 To change KnockThru, open a pull request. CI runs the host build, `ctest`, and the Steam Frame build on it. [AGENTS.md](AGENTS.md) lists the project's rules, such as calling every gesture a knock.
 
 ## Credits
