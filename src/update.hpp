@@ -73,6 +73,17 @@ void install_release(const Release& release, const std::filesystem::path& instal
 // Writes each file beside its target under a temporary name and renames it over, so a
 // running binary keeps its old inode and a failed copy changes nothing. Extra files in
 // `install` stay. Throws unless knockthru-ctl is a byte-identical copy of knockthru.
+// The files it replaces stay in previous_directory(install), for restore_previous.
 void replace_files(const std::filesystem::path& staging, const std::filesystem::path& install);
+
+// The new app deletes this folder once it has run kKeepUpdateSeconds. knockthru-ctl --install
+// waits up to kRollbackWaitSeconds for that, and otherwise calls restore_previous.
+inline constexpr double kKeepUpdateSeconds = 10;
+inline constexpr int kRollbackWaitSeconds = 30;
+std::filesystem::path previous_directory(const std::filesystem::path& install);
+
+// Moves the files replace_files kept back into `install`, then deletes previous_directory.
+// Files the update added stay. Returns false when there was nothing to restore.
+bool restore_previous(const std::filesystem::path& install);
 
 } // namespace knockthru

@@ -45,6 +45,7 @@ struct AppState {
     long long last_update_check = 0; // Unix time, automatic checks only
     std::string knockthru_version;
     bool running = false; // true while the resident app runs. Still true at a start means the last run died
+    std::string rolled_back_from; // the version knockthru-ctl took out because it did not start
 };
 
 struct KindCalibration {

@@ -97,8 +97,11 @@ Once a day, KnockThru asks GitHub about the latest release. Each release lists i
 1. Downloads the ZIP over HTTPS.
 2. Checks the ZIP's SHA-256, and stops if it doesn't match.
 3. Unpacks it and checks that `knockthru-ctl` is an identical copy of `knockthru`.
-4. Copies each new file in beside the old one under a temporary name, then swaps it into place, so a failed copy leaves the old version working.
-5. Restarts into the new version.
+4. Copies each new file in beside the old one under a temporary name, then swaps it into place, so a failed copy leaves the old version working. Each file it replaces stays in `.previous/` in the install folder.
+5. Restarts into the new version through `knockthru-ctl --install`.
+6. Deletes `.previous/` once the new version has run for 10 s.
+
+If `.previous/` is still there 30 s after the restart, `knockthru-ctl` stops the new version, moves the old files back, and starts the old version. The old version shows a card that says which version did not start. `knockthru-ctl` is a copy of the new program, so a new version whose `knockthru-ctl` can't run at all can't roll itself back. [Reinstall](../README.md#install) the version before by hand then.
 
 After the restart, the new version reads `whats-new.md` from the install folder and picks the versions newer than the one it replaced. If only one version has notes and they fit, the update card lists them. Otherwise the card gets a **What's new** button that opens What's new in Updates, every version's notes a page at a time. `whats_new_test` fails if a note needs more than two lines, or if the current version has no notes.
 

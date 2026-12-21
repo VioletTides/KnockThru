@@ -201,6 +201,7 @@ private:
     bool dashboard_changed_ = false; // the button went missing and the log says so
     std::future<void> tint_job_;
     std::future<void> hide_dashboard_job_;
+    bool update_kept_ = false; // the files an update replaced are gone, so no rollback
     std::optional<double> peek_end_; // clock time the running peek turns passthrough off
 
     std::atomic<bool> cancel_downloads_{false};
@@ -287,6 +288,14 @@ App::App() {
         state_.update_notice =
             UpdateNotice{false, std::string("You now have version ") + kVersion + "." + had};
         state_.whats_new = notes_between(state_.release_notes, *updated_from_, kVersion);
+    }
+    if (!app_state_.rolled_back_from.empty()) {
+        state_.update_notice = UpdateNotice{true,
+            "Version " + app_state_.rolled_back_from + " did not start, so you are back on version " + kVersion
+                + "."};
+        log("Back on " + std::string(kVersion) + " after " + app_state_.rolled_back_from + " did not start");
+        app_state_.rolled_back_from.clear();
+        save_app_state();
     }
 }
 
@@ -444,6 +453,12 @@ bool App::slow_check(double t) {
     state_.app_name = app_name(state_.app_key);
     const std::time_t now_time = std::time(nullptr);
     santa_day_ = santa_hat_day(*std::localtime(&now_time));
+    if (!update_kept_ && t > kKeepUpdateSeconds) {
+        update_kept_ = true;
+        std::error_code ignored;
+        if (fs::remove_all(previous_directory(install_directory()), ignored) > 0)
+            log("Keeping the update: KnockThru " + std::string(kVersion) + " is running");
+    }
     // The daily check waits a minute after start, for the Wi-Fi. It fails quietly.
     const auto now_epoch = static_cast<long long>(now_time);
     if (config_.check_updates && t > 60 && !check_job_.valid() && !install_job_.valid()

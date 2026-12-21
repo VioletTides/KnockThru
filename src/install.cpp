@@ -94,11 +94,32 @@ int install() {
     VrSession session(vr::VRApplication_Utility);
     register_app();
     check_app(vr::VRApplications()->SetApplicationAutoLaunch(kAppKey, true), "Turn on SteamVR autostart");
-    // SteamVR clears the old app's PID a few ms after the process exits. A launch
-    // before that fails with ApplicationAlreadyRunning.
-    for (int i = 0; i < 30 && vr::VRApplications()->GetApplicationProcessId(kAppKey) != 0; ++i)
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    check_app(vr::VRApplications()->LaunchDashboardOverlay(kAppKey), "Start KnockThru");
+    const auto launch = [] {
+        // SteamVR clears the old app's PID a few ms after the process exits. A launch
+        // before that fails with ApplicationAlreadyRunning.
+        for (int i = 0; i < 30 && vr::VRApplications()->GetApplicationProcessId(kAppKey) != 0; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        check_app(vr::VRApplications()->LaunchDashboardOverlay(kAppKey), "Start KnockThru");
+    };
+    launch();
+    // After an update, the new app deletes the old files once it has run a while.
+    const auto previous = previous_directory(install_directory());
+    if (fs::exists(previous)) {
+        log("Waiting up to " + std::to_string(kRollbackWaitSeconds) + " s for KnockThru " + kVersion + " to start");
+        for (int i = 0; i < kRollbackWaitSeconds * 10 && fs::exists(previous); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (fs::exists(previous)) {
+            log(std::string("KnockThru ") + kVersion + " did not start, so the version before goes back in");
+            stop_running_app();
+            restore_previous(install_directory());
+            auto state = load_state();
+            state.rolled_back_from = kVersion;
+            save_state(state);
+            launch();
+            std::cout << "KnockThru " << kVersion << " did not start. The version before is running again.\n";
+            return 1;
+        }
+    }
     std::cout << "KnockThru is running and starts with SteamVR. Knock twice to toggle passthrough.\n";
     return 0;
 }
