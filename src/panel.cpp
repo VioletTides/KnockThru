@@ -231,7 +231,7 @@ std::vector<Rect> Panel::list_card(const std::string& title, const std::vector<s
         out.push_back(item);
     }
     const float line = y + 72 + n * 76 + 8;
-    draw_.rounded_rect({x + 24, line, w - 48, 1.5f}, 0, kHairline);
+    draw_.rounded_rect({x + 24, line, w - 48, 1.5f}, 0, kDivider);
     const Rect cancel{x + 8, line + 9, w - 16, 68};
     if (hovered(cancel)) draw_.rounded_rect(cancel, kControlRadius, kSurfaceHover);
     draw_.text(bold_, "Cancel", x + kInset, cancel.y + cancel.h / 2, kBody, kText);
