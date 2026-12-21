@@ -152,7 +152,8 @@ SOFTWARE.
 These files are traced or rendered from Valve's Steam Frame CAD files
 (<https://gitlab.steamos.cloud/SteamHardware/SteamFrame>):
 
-- The logo: `images/logo.svg`, `images/logo-wordmark.svg`, and `images/social-preview.png`
+- The logo: `images/logo.svg`, `images/logo-wordmark.svg`, `images/logo-wordmark-santa.svg`, `images/social-preview.png`,
+  and `logo-wordmark.svg` on the `readme-logo` branch
 - The README drawings: `images/cad/`, `images/hero.gif`, `images/knock-kinds.gif`, `images/calibrate.gif`,
   `images/update.gif`, `images/report.gif`, and `images/dashboard.png`
 

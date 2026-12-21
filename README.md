@@ -1,4 +1,4 @@
-# <img src="images/logo-wordmark.svg" alt="KnockThru" width="400">
+# <img src="https://github.com/VioletTides/KnockThru/raw/readme-logo/logo-wordmark.svg" alt="KnockThru" width="400">
 
 [![ci](https://github.com/VioletTides/KnockThru/actions/workflows/ci.yml/badge.svg)](https://github.com/VioletTides/KnockThru/actions/workflows/ci.yml)
 [![downloads](https://img.shields.io/github/downloads/VioletTides/KnockThru/total)](https://github.com/VioletTides/KnockThru/releases)
@@ -263,14 +263,14 @@ The controller and headset sprites in `images/cad/` come from Valve's CAD files.
 python3 scripts/cad_sprites.py <CAD folder>
 ```
 
-Then trace them into `src/sprite_shapes.hpp`, and build the logo from those outlines. The logo script writes `src/logo_shapes.hpp`, `images/logo.svg`, `images/logo-wordmark.svg`, and `images/social-preview.png`. It needs numpy, opencv-python, fontTools, Pillow, and rsvg-convert.
+Then trace them into `src/sprite_shapes.hpp`, and build the logo from those outlines. The logo script writes `src/logo_shapes.hpp`, `images/logo.svg`, `images/logo-wordmark.svg`, `images/logo-wordmark-santa.svg`, and `images/social-preview.png`. It needs numpy, opencv-python, fontTools, Pillow, and rsvg-convert.
 
 ```sh
 python3 scripts/trace_sprites.py
 python3 scripts/logo.py
 ```
 
-From December 20 to January 1, the app puts a Santa hat on the logo. `python3 scripts/logo.py --santa` puts the same hat on the three images. On January 2, `.github/workflows/santa-off.yml` merges a waiting pull request that takes the hat off again.
+From December 20 to January 1, the app puts a Santa hat on the logo. On the same days, `.github/workflows/readme-logo.yml` shows the hat wordmark at the top of this README. The README loads the wordmark from the `readme-logo` branch, which the workflow updates each day.
 
 To replay the knock recording from a bug report, unzip the report and run this:
 
