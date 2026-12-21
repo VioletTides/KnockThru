@@ -54,6 +54,8 @@ private:
 class Canvas {
 public:
     Canvas(int width, int height);
+    // Takes RGBA pixels, row by row from the top. There must be width * height * 4 of them.
+    Canvas(int width, int height, std::vector<std::uint8_t> pixels);
 
     int width() const { return width_; }
     int height() const { return height_; }

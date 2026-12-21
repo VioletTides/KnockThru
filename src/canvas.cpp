@@ -81,6 +81,9 @@ Canvas::Canvas(int width, int height)
     : width_(width), height_(height), clip_x1_(width), clip_y1_(height),
       pixels_(static_cast<std::size_t>(width) * height * 4, 0) {}
 
+Canvas::Canvas(int width, int height, std::vector<std::uint8_t> pixels)
+    : width_(width), height_(height), clip_x1_(width), clip_y1_(height), pixels_(std::move(pixels)) {}
+
 void Canvas::clip(int x0, int y0, int x1, int y1) {
     clip_x0_ = std::clamp(x0, 0, width_);
     clip_y0_ = std::clamp(y0, 0, height_);

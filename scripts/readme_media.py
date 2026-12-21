@@ -393,39 +393,62 @@ def aurora_scene():
     return image.resize(SCENE, Image.LANCZOS)
 
 
-def room_scene():
-    """A living room as the Frame's passthrough shows it: gray, soft, and tinted blue.
+def lens_r2(w, h):
+    """Each pixel's squared distance from the centre, with half the width as 1."""
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    nx, ny = (x - w / 2) / (w / 2), (y - h / 2) / (w / 2)
+    return nx, ny, nx * nx + ny * ny
 
-    The photo is "Living room" by Jarosław Ceborski (CC0, Wikimedia Commons). The tint follows
-    SteamVR's monochrome passthrough: camera brightness times one tint color, at SteamVR's default
-    hue of 0.67. SteamVR's files do not give the tint's saturation, so 0.4 is a guess.
+
+def room_gray(size):
+    """The room photo as the Frame's cameras see it: grey, bent like a fisheye, dim, and flat.
+
+    The photo is "Living room" by Jarosław Ceborski (CC0, Wikimedia Commons). Levels run from 0 to 1.
     """
     photo = ImageOps.grayscale(Image.open(IMAGES / "photos" / "living-room.jpg"))
-    w, h = SCENE
+    w, h = size
     photo = ImageOps.fit(photo, (w, h), Image.LANCZOS, centering=(0.5, 0.6))
     gray = np.asarray(photo, dtype=np.float32) / 255
 
     # A slight fisheye bend, like the wide-angle cameras.
-    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    nx, ny = (x - w / 2) / (w / 2), (y - h / 2) / (w / 2)
-    r2 = nx * nx + ny * ny
+    nx, ny, r2 = lens_r2(w, h)
     bend = 1 - 0.06 * r2
     gray = gray[np.clip(h / 2 + ny * bend * w / 2, 0, h - 1).astype(int),
                 np.clip(w / 2 + nx * bend * w / 2, 0, w - 1).astype(int)]
 
-    # Dim, flat, soft, and darker at the edges, matched by eye to a stock passthrough frame.
-    gray = 0.10 + 0.62 * gray ** 1.15
-    soft = Image.fromarray((gray * 255).astype(np.uint8)).resize((w // 3, h // 3), Image.BILINEAR)
-    gray = np.asarray(soft.resize((w, h), Image.BICUBIC), dtype=np.float32) / 255
-    gray = np.clip(gray * (1 - 0.2 * np.clip(r2, 0, 1.5)), 0, 1)
+    # Dim and flat, matched by eye to a stock passthrough frame.
+    return 0.10 + 0.62 * gray ** 1.15
 
-    # Tint in linear light, scaled so the tint changes the hue but not the brightness.
+
+def darker_edges(gray):
+    """Darkens the edges of grey levels, as the cameras' lenses do."""
+    h, w = gray.shape
+    return np.clip(gray * (1 - 0.2 * np.clip(lens_r2(w, h)[2], 0, 1.5)), 0, 1)
+
+
+def passthrough_tint(gray):
+    """Grey levels from 0 to 1 as 8-bit RGB in SteamVR's monochrome passthrough tint.
+
+    The tint is camera brightness times one tint color, at SteamVR's default hue of 0.67. SteamVR's
+    files do not give the tint's saturation, so 0.4 is a guess. The tint changes the hue in linear
+    light but keeps the brightness.
+    """
     tint = np.array(colorsys.hsv_to_rgb(0.67, 0.4, 1.0))
     tint /= tint @ (0.2126, 0.7152, 0.0722)
     linear = np.where(gray <= 0.04045, gray / 12.92, ((gray + 0.055) / 1.055) ** 2.4)
     rgb = np.clip(linear[..., None] * tint, 0, 1)
     rgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * rgb ** (1 / 2.4) - 0.055)
-    return Image.fromarray((rgb * 255).round().astype(np.uint8))
+    return (rgb * 255).round().astype(np.uint8)
+
+
+def room_scene():
+    """A living room as the Frame's passthrough shows it: gray, soft, and tinted blue."""
+    w, h = SCENE
+    gray = room_gray(SCENE)
+    # Soft, from scaling down to a third and back up.
+    soft = Image.fromarray((gray * 255).astype(np.uint8)).resize((w // 3, h // 3), Image.BILINEAR)
+    gray = np.asarray(soft.resize((w, h), Image.BICUBIC), dtype=np.float32) / 255
+    return Image.fromarray(passthrough_tint(darker_edges(gray)))
 
 
 def hero():

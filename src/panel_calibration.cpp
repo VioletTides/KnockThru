@@ -1,12 +1,15 @@
 #include "panel.hpp"
 #include "panel_style.hpp"
 #include "calibrator.hpp"
+#include "room_photo.hpp"
 #include "sprite_shapes.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace knockthru {
 
@@ -236,23 +239,31 @@ Color room_grey(float level) {
     return {channel(kTint[0]), channel(kTint[1]), channel(kTint[2])};
 }
 
-// A living room in passthrough's grey-blue: a window with curtains, a picture, and a sofa.
+// The room photo from room_photo.hpp. Scaling it up three times softens it like the cameras do.
 Canvas room_view() {
-    Canvas view(kViewWidth, kViewHeight);
-    const float w = kViewWidth, h = kViewHeight, floor = 250;
-    fill(view, {0, 0, w, floor}, room_grey(0.36f));
-    fill(view, {0, floor, w, h - floor}, room_grey(0.27f));
-    fill(view, {0, floor - 6, w, 6}, room_grey(0.44f));
-    view.rounded_rect({36, 36, 140, 150}, 4, room_grey(0.30f)); // curtains
-    fill(view, {56, 44, 100, 134}, room_grey(0.68f)); // the window
-    fill(view, {104, 44, 4, 134}, room_grey(0.42f));
-    fill(view, {56, 108, 100, 4}, room_grey(0.42f));
-    view.rounded_rect({250, 60, 92, 66}, 3, room_grey(0.46f)); // the picture
-    view.rounded_rect({258, 68, 76, 50}, 2, room_grey(0.28f));
-    view.rounded_rect({214, 170, 196, 70}, 16, room_grey(0.22f)); // the sofa's back
-    view.rounded_rect({202, 214, 220, 46}, 12, room_grey(0.19f));
-    view.rounded_rect({226, 258, 8, 14}, 2, room_grey(0.14f));
-    view.rounded_rect({388, 258, 8, 14}, 2, room_grey(0.14f));
+    std::array<Color, 256> tint;
+    for (std::size_t i = 0; i < tint.size(); ++i) tint[i] = room_grey(static_cast<float>(i) / 255);
+    const auto level = [](int x, int y) {
+        return static_cast<float>(room::kLevels[std::clamp(y, 0, room::kHeight - 1) * room::kWidth
+            + std::clamp(x, 0, room::kWidth - 1)]);
+    };
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kViewWidth) * kViewHeight * 4);
+    auto* out = pixels.data();
+    for (int y = 0; y < kViewHeight; ++y) {
+        const float fy = (y + 0.5f) * room::kHeight / kViewHeight - 0.5f;
+        const int y0 = static_cast<int>(std::floor(fy));
+        const float wy = fy - y0;
+        for (int x = 0; x < kViewWidth; ++x, out += 4) {
+            const float fx = (x + 0.5f) * room::kWidth / kViewWidth - 0.5f;
+            const int x0 = static_cast<int>(std::floor(fx));
+            const float wx = fx - x0;
+            const float top = level(x0, y0) + (level(x0 + 1, y0) - level(x0, y0)) * wx;
+            const float bottom = level(x0, y0 + 1) + (level(x0 + 1, y0 + 1) - level(x0, y0 + 1)) * wx;
+            const Color c = tint[static_cast<std::size_t>(std::lround(top + (bottom - top) * wy))];
+            out[0] = c.r, out[1] = c.g, out[2] = c.b, out[3] = 255;
+        }
+    }
+    Canvas view(kViewWidth, kViewHeight, std::move(pixels));
     fit_to_card(view);
     return view;
 }
