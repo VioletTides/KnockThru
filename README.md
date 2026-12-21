@@ -270,6 +270,8 @@ python3 scripts/trace_sprites.py
 python3 scripts/logo.py
 ```
 
+From December 20 to January 1, the app puts a Santa hat on the logo. `python3 scripts/logo.py --santa` puts the same hat on the three images. On January 2, `.github/workflows/santa-off.yml` merges a waiting pull request that takes the hat off again.
+
 To replay the knock recording from a bug report, unzip the report and run this:
 
 ```sh

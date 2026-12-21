@@ -2,6 +2,7 @@
 
 The hat sits on the left controller's head, on the same 64 by 64 grid as logo_shapes.hpp.
 Run it after changing the numbers below: python3 scripts/hat_shapes.py
+scripts/logo.py --santa imports placed() to draw the same hat into the logo images.
 """
 import math
 from pathlib import Path
@@ -78,8 +79,13 @@ SHAPES = [
 ]
 
 
+def placed():
+    """Each shape's fill and its ring on the logo grid, in draw order."""
+    return [(fill, [place(x, y) for x, y in ring]) for fill, ring in SHAPES]
+
+
 def main():
-    rings = [[place(x, y) for x, y in ring] for _, ring in SHAPES]
+    rings = [ring for _, ring in placed()]
     # The gaps only clear, so the bounds cover the parts that show.
     shown = [ring for ring, (fill, _) in zip(rings, SHAPES) if fill != "Gap"]
     xs = [x for ring in shown for x, _ in ring]
@@ -120,4 +126,5 @@ inline constexpr float kPoints[] = {{
     print(f"Wrote {out}: x {min(xs):.2f} to {max(xs):.2f}, y {min(ys):.2f} to {max(ys):.2f}")
 
 
-main()
+if __name__ == "__main__":
+    main()
