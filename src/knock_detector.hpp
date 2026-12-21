@@ -81,6 +81,7 @@ struct KnockEvent {
     KnockKind kind;
     int count; // 2 or 3
     bool finger = false;
+    int source = -1; // the last knock's source, as in Knock
 };
 
 // How the detector judged one spike, for the debug view.
@@ -105,6 +106,8 @@ struct Candidate {
     double threshold; // m/s^2, the peak this kind needs
     double speed_30ms_before = 0, speed_30ms_after = 0; // m/s, of the knocking controller
     double before_limit = 0, after_limit = 0; // m/s, the speeds this kind allows
+    double course = 0, course_limit = 0; // m/s, finger knocks: the head's course change and finger_jolt
+    double spin = 0, spin_limit = 0; // rad/s^2, finger knocks: the rotation jolt and finger_spin
 };
 
 // Why a finished sequence did or did not act, in the order the detector checks.

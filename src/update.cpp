@@ -332,6 +332,7 @@ void replace_files(const fs::path& staging, const fs::path& install) {
         const auto target = install / file;
         return target.parent_path() / ("." + target.filename().string() + ".new");
     };
+    const auto previous = previous_directory(install);
     std::vector<fs::path> written;
     try {
         for (const auto& file : files) {
@@ -342,12 +343,38 @@ void replace_files(const fs::path& staging, const fs::path& install) {
             fs::copy_file(staging / file, temp, fs::copy_options::overwrite_existing);
             fs::permissions(temp, fs::status(staging / file).permissions());
         }
+        // A hard link keeps the old file without a copy. The rename below then only moves the name.
+        fs::remove_all(previous);
+        for (const auto& file : files) {
+            if (!fs::is_regular_file(install / file)) continue;
+            fs::create_directories((previous / file).parent_path());
+            std::error_code error;
+            fs::create_hard_link(install / file, previous / file, error);
+            if (error) fs::copy_file(install / file, previous / file);
+        }
     } catch (...) {
         std::error_code ignored;
         for (const auto& temp : written) fs::remove(temp, ignored);
+        fs::remove_all(previous, ignored);
         throw;
     }
     for (const auto& file : files) fs::rename(temporary(file), install / file);
+}
+
+fs::path previous_directory(const fs::path& install) { return install / ".previous"; }
+
+bool restore_previous(const fs::path& install) {
+    const auto previous = previous_directory(install);
+    if (!fs::is_directory(previous)) return false;
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::recursive_directory_iterator(previous))
+        if (entry.is_regular_file()) files.push_back(fs::relative(entry.path(), previous));
+    for (const auto& file : files) {
+        fs::create_directories((install / file).parent_path());
+        fs::rename(previous / file, install / file);
+    }
+    fs::remove_all(previous);
+    return true;
 }
 
 } // namespace knockthru

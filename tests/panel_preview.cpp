@@ -564,11 +564,12 @@ void knock_actions(const std::filesystem::path& out, PanelState state) {
     panel.click(kActions.first, kActions.second);
     shot(panel, state, 62, out / "actions-default.png", std::make_pair(1005.0f, 222.0f));
     panel.click(1005, 222); // Every knock, knock thrice
-    shot(panel, state, 62.6, out / "actions-list.png", std::make_pair(600.0f, 404.0f));
-    panel.click(600, 404); // Performance graph
+    shot(panel, state, 62.6, out / "actions-list.png", std::make_pair(600.0f, 290.0f));
+    panel.click(600, 290); // Performance graph
     state.knock_actions.set_all(3, KnockAction::PerfGraph);
     shot(panel, state, 63, out / "actions-changed.png");
     state.knock_actions.set(KnockKind::Headset, 2, KnockAction::None);
+    state.knock_actions.set(kRightHandRow, 2, KnockAction::Dashboard);
     shot(panel, state, 64, out / "actions-kinds-differ.png");
 }
 

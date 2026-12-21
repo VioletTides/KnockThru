@@ -11,6 +11,7 @@
 #include <map>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace knockthru {
 namespace {
@@ -113,20 +114,25 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             if (!value.is_boolean()) fail(key + " must be true or false");
             *flag->second = value.get<bool>();
         } else if (key == "knock_actions") {
-            // {"surface": {"2": "passthrough", "3": "perf_graph"}}. Missing ways and counts keep their
-            // default. Without a finger entry, finger knocks do what headset knocks do, as they did before
-            // they had their own row.
+            // {"surface": {"2": "passthrough", "3": "perf_graph"}}. Missing rows and counts keep their
+            // default. "surface" sets both hands, and surface_left or surface_right one. The keys come in
+            // sorted order, so a hand's own entry wins over "surface". Without a finger entry, finger knocks
+            // do what headset knocks do, as they did before they had their own row.
             const auto bad = [&] {
-                fail("knock_actions maps together, surface, headset, or finger to counts 2 and 3, each "
-                     "passthrough, style, perf_graph, or none");
+                fail("knock_actions maps together, surface, surface_left, surface_right, headset, or finger "
+                     "to "
+                     "counts 2 and 3, each passthrough, style, perf_graph, dashboard, recenter, peek, or "
+                     "none");
             };
             if (!value.is_object()) bad();
             config.knock_actions = {};
-            const int finger_way = way_of(KnockKind::Headset, true);
-            for (const auto& [way_name, counts] : value.items()) {
-                const auto kind = parse_knock_kind(way_name);
-                if ((!kind && way_name != "finger") || !counts.is_object()) bad();
-                const int way = kind ? way_of(*kind, false) : finger_way;
+            const int finger_row = action_row(KnockKind::Headset, true);
+            for (const auto& [row_name, counts] : value.items()) {
+                std::vector<int> rows;
+                if (row_name == "surface") rows = {kLeftHandRow, kRightHandRow};
+                for (int row = 0; row < kActionRows; ++row)
+                    if (row_name == kActionRowNames[row]) rows = {row};
+                if (rows.empty() || !counts.is_object()) bad();
                 for (const auto& [count_name, action_name] : counts.items()) {
                     const auto action = action_name.is_string()
                         ? parse_knock_action(action_name.get<std::string>())
@@ -135,17 +141,21 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
                     const bool known =
                         std::find(kKnockCounts.begin(), kKnockCounts.end(), count) != kKnockCounts.end();
                     if (!action || !known || count_name != std::to_string(count)) bad();
-                    config.knock_actions.set(way, count, *action);
+                    for (const int row : rows) config.knock_actions.set(row, count, *action);
                 }
             }
             if (!value.contains("finger"))
                 for (const int count : kKnockCounts)
                     config.knock_actions.set(
-                        finger_way, count, config.knock_actions.get(KnockKind::Headset, count));
+                        finger_row, count, config.knock_actions.get(KnockKind::Headset, count));
         } else if (key == "logo") {
             const auto logo = value.is_string() ? parse_logo(value.get<std::string>()) : std::nullopt;
             if (!logo) fail("logo must be auto, plain, or santa_hat");
             config.logo = *logo;
+        } else if (key == "peek_seconds") {
+            if (!value.is_number_integer() || value < 2 || value > 60)
+                fail("peek_seconds must be a whole number from 2 to 60");
+            config.peek_seconds = value.get<int>();
         } else if (key == "debug_port") {
             if (!value.is_number_integer() || value < 1 || value > 65535)
                 fail("debug_port must be a whole number from 1 to 65535");
@@ -259,11 +269,16 @@ void save_knock_actions(const KnockActions& actions) {
         update_user_config("knock_actions", nullptr);
         return;
     }
+    // Both hands on a surface save as one "surface" entry while they match, which older versions read.
+    bool hands_match = true;
+    for (const int count : kKnockCounts)
+        hands_match = hands_match && actions.get(kLeftHandRow, count) == actions.get(kRightHandRow, count);
     json table = json::object();
-    for (int way = 0; way < kWays; ++way) {
-        const char* name = way < 3 ? to_string(static_cast<KnockKind>(way)) : "finger";
+    for (int row = 0; row < kActionRows; ++row) {
+        if (hands_match && row == kRightHandRow) continue;
+        const char* name = hands_match && row == kLeftHandRow ? "surface" : kActionRowNames[row];
         for (const int count : kKnockCounts)
-            table[name][std::to_string(count)] = to_string(actions.get(way, count));
+            table[name][std::to_string(count)] = to_string(actions.get(row, count));
     }
     update_user_config("knock_actions", table);
 }
@@ -331,6 +346,7 @@ AppState load_state() {
         state.last_update_check = file.value("last_update_check", 0LL);
         state.knockthru_version = file.value("knockthru_version", "");
         state.running = file.value("running", false);
+        state.rolled_back_from = file.value("rolled_back_from", "");
     } catch (const std::exception&) {
         // A damaged state file only costs the remembered values.
     }
@@ -341,7 +357,8 @@ void save_state(const AppState& state) {
     write_json(user_directory() / "state.json",
         {{"steamvr_version", state.steamvr_version}, {"steamvr_since", state.steamvr_since},
             {"steamvr_previous", state.steamvr_previous}, {"last_update_check", state.last_update_check},
-            {"knockthru_version", state.knockthru_version}, {"running", state.running}});
+            {"knockthru_version", state.knockthru_version}, {"running", state.running},
+            {"rolled_back_from", state.rolled_back_from}});
 }
 
 std::string note_steamvr_version(AppState& state, const std::string& version, const std::string& today) {

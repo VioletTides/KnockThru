@@ -15,7 +15,7 @@ Read `docs/README.md` before you change knock detection, calibration, or how the
 - Panel frame time: `build/bin/panel_preview --bench`. Cross-compile it with Zig to time it on the Frame.
 - Slower pose rate trial: `KNOCKTHRU_TEST_DECIMATE=2 build/bin/detector_test` keeps every second sample.
 - Pose tests with nobody wearing the headset: `scripts/frame-awake.sh on` keeps the Frame awake and tracking for 1 hour. Run `scripts/frame-awake.sh off` when done.
-- Frame checks with nobody wearing the headset: `scripts/frame-check.sh passthrough` switches Room View and its style and reads each back. `cpu` measures the app with the panel closed and open, and `snap` copies a PNG of each sidebar page to `/tmp/knockthru-snaps`. `cpu` and `snap` need a `KNOCKTHRU_TEST_HOOK=1` build. SteamVR ignores Room View clicks while nobody wears the headset, so `passthrough` skips that part then.
+- Frame checks: `scripts/frame-check.sh MODE` runs one check over SSH, and the comment at its top lists the modes. `deploy` installs `build-arm64/bin` as the dev install. With nobody wearing the headset, `passthrough`, `cpu`, `snap`, `actions`, and `rollback` run on their own. `guided` asks the person wearing the headset for each kind of knock, checks the log, and asks about the new screens. All but `deploy` and `passthrough` need a `KNOCKTHRU_TEST_HOOK=1` build. SteamVR ignores Room View clicks while nobody wears the headset, so those steps skip then.
 
 CI runs the host build, `ctest`, and the Frame build on every pull request.
 

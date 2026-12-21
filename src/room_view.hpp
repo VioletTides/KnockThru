@@ -26,6 +26,9 @@ public:
     // Clicks the Room View button and returns the new state.
     bool toggle() const;
 
+    // Closes the SteamVR dashboard. OpenVR can open it, but has no call to close it.
+    void hide_dashboard() const;
+
     // Tints the white bar icon of `overlay_key` with its button's text color, grey when idle
     // and white on hover, like Steam's own icons. Lasts until the page reloads. `tint` false
     // removes it.

@@ -23,6 +23,7 @@ struct AppConfig {
     std::map<std::string, Source> detector_sources; // by detector key, such as "controller_peak"
     std::set<std::string> blocked_apps; // SteamVR app keys, like steam.app.620980
     int debug_port = 8080;
+    int peek_seconds = 10; // how long Peek keeps passthrough on
     bool paused = false;
     bool classic_bar_icon = false; // logo colors on the dashboard bar, untinted
     bool sounds = true;
@@ -44,6 +45,7 @@ struct AppState {
     long long last_update_check = 0; // Unix time, automatic checks only
     std::string knockthru_version;
     bool running = false; // true while the resident app runs. Still true at a start means the last run died
+    std::string rolled_back_from; // the version knockthru-ctl took out because it did not start
 };
 
 struct KindCalibration {

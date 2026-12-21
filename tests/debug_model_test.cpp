@@ -159,6 +159,31 @@ void feed_tests() {
     check(model.feed().back().verdict == "Not tracked" && model.feed().back().detail.empty(),
         "Untracked has no detail");
 
+    auto no_spin = finger;
+    no_spin.verdict = Verdict::NoSpin;
+    no_spin.spin_limit = 55;
+    no_spin.spin = 40;
+    no_spin.knock.t = 7;
+    model.add_candidate(no_spin);
+    check(model.feed().back().t != 7, "a finger spike under 75% of finger_spin is skipped");
+    no_spin.spin = 42;
+    model.add_candidate(no_spin);
+    check(model.feed().back().verdict == "No rotation jolt"
+            && model.feed().back().detail == "42 rad/s² jolt (min 55)",
+        "a finger spike near finger_spin reads No rotation jolt");
+    auto off_course = finger;
+    off_course.verdict = Verdict::MovingHead;
+    off_course.course_limit = 0.1;
+    off_course.course = 0.3;
+    off_course.knock.t = 8;
+    model.add_candidate(off_course);
+    check(model.feed().back().t != 8, "a head turn far off course is skipped");
+    off_course.course = 0.12;
+    model.add_candidate(off_course);
+    check(model.feed().back().verdict == "Head changed course"
+            && model.feed().back().detail == "0.12 m/s off course (max 0.10)",
+        "a finger spike just off course reads Head changed course");
+
     for (const auto verdict : {Verdict::Counted, Verdict::Bounce, Verdict::Rebound})
         model.add_candidate(spike(verdict, 80, static_cast<int>(Device::Right), 99));
     check(model.feed().back().t != 99, "Counted, Bounce, and Rebound spikes stay out of the feed");

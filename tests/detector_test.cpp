@@ -66,6 +66,9 @@ void synthetic_tests() {
     auto events = synthetic({1.0, 1.25});
     check(events.size() == 1 && events[0].count == 2 && events[0].kind == KnockKind::Surface,
         "two knocks 250 ms apart are a surface double");
+    check(!events.empty() && events[0].source == static_cast<int>(Device::Right)
+            && action_row(events[0].kind, events[0].finger, events[0].source) == kRightHandRow,
+        "a surface double names the hand that knocked, and picks that hand's action row");
 
     events = synthetic({1.0, 1.25, 1.5});
     check(events.size() == 1 && events[0].count == 3, "three knocks are a triple");

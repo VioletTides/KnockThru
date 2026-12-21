@@ -13,6 +13,8 @@ Knock twice to turn on passthrough and see your room without taking off your Ste
 
 - **Finger knocks**: knock twice on the side of the headset with a finger or your knuckles, no controller needed. Turn on **Finger on the headset** in [Knocks](#the-dashboard-tab).
 - **A new KnockThru tab**: a sidebar like Steam's settings, and shaded drawings of the controllers and headset made from Valve's CAD files
+- **More knock actions**: open or close the dashboard, recenter, or peek at the room for 10 s. Each hand can knock on a surface for a different action. See [How to knock](#how-to-knock).
+- **Safer updates**: if a new version does not start, KnockThru goes back to the version you had
 - **Less CPU**: with the KnockThru tab open, KnockThru uses 4 to 7 times less CPU. See [How well it works](#how-well-it-works).
 
 ## Install
@@ -79,7 +81,7 @@ Pause for a moment, then knock at a steady pace. After your last knock, KnockThr
 | Thrice | The style switches between translucent and opaque. If passthrough is off, it stays off and opens in the new style next time | Two buzzes |
 | Four or more times, or mixed kinds | Nothing | Nothing |
 
-Those are the defaults. To change what knocking twice or thrice does, open **Actions** in the KnockThru tab and press a cell. The choices are: switch passthrough, switch the style, show or hide SteamVR's performance graph, or do nothing. The **Every knock** row sets every kind of knock at once, and the rows under it set one kind each.
+Those are the defaults. To change what knocking twice or thrice does, open **Actions** in the KnockThru tab and press a cell. The choices are: switch passthrough, switch the style, show or hide SteamVR's performance graph, open or close the dashboard, recenter, peek, or do nothing. Recenter makes the spot where you stand and the way you face the new centre. Peek turns passthrough on for 10 s, and any knock ends it early. The **Every knock** row sets every kind of knock at once, and the rows under it set one kind each. Knocks on a surface have a row for each hand.
 
 You also hear a click. Steam clicks when passthrough turns on or off, and KnockThru clicks when the style or the performance graph switches. To turn off KnockThru's click, use **Sounds** in General.
 
@@ -118,12 +120,13 @@ KnockThru checks GitHub for a new release once a day. When one is out, a yellow 
 2. Press **Restart**. KnockThru starts the new version.
 3. A card says which version you have now and what changed. If you skipped versions, press **What's new** to see each one in Updates. Press **OK** to close the card.
 
-If the install or the restart fails, a card gives the reason. To check right away, press **Check for updates** in Updates. Updating through FrameDrop works too.
+If the install or the restart fails, a card gives the reason. If the new version does not start, KnockThru goes back to the version you had and says so. To check right away, press **Check for updates** in Updates. Updating through FrameDrop works too.
 
 ## Something not working?
 
 - **Soft knocks don't register**: [Calibrate](#calibrate) that knock kind
 - **Three buzzes after a knock**: KnockThru heard you but could not change passthrough. One cause is that **CEF Remote Debugging** is off. Turn it back on in the Frame's Developer settings. The dashboard tab also shows the reason.
+- **One knock on the headset does two things**: another app, such as [frame-aux-shortcuts](https://github.com/sasaken1102r/frame-aux-shortcuts), also acts on knocks on the headset. Turn off headset knocks in one of the two apps.
 - **Knocks do nothing in one game**: check the **Knocks in** switch for that game in the dashboard tab
 - **Passthrough says "A Steam update moved the Room View button"**: KnockThru presses that button through Steam's own dashboard, so a Steam update can break it. Install the KnockThru [update](#updates) that fixes it. If none is out yet, report it.
 - **Anything else**: [report it](#report-a-problem) from the headset

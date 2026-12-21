@@ -94,11 +94,42 @@ int install() {
     VrSession session(vr::VRApplication_Utility);
     register_app();
     check_app(vr::VRApplications()->SetApplicationAutoLaunch(kAppKey, true), "Turn on SteamVR autostart");
-    // SteamVR clears the old app's PID a few ms after the process exits. A launch
-    // before that fails with ApplicationAlreadyRunning.
-    for (int i = 0; i < 30 && vr::VRApplications()->GetApplicationProcessId(kAppKey) != 0; ++i)
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    check_app(vr::VRApplications()->LaunchDashboardOverlay(kAppKey), "Start KnockThru");
+    const auto launch = [] {
+        // SteamVR clears the old app's PID a few ms after the process exits. A launch
+        // before that fails with ApplicationAlreadyRunning.
+        for (int i = 0; i < 30 && vr::VRApplications()->GetApplicationProcessId(kAppKey) != 0; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        auto error = vr::VRApplications()->LaunchDashboardOverlay(kAppKey);
+        if (error == vr::VRApplicationError_ApplicationAlreadyRunning) {
+            // SteamVR keeps an app that quit before it connected marked as running. A new register clears it.
+            vr::VRApplications()->RemoveApplicationManifest(manifest_path().string().c_str());
+            register_app();
+            check_app(
+                vr::VRApplications()->SetApplicationAutoLaunch(kAppKey, true), "Turn on SteamVR autostart");
+            error = vr::VRApplications()->LaunchDashboardOverlay(kAppKey);
+        }
+        check_app(error, "Start KnockThru");
+    };
+    launch();
+    // After an update, the new app deletes the old files once it has run a while.
+    const auto previous = previous_directory(install_directory());
+    if (fs::exists(previous)) {
+        log("Waiting up to " + std::to_string(kRollbackWaitSeconds) + " s for KnockThru " + kVersion
+            + " to start");
+        for (int i = 0; i < kRollbackWaitSeconds * 10 && fs::exists(previous); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (fs::exists(previous)) {
+            log(std::string("KnockThru ") + kVersion + " did not start, so the version before goes back in");
+            stop_running_app();
+            restore_previous(install_directory());
+            auto state = load_state();
+            state.rolled_back_from = kVersion;
+            save_state(state);
+            launch();
+            std::cout << "KnockThru " << kVersion << " did not start. The version before is running again.\n";
+            return 1;
+        }
+    }
     std::cout << "KnockThru is running and starts with SteamVR. Knock twice to toggle passthrough.\n";
     return 0;
 }
@@ -142,8 +173,11 @@ int update() {
     }
     std::cout << "Installing KnockThru " << release.version << " from " << release.url << "\n";
     install_release(release, install_directory(), work);
-    // The new files are in place. install() restarts the resident app from them.
-    return install();
+    // The new knockthru-ctl restarts the app, so a rollback names the version that failed, not this one.
+    const auto ctl = (install_directory() / "knockthru-ctl").string();
+    char* argv[] = {const_cast<char*>(ctl.c_str()), const_cast<char*>("--install"), nullptr};
+    ::execv(argv[0], argv);
+    throw std::runtime_error("Cannot start " + ctl);
 }
 
 } // namespace knockthru

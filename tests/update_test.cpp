@@ -325,6 +325,10 @@ int main() {
     check((fs::status(install / "knockthru").permissions() & fs::perms::owner_exec) != fs::perms::none,
         "replace_files keeps the executable bit");
     check(!fs::exists(install / ".knockthru.new"), "replace_files leaves no temporary files");
+    const auto previous = previous_directory(install);
+    check(read(previous / "knockthru") == "old binary", "replace_files keeps the program it replaced");
+    check(!fs::exists(previous / "knockthru-ctl") && !fs::exists(previous / "calibration-notes.txt"),
+        "replace_files keeps only files it replaced");
 
     write(staging / "knockthru-ctl", "different");
     check(expect_throw([&] { replace_files(staging, install); }),
@@ -358,6 +362,14 @@ int main() {
         check(read(install / "knockthru") == "newer binary", "install_release installs a matching ZIP");
         check(progress == 1, "install_release reports progress up to 1");
         check(!fs::exists(root / "work"), "install_release deletes its download");
+
+        // Rollback: the files the last install replaced go back, and files it added stay.
+        check(restore_previous(install), "restore_previous restores after an install");
+        check(read(install / "knockthru") == "new binary" && read(install / "knockthru-ctl") == "new binary",
+            "restore_previous puts back both programs");
+        check(read(install / "fonts" / "a.ttf") == "new font", "restore_previous puts back other files");
+        check(!fs::exists(previous), "restore_previous deletes the kept files");
+        check(!restore_previous(install), "restore_previous does nothing with no kept files");
     }
 
     fs::remove_all(root);

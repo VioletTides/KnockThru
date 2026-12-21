@@ -55,6 +55,7 @@ namespace fs = std::filesystem;
 struct RoomViewResult {
     bool on;
     std::string message; // empty for a plain read
+    bool changed = true; // false when a switch found Room View already as asked
 };
 
 // What handle_knocks did with the sequence the detector just finished, for the debug view.
@@ -112,7 +113,7 @@ private:
 
     bool slow_check(double t); // false when the app should exit
     void handle_click(const PanelClick& click, double t);
-    void set_knock_action(int way, int count, KnockAction action);
+    void set_knock_action(int row, int count, KnockAction action);
     void toggle_kind(KnockKind kind);
     void toggle_finger();
     void toggle_blocked_app();
@@ -156,7 +157,8 @@ private:
     void start_tour();
     void read_room_view();
     void read_opaque();
-    bool toggle_room_view(const std::string& why);
+    // With `to`, switches only if Room View is not already `to`.
+    bool toggle_room_view(const std::string& why, std::optional<bool> to = std::nullopt);
     bool toggle_setting(KnockAction action, const std::string& why);
     bool run_action(KnockAction action, const KnockEvent& event, const std::string& why, double t);
     bool save(const std::function<void()>& write, bool keep = true);
@@ -198,6 +200,9 @@ private:
     bool room_view_failed_ = false;
     bool dashboard_changed_ = false; // the button went missing and the log says so
     std::future<void> tint_job_;
+    std::future<void> hide_dashboard_job_;
+    bool update_kept_ = false; // the files an update replaced are gone, so no rollback
+    std::optional<double> peek_end_; // clock time the running peek turns passthrough off
 
     std::atomic<bool> cancel_downloads_{false};
     std::atomic<float> install_progress_{0}; // 0 to 1, from the install job
@@ -283,6 +288,14 @@ App::App() {
         state_.update_notice =
             UpdateNotice{false, std::string("You now have version ") + kVersion + "." + had};
         state_.whats_new = notes_between(state_.release_notes, *updated_from_, kVersion);
+    }
+    if (!app_state_.rolled_back_from.empty()) {
+        state_.update_notice = UpdateNotice{true,
+            "Version " + app_state_.rolled_back_from + " did not start, so you are back on version "
+                + kVersion + "."};
+        log("Back on " + std::string(kVersion) + " after " + app_state_.rolled_back_from + " did not start");
+        app_state_.rolled_back_from.clear();
+        save_app_state();
     }
 }
 
@@ -398,6 +411,10 @@ void App::run() {
         if (recording_) record_knocks(t, knocks, knock_event);
         feed_debug(handle_knocks(t, knocks, knock_event));
         collect_jobs(t);
+        // A knock during a peek moves its end to now, in handle_knocks. Waits out a switch still running.
+        if (peek_end_ && t >= *peek_end_ && !(room_view_job_.valid() && room_view_job_toggles_)
+            && toggle_room_view(", the peek ended", false))
+            peek_end_.reset();
         update_debug(t);
         draw_panel(t);
         haptics_.update(t);
@@ -436,6 +453,12 @@ bool App::slow_check(double t) {
     state_.app_name = app_name(state_.app_key);
     const std::time_t now_time = std::time(nullptr);
     santa_day_ = santa_hat_day(*std::localtime(&now_time));
+    if (!update_kept_ && t > kKeepUpdateSeconds) {
+        update_kept_ = true;
+        std::error_code ignored;
+        if (fs::remove_all(previous_directory(install_directory()), ignored) > 0)
+            log("Keeping the update: KnockThru " + std::string(kVersion) + " is running");
+    }
     // The daily check waits a minute after start, for the Wi-Fi. It fails quietly.
     const auto now_epoch = static_cast<long long>(now_time);
     if (config_.check_updates && t > 60 && !check_job_.valid() && !install_job_.valid()
@@ -488,7 +511,7 @@ void App::handle_click(const PanelClick& click, double t) {
     case PanelCommand::Sounds:
         if (save([&] { save_sounds(!config_.sounds); })) show(config_.sounds ? "Sounds on" : "Sounds off");
         break;
-    case PanelCommand::SetKnockAction: set_knock_action(click.way, click.count, click.action); break;
+    case PanelCommand::SetKnockAction: set_knock_action(click.row, click.count, click.action); break;
     case PanelCommand::SetLogo:
         if (save([&] { save_logo(click.logo); })) show(std::string("Logo: ") + logo_name(click.logo));
         break;
@@ -542,13 +565,13 @@ void App::handle_click(const PanelClick& click, double t) {
     }
 }
 
-// `way` is a way_of value, or -1 for every way.
-void App::set_knock_action(int way, int count, KnockAction action) {
+// `row` is an action_row value, or -1 for every row.
+void App::set_knock_action(int row, int count, KnockAction action) {
     auto actions = config_.knock_actions;
-    if (way < 0)
+    if (row < 0)
         actions.set_all(count, action);
     else
-        actions.set(way, count, action);
+        actions.set(row, count, action);
     if (save([&] { save_knock_actions(actions); }))
         show(std::string("Knocking ") + count_word(count) + ": " + to_string(action));
 }
@@ -830,9 +853,16 @@ Handled App::handle_knocks(
         log("Ignored" + what + ": knocks are off in " + state_.app_key);
         return {SetOutcome::Blocked};
     }
+    if (peek_end_) {
+        log("Ending the peek" + what);
+        peek_end_ = t;
+        haptics_.buzz(event->count - 1, t);
+        return {SetOutcome::Ran, KnockAction::Peek};
+    }
     // The tour teaches the default actions, whatever `knock_actions` says.
-    const auto action = practicing ? KnockActions::default_for(event->count)
-                                   : config_.knock_actions.get(event->kind, event->count, event->finger);
+    const auto action = practicing
+        ? KnockActions::default_for(event->count)
+        : config_.knock_actions.get(event->kind, event->count, event->finger, event->source);
     const bool ran = run_action(action, *event, what, t);
     if (action == KnockAction::None) return {SetOutcome::NoAction, action};
     return {ran ? SetOutcome::Ran : SetOutcome::Failed, action};
@@ -863,6 +893,8 @@ void App::collect_jobs(double t) {
             const auto result = room_view_job_.get();
             if (state_.room_view != result.on && panel_) panel_->invalidate();
             state_.room_view = result.on;
+            // A peek that found passthrough already on leaves it on.
+            if (!result.changed) peek_end_.reset();
             state_.room_view_error.clear();
             room_view_failed_ = false;
             dashboard_changed_ = false;
@@ -879,6 +911,7 @@ void App::collect_jobs(double t) {
             if (toggled) {
                 show("Passthrough not changed: Room View button not found", true);
                 haptics_.buzz(3, t);
+                peek_end_.reset(); // a peek that did not start has nothing to end
             }
         } catch (const std::exception& error) {
             room_view_failed_ = true;
@@ -891,7 +924,17 @@ void App::collect_jobs(double t) {
             if (toggled) {
                 show("Passthrough not changed: " + reason, true);
                 haptics_.buzz(3, t);
+                peek_end_.reset();
             }
+        }
+    }
+
+    if (ready(hide_dashboard_job_)) {
+        try {
+            hide_dashboard_job_.get();
+        } catch (const std::exception& error) {
+            show(std::string("Dashboard not closed: ") + error.what(), true);
+            haptics_.buzz(3, t);
         }
     }
 
@@ -967,6 +1010,7 @@ void App::draw_panel(double t) {
     state_.paused = config_.paused;
     state_.sounds = config_.sounds;
     state_.knock_actions = config_.knock_actions;
+    state_.peek_seconds = config_.peek_seconds;
     state_.tour = tour_;
     state_.logo = config_.logo;
     state_.santa_day = santa_day_;
@@ -1118,11 +1162,12 @@ void App::replay_poses(double t) {
 //   action KIND COUNT        a double (2) or triple (3) knock
 //   snapshot PATH            saves the panel as a PNG
 //   replay PATH FROM TO      plays seconds FROM to TO of a .csv.gz knock recording in place of the live poses
-// KIND is together, surface, headset, or finger. The sidebar items are at x 148: `click 148 Y` with Y 158
-// (Home), 250 (Knocks), 326 (Actions), 418 (General), 494 (Updates), or 586 (Advanced). On the Advanced
-// warning, `click 900 441` flips "Don't remind me" and `click 812 551` opens. `click X 68` then picks a tab,
-// with X 780 (Live), 932 (Tuning), or 1084 (Status). Reopens the file for each read, because glibc keeps a
-// stream at end of file once it got there, so an open stream never sees lines added later.
+// KIND is together, surface, headset, or finger. For `action`, surface_right is a right hand surface knock.
+// The sidebar items are at x 148: `click 148 Y` with Y 158 (Home), 250 (Knocks), 326 (Actions), 418
+// (General), 494 (Updates), or 586 (Advanced). On the Advanced warning, `click 900 441` flips "Don't remind
+// me" and `click 812 551` opens. `click X 68` then picks a tab, with X 780 (Live), 932 (Tuning), or 1084
+// (Status). Reopens the file for each read, because glibc keeps a stream at end of file once it got there, so
+// an open stream never sees lines added later.
 void App::run_test_commands(double t, std::deque<Knock>& knocks, std::optional<KnockEvent>& event) {
     std::error_code error;
     const auto size = fs::file_size(test_commands_, error);
@@ -1195,8 +1240,9 @@ void App::run_test_command(
             int count = 0;
             if (!(in >> name >> count) || (count != 2 && count != 3))
                 throw std::runtime_error("action needs KIND 2 or 3");
-            const auto [kind, finger] = kind_of(name);
-            event = KnockEvent{t, kind, count, finger};
+            const bool right = name == "surface_right";
+            const auto [kind, finger] = kind_of(right ? "surface" : name);
+            event = KnockEvent{t, kind, count, finger, right ? static_cast<int>(Device::Right) : -1};
         } else if (verb == "replay") {
             std::string path;
             double from = 0, to = 0;
@@ -1336,7 +1382,7 @@ void App::read_opaque() {
     }
 }
 
-bool App::toggle_room_view(const std::string& why) {
+bool App::toggle_room_view(const std::string& why, std::optional<bool> to) {
     if (room_view_job_.valid() && room_view_job_toggles_) {
         log("Ignored" + why + ": passthrough is still switching");
         return false;
@@ -1345,7 +1391,10 @@ bool App::toggle_room_view(const std::string& why) {
     const RoomView room_view(config_.debug_port);
     room_view_job_toggles_ = true;
     room_view_started_ = clock_.now();
-    room_view_job_ = std::async(std::launch::async, [room_view, why] {
+    room_view_job_ = std::async(std::launch::async, [room_view, why, to] {
+        if (to && room_view.active() == *to)
+            return RoomViewResult{
+                *to, std::string("Passthrough already ") + (*to ? "on" : "off") + why, false};
         const bool on = room_view.toggle();
         return RoomViewResult{on, std::string("Passthrough ") + (on ? "on" : "off") + why};
     });
@@ -1378,6 +1427,35 @@ bool App::run_action(KnockAction action, const KnockEvent& event, const std::str
         if (changed) tick_tour();
         return changed;
     }
+    case KnockAction::Dashboard:
+        if (!vr::VROverlay()->IsDashboardVisible()) {
+            vr::VROverlay()->ShowDashboard("valve.steam.gamepadui.main"); // Steam's own tab
+            show("Dashboard open" + why);
+        } else if (hide_dashboard_job_.valid()) {
+            log("Ignored" + why + ": the dashboard is still closing");
+            return false;
+        } else {
+            const RoomView bar(config_.debug_port);
+            hide_dashboard_job_ = std::async(std::launch::async, [bar] { bar.hide_dashboard(); });
+            show("Dashboard closed" + why);
+        }
+        haptics_.buzz(buzzes, t);
+        return true;
+    case KnockAction::Recenter:
+        vr::VRChaperone()->ResetZeroPose(vr::TrackingUniverseStanding);
+        show("Recentered" + why);
+        haptics_.buzz(buzzes, t);
+        return true;
+    case KnockAction::Peek:
+        if (state_.room_view == true) {
+            log("Ignored" + why + ": passthrough is already on");
+            haptics_.buzz(3, t);
+            return false;
+        }
+        if (!toggle_room_view(why, true)) return false;
+        peek_end_ = t + config_.peek_seconds;
+        haptics_.buzz(buzzes, t);
+        return true;
     case KnockAction::None: log("Ignored" + why + ": Knock actions says do nothing"); return false;
     }
     return false;
@@ -1456,6 +1534,14 @@ std::string App::room_view_text() const {
 int run_app() {
     open_log();
     log(std::string("KnockThru ") + kVersion + " starting");
+#ifdef KNOCKTHRU_TEST_HOOK
+    // The version named in this file stops at start, so scripts/frame-check.sh can test the update rollback.
+    if (std::string version;
+        std::ifstream(user_directory() / "test-fail-start") >> version && version == kVersion) {
+        log("Test: stopping at start, as test-fail-start asks");
+        return 1;
+    }
+#endif
     VrSession session(vr::VRApplication_Overlay, true);
     log("SteamVR " + steamvr_version());
     App().run();

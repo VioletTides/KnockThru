@@ -93,6 +93,10 @@ inline constexpr const char* kWayNames[4] = {
 inline constexpr const char* kWayHow[4] = {"Knock the controllers together",
     "Knock one controller on a surface, like your leg", "Knock on the side of the headset with a controller",
     "Knock on the side with a finger or knuckle"};
+// The two surface rows on Actions, left first: the hand under the row's name, and the row in a list title,
+// where the way's name and the hand together do not fit.
+inline constexpr const char* kHandNames[2] = {"Left hand", "Right hand"};
+inline constexpr const char* kHandTitles[2] = {"Left hand on a surface", "Right hand on a surface"};
 // Each way's name to use inside a sentence, as in "That looked like a controller on a surface".
 inline constexpr const char* kWayPhrases[4] = {"controllers together", "a controller on a surface",
     "a controller on the headset", "a finger on the headset"};

@@ -11,11 +11,14 @@ using namespace panel_style;
 namespace {
 
 // The names the action lists show.
-const char* action_name(KnockAction action) {
+std::string action_name(KnockAction action, const PanelState& state) {
     switch (action) {
     case KnockAction::Passthrough: return "Passthrough on or off";
     case KnockAction::Style: return "Translucent or opaque";
     case KnockAction::PerfGraph: return "Performance graph";
+    case KnockAction::Dashboard: return "Dashboard";
+    case KnockAction::Recenter: return "Recenter";
+    case KnockAction::Peek: return "Peek for " + std::to_string(state.peek_seconds) + " s";
     case KnockAction::None: return "Do nothing";
     }
     return "";
@@ -253,8 +256,8 @@ void Panel::knocks_page(const PanelState& state) {
         header_note("KnockThru is off. Turn it on in Home", kDim);
 }
 
-// What each way does on a knock twice and on a knock thrice. A press on a cell opens its list. Every knock
-// sets all ways at once, and says Mixed while they differ.
+// What each action row does on a knock twice and on a knock thrice. A press on a cell opens its list. Every
+// knock sets all rows at once, and says Mixed while they differ.
 void Panel::actions_page(const PanelState& state) {
     page_title("Actions");
     const float cells[2] = {kPage + kPageWidth - kInset - 2 * kPickerWidth - kControlGap,
@@ -265,49 +268,58 @@ void Panel::actions_page(const PanelState& state) {
         for (int i = 0; i < count; ++i) draw_.circle(x + 6 + i * 18, cy, 6, kText);
         draw_.text(bold_, std::string("Knock ") + count_word(count), x + count * 18 + 8, cy, kBody, kText);
     }
-    const auto row = [&](int way, float y) {
+    const auto row = [&](int action_row, float y) {
+        const int way = action_row < 0 ? -1 : way_of_row(action_row);
         const bool on = way < 0 || state.way_on(way);
         field({kPage, y, kPageWidth, kRowHeight}, kSurface);
-        // A way that is off is dim, and says where to turn it on.
+        // A surface row names its hand. A way that is off is dim, and says where to turn it on.
+        const bool hand = action_row == kLeftHandRow || action_row == kRightHandRow;
+        std::string detail = hand ? kHandNames[action_row - kLeftHandRow] : "";
+        if (!on) detail = hand ? detail + ", off in Knocks" : "Off in Knocks";
         const std::string name = way < 0 ? "Every knock" : kWayNames[way];
-        row_text({kPage, y, kPageWidth, kRowHeight}, name, on ? "" : "Off in Knocks", on ? kText : kDim);
+        row_text({kPage, y, kPageWidth, kRowHeight}, name, detail, on ? kText : kDim);
         for (std::size_t c = 0; c < kKnockCounts.size(); ++c) {
             const int count = kKnockCounts[c];
-            const auto action = way < 0 ? state.knock_actions.shared(count)
-                                        : std::optional(state.knock_actions.get(way, count));
+            const auto action = action_row < 0 ? state.knock_actions.shared(count)
+                                               : std::optional(state.knock_actions.get(action_row, count));
             const Rect cell{cells[c], y + (kRowHeight - kButtonHeight) / 2, kPickerWidth, kButtonHeight};
-            picker(cell, action ? action_name(*action) : "Mixed", !action || !on);
+            picker(cell, action ? action_name(*action, state) : "Mixed", !action || !on);
             targets_.push_back({cell, std::nullopt, Screen::ActionList});
-            targets_.back().cell = std::make_pair(way, count);
+            targets_.back().cell = std::make_pair(action_row, count);
         }
     };
-    const float first = kTop + 52;
+    // Every knock, then a group gap, then the action rows, ending at kBottom.
+    const float rows_height = kActionRows * kRowHeight + (kActionRows - 1) * kRowGap;
+    const float first = kBottom - rows_height - kGroupGap - kRowHeight;
     row(-1, first);
-    for (int way = 0; way < kWays; ++way)
-        row(way, first + kRowHeight + kGroupGap + way * (kRowHeight + kRowGap));
+    for (int action_row = 0; action_row < kActionRows; ++action_row)
+        row(action_row, first + kRowHeight + kGroupGap + action_row * (kRowHeight + kRowGap));
     if (state.message_is_error) page_message(state);
 }
 
 // The list an Actions cell opens. A press sets that cell's way, or every way, and closes the list.
 void Panel::action_list(const PanelState& state) {
-    const auto current = list_way_ < 0 ? state.knock_actions.shared(list_count_)
-                                       : std::optional(state.knock_actions.get(list_way_, list_count_));
+    const auto current = list_row_ < 0 ? state.knock_actions.shared(list_count_)
+                                       : std::optional(state.knock_actions.get(list_row_, list_count_));
     std::vector<std::string> names;
     std::optional<int> selected, fallback;
     for (std::size_t i = 0; i < kKnockActionList.size(); ++i) {
         const auto action = kKnockActionList[i];
-        names.push_back(action_name(action));
+        names.push_back(action_name(action, state));
         if (current == action) selected = static_cast<int>(i);
         if (action == KnockActions::default_for(list_count_)) fallback = static_cast<int>(i);
     }
     // The title names the row the list opened from.
-    const std::string title =
-        std::string(list_way_ < 0 ? "Every knock, " : kWayNames[list_way_] + std::string(", knock "))
-        + count_word(list_count_);
+    std::string row_name = "Every knock";
+    if (list_row_ == kLeftHandRow || list_row_ == kRightHandRow)
+        row_name = kHandTitles[list_row_ - kLeftHandRow];
+    else if (list_row_ >= 0)
+        row_name = kWayNames[way_of_row(list_row_)];
+    const std::string title = row_name + (list_row_ < 0 ? ", " : ", knock ") + count_word(list_count_);
     const auto items = list_card(title, names, selected, fallback, Screen::Actions);
     for (std::size_t i = 0; i < items.size(); ++i) {
         PanelClick click{PanelCommand::SetKnockAction};
-        click.way = list_way_;
+        click.row = list_row_;
         click.count = list_count_;
         click.action = kKnockActionList[i];
         targets_.push_back({items[i], click, Screen::Actions});
