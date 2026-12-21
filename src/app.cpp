@@ -104,6 +104,11 @@ private:
     using Step = TourView::Step;
     using UpdateStatus = UpdateView::Status;
 
+    void poll_vr_events();
+    void poll_panel(double t);
+    void choose_finger_reads(double t);
+    bool feed_samples();
+    int loop_step(double t, bool controllers) const;
     bool slow_check(double t); // false when the app should exit
     void handle_click(const PanelClick& click, double t);
     void set_knock_action(int row, int count, KnockAction action);
@@ -309,65 +314,15 @@ void App::run() {
     log("Ready." + actions);
     while (!stopping) {
         const double t = clock_.now();
-        vr::VREvent_t event{};
-        while (vr::VRSystem()->PollNextEvent(&event, sizeof event)) {
-            if (event.eventType == vr::VREvent_Quit) {
-                vr::VRSystem()->AcknowledgeQuit_Exiting();
-                stopping = 1;
-            }
-        }
+        poll_vr_events();
         if (t >= next_slow_check_ && !slow_check(t)) break;
-        if (panel_) {
-            bool shown = false;
-            for (const auto& click : panel_->poll(shown, t)) handle_click(click, t);
-            if (shown) {
-                if (!config_.tour_done && !tour_ && !calibrator_) {
-                    log("Starting the first-run tour");
-                    start_tour();
-                }
-                prepare_click();
-                read_room_view();
-                read_opaque();
-            }
-        }
-
-        // A knock recording for a report, calibration, and the tour's practice act while paused, so they read
-        // too. Only a tour the panel shows, as practice needs, so one left open doesn't keep reads going.
-        const bool guided = recording_ || calibrator_ || (tour_ && panel_ && panel_->visible());
-        const auto& detector = detector_.config();
-        const bool finger = detector.finger;
-        // A blocked game ignores every knock, so it needs no fast reads either.
-        const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
-        // Nobody knocks on a headset that is off, so finger reads stop while HeadsetIdle says it is idle. In
-        // use is openvr.h's definition, and an unknown level counts as in use. SteamVR is asked at most every
-        // 90 ms, so a 100 ms loop step that wakes a little early still asks every pass.
-        if (!finger)
-            idle_ = false;
-        else if (t >= next_activity_check_) {
-            const auto activity =
-                vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
-            const bool idle_level = activity != vr::k_EDeviceActivityLevel_Unknown
-                && activity != vr::k_EDeviceActivityLevel_UserInteraction
-                && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
-            const bool idle = headset_idle_.update(t, idle_level);
-            if (idle != idle_)
-                log(idle ? "Headset idle: finger reads stopped" : "Headset in use: finger reads started");
-            idle_ = idle;
-            next_activity_check_ = t + 0.09;
-        }
-        poses_.set_finger(finger && (guided || (!idle_ && !config_.paused && !blocked)));
+        poll_panel(t);
+        choose_finger_reads(t);
         poses_.take(samples_);
 #ifdef KNOCKTHRU_TEST_HOOK
         replay_poses(t);
 #endif
-        bool controllers = false;
-        for (const auto& sample : samples_) {
-            controllers |= sample.device != Device::Hmd;
-            detector_.push(sample.device, sample.t, sample.position, sample.velocity, sample.angular);
-            if (debug_.open) debug_.model.push({sample.device, sample.t, sample.position, sample.velocity});
-            if (recording_) recording_->samples.push_back(sample);
-        }
-        detector_.set_explain(debug_.open);
+        const bool controllers = feed_samples();
         auto knock_event = detector_.poll(t);
         auto knocks = detector_.take_knocks();
 #ifdef KNOCKTHRU_TEST_HOOK
@@ -383,19 +338,85 @@ void App::run() {
         update_debug(t);
         draw_panel(t);
         haptics_.update(t);
-        // Knocks are judged 50 ms late anyway, and the pose thread keeps sampling every 1 ms.
-        // With no controller tracked, as in standby, no controller knock can start, so 100 ms is enough. A
-        // finger knock can, and then the set gets 20 ms, so its action waits no longer than with controllers.
-        // The open panel wakes the loop for its next frame, or every 5 ms while the laser moves on it.
-        // Queued buzzes get 5 ms for pulse spacing.
-        int step = (controllers || (finger && !detector_.sequence().empty())) ? 20 : 100;
-        if (panel_ && panel_->visible()) step = std::min(step, panel_->wait_ms(t));
-        if (haptics_.pending()) step = std::min(step, 5);
-        clock_.tick(std::chrono::milliseconds(step));
+        clock_.tick(std::chrono::milliseconds(loop_step(t, controllers)));
     }
     app_state_.running = false;
     save_app_state();
     log("KnockThru stopped");
+}
+
+void App::poll_vr_events() {
+    vr::VREvent_t event{};
+    while (vr::VRSystem()->PollNextEvent(&event, sizeof event)) {
+        if (event.eventType == vr::VREvent_Quit) {
+            vr::VRSystem()->AcknowledgeQuit_Exiting();
+            stopping = 1;
+        }
+    }
+}
+
+void App::poll_panel(double t) {
+    if (!panel_) return;
+    bool shown = false;
+    for (const auto& click : panel_->poll(shown, t)) handle_click(click, t);
+    if (!shown) return;
+    if (!config_.tour_done && !tour_ && !calibrator_) {
+        log("Starting the first-run tour");
+        start_tour();
+    }
+    prepare_click();
+    read_room_view();
+    read_opaque();
+}
+
+void App::choose_finger_reads(double t) {
+    // A knock recording for a report, calibration, and the tour's practice act while paused, so they read
+    // too. Only a tour the panel shows, as practice needs, so one left open doesn't keep reads going.
+    const bool guided = recording_ || calibrator_ || (tour_ && panel_ && panel_->visible());
+    const bool finger = detector_.config().finger;
+    // A blocked game ignores every knock, so it needs no fast reads either.
+    const bool blocked = config_.blocked_apps.count(state_.app_key) > 0;
+    // Nobody knocks on a headset that is off, so finger reads stop while HeadsetIdle says it is idle. In
+    // use is openvr.h's definition, and an unknown level counts as in use. SteamVR is asked at most every
+    // 90 ms, so a 100 ms loop step that wakes a little early still asks every pass.
+    if (!finger)
+        idle_ = false;
+    else if (t >= next_activity_check_) {
+        const auto activity = vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+        const bool idle_level = activity != vr::k_EDeviceActivityLevel_Unknown
+            && activity != vr::k_EDeviceActivityLevel_UserInteraction
+            && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
+        const bool idle = headset_idle_.update(t, idle_level);
+        if (idle != idle_) log(idle ? "Headset idle: finger reads stopped" : "Headset in use: finger reads started");
+        idle_ = idle;
+        next_activity_check_ = t + 0.09;
+    }
+    poses_.set_finger(finger && (guided || (!idle_ && !config_.paused && !blocked)));
+}
+
+// Passes the new poses to the detector, Advanced, and a knock recording. True when a controller is tracked.
+bool App::feed_samples() {
+    bool controllers = false;
+    for (const auto& sample : samples_) {
+        controllers |= sample.device != Device::Hmd;
+        detector_.push(sample.device, sample.t, sample.position, sample.velocity, sample.angular);
+        if (debug_.open) debug_.model.push({sample.device, sample.t, sample.position, sample.velocity});
+        if (recording_) recording_->samples.push_back(sample);
+    }
+    detector_.set_explain(debug_.open);
+    return controllers;
+}
+
+// Milliseconds until the next pass. Knocks are judged 50 ms late anyway, and the pose thread keeps sampling
+// every 1 ms. With no controller tracked, as in standby, no controller knock can start, so 100 ms is enough.
+// A finger knock can, and then the set gets 20 ms, so its action waits no longer than with controllers. The
+// open panel wakes the loop for its next frame, or every 5 ms while the laser moves on it. Queued buzzes get
+// 5 ms for pulse spacing.
+int App::loop_step(double t, bool controllers) const {
+    int step = (controllers || (detector_.config().finger && !detector_.sequence().empty())) ? 20 : 100;
+    if (panel_ && panel_->visible()) step = std::min(step, panel_->wait_ms(t));
+    if (haptics_.pending()) step = std::min(step, 5);
+    return step;
 }
 
 // Runs every 2 s: the bar icon tint, the Santa hat date, the app in front, the daily update check,
