@@ -105,7 +105,8 @@ int install() {
     // After an update, the new app deletes the old files once it has run a while.
     const auto previous = previous_directory(install_directory());
     if (fs::exists(previous)) {
-        log("Waiting up to " + std::to_string(kRollbackWaitSeconds) + " s for KnockThru " + kVersion + " to start");
+        log("Waiting up to " + std::to_string(kRollbackWaitSeconds) + " s for KnockThru " + kVersion
+            + " to start");
         for (int i = 0; i < kRollbackWaitSeconds * 10 && fs::exists(previous); ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         if (fs::exists(previous)) {

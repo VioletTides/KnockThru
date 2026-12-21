@@ -26,7 +26,8 @@ const char* count_word(int count) { return count == 2 ? "twice" : "thrice"; }
 KnockAction KnockActions::default_for(int count) { return kDefaults[count - 2]; }
 
 KnockAction KnockActions::get(int row, int count) const {
-    return (count == 2 || count == 3) && row >= 0 && row < kActionRows ? table_[row][count - 2] : KnockAction::None;
+    return (count == 2 || count == 3) && row >= 0 && row < kActionRows ? table_[row][count - 2]
+                                                                       : KnockAction::None;
 }
 
 void KnockActions::set(int row, int count, KnockAction action) {

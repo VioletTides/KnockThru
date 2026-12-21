@@ -168,7 +168,8 @@ void feed_tests() {
     check(model.feed().back().t != 7, "a finger spike under 75% of finger_spin is skipped");
     no_spin.spin = 42;
     model.add_candidate(no_spin);
-    check(model.feed().back().verdict == "No rotation jolt" && model.feed().back().detail == "42 rad/s² jolt (min 55)",
+    check(model.feed().back().verdict == "No rotation jolt"
+            && model.feed().back().detail == "42 rad/s² jolt (min 55)",
         "a finger spike near finger_spin reads No rotation jolt");
     auto off_course = finger;
     off_course.verdict = Verdict::MovingHead;

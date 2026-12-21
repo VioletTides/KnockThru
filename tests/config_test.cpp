@@ -55,9 +55,11 @@ int main() {
     check(expect_throw([&] { load_config(install); }, "debug_port must be a whole number from 1 to 65535"),
         "a debug_port that is no port is rejected");
     check(after.peek_seconds == 10, "a peek lasts 10 s by default");
-    std::ofstream(user / "config.json", std::ios::trunc) << R"({"peek_seconds": 30, "knock_actions": {"headset": {"2": "peek"}}})";
+    std::ofstream(user / "config.json", std::ios::trunc)
+        << R"({"peek_seconds": 30, "knock_actions": {"headset": {"2": "peek"}}})";
     const auto peek = load_config(install);
-    check(peek.peek_seconds == 30 && peek.knock_actions.get(KnockKind::Headset, 2, false) == KnockAction::Peek,
+    check(
+        peek.peek_seconds == 30 && peek.knock_actions.get(KnockKind::Headset, 2, false) == KnockAction::Peek,
         "peek_seconds and the peek action load from config.json");
     std::ofstream(user / "config.json", std::ios::trunc) << R"({"peek_seconds": 1})";
     check(expect_throw([&] { load_config(install); }, "peek_seconds must be a whole number from 2 to 60"),
@@ -127,13 +129,15 @@ int main() {
         "save_knock_actions writes one surface entry while the hands match");
     changed.set(kRightHandRow, 2, KnockAction::Dashboard);
     save_knock_actions(changed);
-    check(load_config(install).knock_actions == changed && read(user / "config.json").find("surface_right") != std::string::npos,
+    check(load_config(install).knock_actions == changed
+            && read(user / "config.json").find("surface_right") != std::string::npos,
         "save_knock_actions writes each hand once the hands differ");
     std::ofstream(user / "config.json", std::ios::trunc)
         << R"({"sounds": false, "knock_actions": {"surface": {"2": "recenter"}, "surface_left": {"2": "none"}}})";
     const auto hands = load_config(install).knock_actions;
     check(hands.get(KnockKind::Surface, 2, false, static_cast<int>(Device::Left)) == KnockAction::None
-            && hands.get(KnockKind::Surface, 2, false, static_cast<int>(Device::Right)) == KnockAction::Recenter,
+            && hands.get(KnockKind::Surface, 2, false, static_cast<int>(Device::Right))
+                == KnockAction::Recenter,
         "surface sets both hands, and a hand's own entry wins");
     save_knock_actions(KnockActions{});
     check(load_config(install).knock_actions.is_default() && !load_config(install).sounds

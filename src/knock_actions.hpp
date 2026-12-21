@@ -11,7 +11,8 @@ namespace knockthru {
 // Peek turns passthrough on for `peek_seconds`, then off again.
 enum class KnockAction { Passthrough, Style, PerfGraph, Dashboard, Recenter, Peek, None };
 constexpr std::array<KnockAction, 7> kKnockActionList{KnockAction::Passthrough, KnockAction::Style,
-    KnockAction::PerfGraph, KnockAction::Dashboard, KnockAction::Recenter, KnockAction::Peek, KnockAction::None};
+    KnockAction::PerfGraph, KnockAction::Dashboard, KnockAction::Recenter, KnockAction::Peek,
+    KnockAction::None};
 
 // The knock counts a person can give an action to: twice and thrice.
 constexpr std::array<int, 2> kKnockCounts{2, 3};
@@ -64,7 +65,8 @@ public:
 private:
     using Row = std::array<KnockAction, 2>; // for twice and thrice
     static constexpr Row kDefaults{KnockAction::Passthrough, KnockAction::Style};
-    std::array<Row, kActionRows> table_ = {kDefaults, kDefaults, kDefaults, kDefaults, kDefaults}; // by action_row
+    std::array<Row, kActionRows> table_ = {
+        kDefaults, kDefaults, kDefaults, kDefaults, kDefaults}; // by action_row
 };
 
 } // namespace knockthru

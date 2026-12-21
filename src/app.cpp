@@ -291,8 +291,8 @@ App::App() {
     }
     if (!app_state_.rolled_back_from.empty()) {
         state_.update_notice = UpdateNotice{true,
-            "Version " + app_state_.rolled_back_from + " did not start, so you are back on version " + kVersion
-                + "."};
+            "Version " + app_state_.rolled_back_from + " did not start, so you are back on version "
+                + kVersion + "."};
         log("Back on " + std::string(kVersion) + " after " + app_state_.rolled_back_from + " did not start");
         app_state_.rolled_back_from.clear();
         save_app_state();
@@ -860,8 +860,9 @@ Handled App::handle_knocks(
         return {SetOutcome::Ran, KnockAction::Peek};
     }
     // The tour teaches the default actions, whatever `knock_actions` says.
-    const auto action = practicing ? KnockActions::default_for(event->count)
-                                   : config_.knock_actions.get(event->kind, event->count, event->finger, event->source);
+    const auto action = practicing
+        ? KnockActions::default_for(event->count)
+        : config_.knock_actions.get(event->kind, event->count, event->finger, event->source);
     const bool ran = run_action(action, *event, what, t);
     if (action == KnockAction::None) return {SetOutcome::NoAction, action};
     return {ran ? SetOutcome::Ran : SetOutcome::Failed, action};
@@ -1390,7 +1391,8 @@ bool App::toggle_room_view(const std::string& why, std::optional<bool> to) {
     room_view_started_ = clock_.now();
     room_view_job_ = std::async(std::launch::async, [room_view, why, to] {
         if (to && room_view.active() == *to)
-            return RoomViewResult{*to, std::string("Passthrough already ") + (*to ? "on" : "off") + why, false};
+            return RoomViewResult{
+                *to, std::string("Passthrough already ") + (*to ? "on" : "off") + why, false};
         const bool on = room_view.toggle();
         return RoomViewResult{on, std::string("Passthrough ") + (on ? "on" : "off") + why};
     });

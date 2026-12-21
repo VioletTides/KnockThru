@@ -119,8 +119,10 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             // sorted order, so a hand's own entry wins over "surface". Without a finger entry, finger knocks
             // do what headset knocks do, as they did before they had their own row.
             const auto bad = [&] {
-                fail("knock_actions maps together, surface, surface_left, surface_right, headset, or finger to "
-                     "counts 2 and 3, each passthrough, style, perf_graph, dashboard, recenter, peek, or none");
+                fail("knock_actions maps together, surface, surface_left, surface_right, headset, or finger "
+                     "to "
+                     "counts 2 and 3, each passthrough, style, perf_graph, dashboard, recenter, peek, or "
+                     "none");
             };
             if (!value.is_object()) bad();
             config.knock_actions = {};
