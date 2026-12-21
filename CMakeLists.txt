@@ -16,7 +16,7 @@ find_package(Threads REQUIRED)
 # Every target below gets the warnings. The OpenVR loader above is Valve's code and stays as it is.
 add_compile_options(-Wall -Wextra -Wpedantic)
 
-add_library(knockthru_core STATIC src/knock_detector.cpp src/knock_actions.cpp src/config.cpp src/calibrator.cpp src/update.cpp src/report.cpp src/http.cpp src/report_server.cpp src/room_view.cpp src/debug_model.cpp src/usage.cpp)
+add_library(knockthru_core STATIC src/knock_detector.cpp src/pose_csv.cpp src/knock_actions.cpp src/config.cpp src/calibrator.cpp src/update.cpp src/report.cpp src/http.cpp src/report_server.cpp src/room_view.cpp src/debug_model.cpp src/usage.cpp)
 target_include_directories(knockthru_core PUBLIC src third_party/json)
 
 add_library(knockthru_ui STATIC src/canvas.cpp src/draw_list.cpp src/debug_view.cpp src/panel.cpp src/panel_main.cpp src/panel_calibration.cpp src/panel_cards.cpp src/panel_debug.cpp src/panel_tour.cpp third_party/qrcodegen/qrcodegen.cpp)

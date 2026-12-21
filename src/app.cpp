@@ -13,6 +13,7 @@
 #include "panel.hpp"
 #include "panel_style.hpp"
 #include "perf_overlay.hpp"
+#include "pose_csv.hpp"
 #include "poses.hpp"
 #include "report.hpp"
 #include "report_server.hpp"
@@ -1146,25 +1147,12 @@ void App::run_test_command(
             std::string path;
             double from = 0, to = 0;
             if (!(in >> path >> from >> to)) throw std::runtime_error("replay needs PATH FROM TO");
-            FILE* pipe = popen(("gzip -dc '" + path + "'").c_str(), "r");
-            if (!pipe) throw std::runtime_error("cannot read " + path);
             replay_.clear();
-            char buffer[512];
-            while (std::fgets(buffer, sizeof buffer, pipe)) {
-                std::stringstream row(buffer);
-                std::vector<std::string> f;
-                for (std::string field; std::getline(row, field, ',');) f.push_back(field);
-                if (f.size() < 12 || f[2] != "1") continue; // the header, or an untracked pose
-                const double at = std::stod(f[0]);
-                if (at < from || at > to) continue;
-                const Device device = f[1] == "hmd" ? Device::Hmd
-                    : f[1] == "left"                ? Device::Left
-                                                    : Device::Right;
-                replay_.push_back({device, at - from + t, {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
-                    {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])},
-                    {std::stod(f[9]), std::stod(f[10]), std::stod(f[11])}});
+            for (auto sample : read_recording_file(path)) {
+                if (sample.t < from || sample.t > to) continue;
+                sample.t += t - from;
+                replay_.push_back(sample);
             }
-            pclose(pipe);
             log("Replaying " + std::to_string(replay_.size()) + " poses");
         } else if (verb == "snapshot") {
             std::string path;
