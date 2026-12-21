@@ -113,10 +113,11 @@ def seconds(s):
 
 
 # Controller and headset sprites, rendered from Valve's CAD by scripts/cad_sprites.py, and the
-# hand, rendered from images/icons/hand-pointing.svg.
+# hand, rendered from images/icons/hand-pointing.svg. Each sprite draws from its shaded bake in
+# images/cad/shading/ nearest the angle it is shown at, because the light stays fixed on screen.
 
 CAD = IMAGES / "cad"
-HEAD = (0.5, 0.29)  # controller head center, as a fraction of the sprite size
+HEAD = (0.5, 0.2963)  # controller head centre, as a fraction of the sprite size
 FINGERTIP = (1.0, 0.3567)  # on the hand, as in scripts/trace_sprites.py
 _sprites = {}
 
@@ -142,7 +143,8 @@ def sprite(name, height, angle=0.0):
     """
     key = (name, height, round(angle, 1))
     if key not in _sprites:
-        path = IMAGES / "icons" / "hand-pointing.png" if name == "hand" else CAD / f"{name}.png"
+        bakes = {float(p.stem.split("@")[1]): p for p in (CAD / "shading").glob(f"{name}@*.png")}
+        path = bakes[min(bakes, key=lambda a: abs(a - angle))]
         image = solid(Image.open(path).convert("RGBA"))
         scale = height / image.height
         image = image.resize((round(image.width * scale), height), Image.LANCZOS)
@@ -163,7 +165,7 @@ def place(image, name, x, y, height, angle=0.0):
 
 
 def head_radius(height):
-    return 0.288 * height  # measured on the controller sprites
+    return 0.2964 * height  # measured on the controller sprites
 
 
 def mix(color, amount, base=BACKGROUND):
@@ -212,13 +214,14 @@ def knock_times(count, start=FIRST_KNOCK):
 def knock_motion(t, count, start=FIRST_KNOCK):
     """Returns how far the controller is from the contact point, from 0 (touching) to 1 (rest).
 
-    Each knock pulls back a little, speeds up into the contact, and bounces off
-    with a slowing rebound. After the last knock it settles back to rest.
+    Each knock pulls back most of the way, so every knock reads as its own, speeds up
+    into the contact, and bounces off with a slowing rebound. After the last knock it
+    settles back to rest.
     """
     contacts = knock_times(count, start)
     keys = [(contacts[0] - 0.3, 1.0, ease_in_out), (contacts[0] - 0.13, 1.18, ease_in_out), (contacts[0], 0.0, ease_in)]
     for contact in contacts[1:]:
-        keys += [(contact - KNOCK_GAP / 2, 0.55, ease_out), (contact, 0.0, ease_in)]
+        keys += [(contact - KNOCK_GAP / 2, 0.85, ease_out), (contact, 0.0, ease_in)]
     keys.append((contacts[-1] + 0.35, 1.0, ease_out_back))
     return keyframes(t, keys)
 
@@ -248,28 +251,35 @@ def pass_fade(lt, length, edge=0.25):
 
 
 def buzz(t, action, count):
-    """A small side-to-side shake after the action, one burst per buzz, in pixels."""
+    """A small side-to-side shake after the action, one burst per buzz, in pixels. It swings at
+    12.5 Hz from a peak, so 25 fps frames catch it at alternating peaks."""
     for i in range(count):
         local = t - action - i * 0.18
         if 0 <= local < 0.12:
-            return 3 * math.sin(local * 2 * math.pi * 25) * (1 - local / 0.12)
+            return 3 * math.cos(local * 2 * math.pi * 12.5) * (1 - local / 0.12)
     return 0.0
 
 
-def burst(image, x, y, played, scale=1.0):
-    """Eight short rays with round ends, shaped like the rays in images/logo.svg. They fly out and
+# Burst ray directions, in degrees clockwise from the right, and how far out the rays start.
+AROUND = ([22.5 + 45 * k for k in range(8)], 20)
+SIDEWAYS = ([192, 214, 326, 348], 34)  # along a surface, clear of the head resting on it
+
+
+def burst(image, x, y, played, scale=1.0, rays=AROUND):
+    """Short rays with round ends, shaped like the rays in images/logo.svg. They fly out and
     fade to transparent, so they suit any background. played runs from 0 to 1."""
     if played is None:
         return
+    directions, start = rays
     spread, fade = ease_out(played), 1 - ease_in_out(played)
     up = 4  # drawn at 4x and shrunk, so the round ends come out smooth
-    reach = math.ceil(44 * scale) + 4
+    reach = math.ceil((start + 24) * scale) + 4
     mask = Image.new("L", (2 * reach * up, 2 * reach * up), 0)
     draw = ImageDraw.Draw(mask)
     r = 3.2 * scale * up
-    for k in range(8):
-        a = k * math.pi / 4 + math.pi / 8
-        inner = (20 + 14 * spread) * scale
+    for degrees in directions:
+        a = math.radians(degrees)
+        inner = (start + 14 * spread) * scale
         outer = inner + (8 - 2 * spread) * scale
         ends = [((reach + math.cos(a) * d) * up, (reach + math.sin(a) * d) * up) for d in (inner, outer)]
         draw.line(ends, fill=255, width=round(2 * r))
@@ -277,6 +287,59 @@ def burst(image, x, y, played, scale=1.0):
             draw.ellipse([ex - r, ey - r, ex + r, ey + r], fill=255)
     mask = mask.resize((2 * reach, 2 * reach), Image.LANCZOS).point(lambda v: round(v * fade))
     image.paste(ACCENT, (round(x) - reach, round(y) - reach), mask)
+
+
+def smooth_mask(image, box, color, paint, up=4):
+    """Draws paint(draw, up) on a mask at up times the size of box (left, top, right, bottom),
+    shrinks it for smooth edges, and pastes color through it."""
+    left, top, right, bottom = (round(v) for v in box)
+    mask = Image.new("L", ((right - left) * up, (bottom - top) * up), 0)
+    paint(ImageDraw.Draw(mask), left, top, up)
+    image.paste(color, (left, top), mask.resize((right - left, bottom - top), Image.LANCZOS))
+
+
+def buzz_arcs(image, x, y, radius, side, t, action, count):
+    """Two short arcs beside a controller head while it buzzes, one pulse per buzz, on the head's
+    left (side -1) or right (1). They grow outward and fade."""
+    for i in range(count):
+        local = (t - action - i * 0.18) / 0.16
+        if not 0 <= local < 1:
+            continue
+        grow, alpha = 6 * ease_out(local), 1 - ease_in_out(local)
+        mid = 180 if side < 0 else 0
+        reach = radius + 30
+
+        def paint(draw, left, top, up):
+            for extra in (10, 20):
+                r = (radius + extra + grow) * up
+                cx, cy = (x - left) * up, (y - top) * up
+                draw.arc([cx - r - 1.5 * up, cy - r - 1.5 * up, cx + r + 1.5 * up, cy + r + 1.5 * up],
+                         mid - 25.8, mid + 25.8, fill=round(255 * alpha), width=3 * up)
+
+        smooth_mask(image, (x - reach, y - reach, x + reach, y + reach), ACCENT, paint)
+
+
+def knock_pips(image, cx, y, t, count, length):
+    """One dot per knock, centred on cx. Each fills as its knock lands, and all fade out over the
+    pass's last 0.4 s, as in the app."""
+    shown = 1 - ease_in_out((t - length + 0.4) / 0.4)
+    for i, contact in enumerate(knock_times(count)):
+        x = cx + (i - (count - 1) / 2) * 18
+
+        def ring(draw, left, top, up):
+            px, py = (x - left) * up, (y - top) * up
+            draw.ellipse([px - 6 * up, py - 6 * up, px + 6 * up, py + 6 * up], fill=255)
+            draw.ellipse([px - 4 * up, py - 4 * up, px + 4 * up, py + 4 * up], fill=0)
+
+        smooth_mask(image, (x - 8, y - 8, x + 8, y + 8), HAIRLINE, ring)
+        r = 5 * ease_out_back((t - contact) / 0.2) if t >= contact else 0
+        if r > 0.1:
+
+            def dot(draw, left, top, up):
+                px, py = (x - left) * up, (y - top) * up
+                draw.ellipse([px - r * up, py - r * up, px + r * up, py + r * up], fill=round(255 * shown))
+
+            smooth_mask(image, (x - 8, y - 8, x + 8, y + 8), ACCENT, dot)
 
 
 def knock_pair(image, cx, cy, h, gap, played, swing, scale=1.0, shake=0.0):
@@ -330,39 +393,62 @@ def aurora_scene():
     return image.resize(SCENE, Image.LANCZOS)
 
 
-def room_scene():
-    """A living room as the Frame's passthrough shows it: gray, soft, and tinted blue.
+def lens_r2(w, h):
+    """Each pixel's squared distance from the centre, with half the width as 1."""
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    nx, ny = (x - w / 2) / (w / 2), (y - h / 2) / (w / 2)
+    return nx, ny, nx * nx + ny * ny
 
-    The photo is "Living room" by Jarosław Ceborski (CC0, Wikimedia Commons). The tint follows
-    SteamVR's monochrome passthrough: camera brightness times one tint color, at SteamVR's default
-    hue of 0.67. SteamVR's files do not give the tint's saturation, so 0.4 is a guess.
+
+def room_gray(size):
+    """The room photo as the Frame's cameras see it: grey, bent like a fisheye, dim, and flat.
+
+    The photo is "Living room" by Jarosław Ceborski (CC0, Wikimedia Commons). Levels run from 0 to 1.
     """
     photo = ImageOps.grayscale(Image.open(IMAGES / "photos" / "living-room.jpg"))
-    w, h = SCENE
+    w, h = size
     photo = ImageOps.fit(photo, (w, h), Image.LANCZOS, centering=(0.5, 0.6))
     gray = np.asarray(photo, dtype=np.float32) / 255
 
     # A slight fisheye bend, like the wide-angle cameras.
-    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    nx, ny = (x - w / 2) / (w / 2), (y - h / 2) / (w / 2)
-    r2 = nx * nx + ny * ny
+    nx, ny, r2 = lens_r2(w, h)
     bend = 1 - 0.06 * r2
     gray = gray[np.clip(h / 2 + ny * bend * w / 2, 0, h - 1).astype(int),
                 np.clip(w / 2 + nx * bend * w / 2, 0, w - 1).astype(int)]
 
-    # Dim, flat, soft, and darker at the edges, matched by eye to a stock passthrough frame.
-    gray = 0.10 + 0.62 * gray ** 1.15
-    soft = Image.fromarray((gray * 255).astype(np.uint8)).resize((w // 3, h // 3), Image.BILINEAR)
-    gray = np.asarray(soft.resize((w, h), Image.BICUBIC), dtype=np.float32) / 255
-    gray = np.clip(gray * (1 - 0.2 * np.clip(r2, 0, 1.5)), 0, 1)
+    # Dim and flat, matched by eye to a stock passthrough frame.
+    return 0.10 + 0.62 * gray ** 1.15
 
-    # Tint in linear light, scaled so the tint changes the hue but not the brightness.
+
+def darker_edges(gray):
+    """Darkens the edges of grey levels, as the cameras' lenses do."""
+    h, w = gray.shape
+    return np.clip(gray * (1 - 0.2 * np.clip(lens_r2(w, h)[2], 0, 1.5)), 0, 1)
+
+
+def passthrough_tint(gray):
+    """Grey levels from 0 to 1 as 8-bit RGB in SteamVR's monochrome passthrough tint.
+
+    The tint is camera brightness times one tint color, at SteamVR's default hue of 0.67. SteamVR's
+    files do not give the tint's saturation, so 0.4 is a guess. The tint changes the hue in linear
+    light but keeps the brightness.
+    """
     tint = np.array(colorsys.hsv_to_rgb(0.67, 0.4, 1.0))
     tint /= tint @ (0.2126, 0.7152, 0.0722)
     linear = np.where(gray <= 0.04045, gray / 12.92, ((gray + 0.055) / 1.055) ** 2.4)
     rgb = np.clip(linear[..., None] * tint, 0, 1)
     rgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * rgb ** (1 / 2.4) - 0.055)
-    return Image.fromarray((rgb * 255).round().astype(np.uint8))
+    return (rgb * 255).round().astype(np.uint8)
+
+
+def room_scene():
+    """A living room as the Frame's passthrough shows it: gray, soft, and tinted blue."""
+    w, h = SCENE
+    gray = room_gray(SCENE)
+    # Soft, from scaling down to a third and back up.
+    soft = Image.fromarray((gray * 255).astype(np.uint8)).resize((w // 3, h // 3), Image.BILINEAR)
+    gray = np.asarray(soft.resize((w, h), Image.BICUBIC), dtype=np.float32) / 255
+    return Image.fromarray(passthrough_tint(darker_edges(gray)))
 
 
 def hero():
@@ -545,6 +631,7 @@ def qr_box(flat):
 PHONE_CSS = (320, 694)
 BAR, URL_BAR = 40, 40  # status bar and browser address bar, in CSS pixels
 PAGE_LIGHT = (244, 245, 247)
+SCREEN_OFF = (6, 7, 9)
 FORM_BLUE = (38, 112, 188)  # the phone page's button blue
 
 
@@ -770,7 +857,12 @@ def report_phone(panel_dir):
     island = round(phone_w * 0.28)
 
     def phone(t):
-        screen = screen_at(max(t, -1.0)).convert("RGB").resize((screen_w, screen_h), Image.LANCZOS)
+        # The screen stays off until the phone rises to the lens, and the camera wakes on the way.
+        # It goes off again once the issue is created and the headset goes back on.
+        wake = ease_in_out((t + 0.3) / 0.3) * (1 - ease_in_out((t - (PHONE_SLEEP - STORY_START)) / 0.4))
+        screen = Image.new("RGB", (screen_w, screen_h), SCREEN_OFF)
+        if wake > 0:
+            screen = Image.blend(screen, screen_at(t).convert("RGB").resize((screen_w, screen_h), Image.LANCZOS), wake)
         image = body.copy()
         image.paste(screen, (bezel, bezel), mask)
         ImageDraw.Draw(image).rounded_rectangle([(phone_w - island) / 2, bezel + 8, (phone_w + island) / 2, bezel + 28],
@@ -789,6 +881,7 @@ PHONE_TO_LENS = (4.1, 4.9)  # the phone moves over the left lens
 STORY_START = 4.4           # the phone story's time 0, so its link tap lands while at the lens
 PHONE_BACK = (7.2, 7.8)     # the phone goes back beside the headset once the link opens
 PUT_ON = (16.5, 17.3)       # the view zooms into the left lens and back to the panel
+PHONE_SLEEP = 16.9          # the phone screen turns off, a moment after Create
 LENS = (20, 24, 32)         # the lens glass color in images/cad/headset-turn/, from cad_sprites.py
 
 
@@ -826,6 +919,33 @@ def headset_frame(sprite, content, size):
     return image.resize(size, Image.LANCZOS)
 
 
+def lens_zoom(sprite, content, area, at, size, zoom, fixed, rim):
+    """headset_frame() placed at `at` with `size`, then enlarged by zoom about the point fixed.
+    The shell and the content each scale from their own source, so both stay sharp. The shell
+    is drawn at twice the size and then shrunk, so it never aliases. rim runs from 1 to 0 as
+    the shell fades, leaving the left lens's content on its own, in place."""
+    sx, sy = size[0] / sprite.width * zoom, size[1] / sprite.height * zoom
+    ox, oy = fixed[0] + zoom * (at[0] - fixed[0]), fixed[1] + zoom * (at[1] - fixed[1])
+    big = (2 * area[0], 2 * area[1])
+    affine = (1 / (2 * sx), 0, -ox / sx, 0, 1 / (2 * sy), -oy / sy)
+    shell = Image.new("RGB", sprite.size, BACKGROUND)
+    shell.paste(sprite, (0, 0), sprite)
+    image = shell.transform(big, Image.AFFINE, affine, Image.BICUBIC, fillcolor=BACKGROUND).resize(area, Image.LANCZOS)
+    alone = Image.new("RGB", area, BACKGROUND)
+    for k, (mask, (left, top, right, bottom)) in enumerate(lens_regions(sprite)):
+        width = right - left
+        height = width * content.height / content.width
+        x, y = ox + left * sx, oy + ((top + bottom) / 2 - height / 2) * sy
+        shown = content.resize((round(width * sx), round(height * sy)), Image.LANCZOS)
+        screen = Image.new("RGB", area, (8, 9, 11))
+        screen.paste(shown, (round(x), round(y)))
+        mask = mask.transform(big, Image.AFFINE, affine, Image.BICUBIC).resize(area, Image.LANCZOS)
+        image.paste(screen, (0, 0), mask)
+        if k == 0:
+            alone.paste(shown, (round(x), round(y)))
+    return Image.blend(alone, image, rim)
+
+
 def report_gif(panel_dir):
     width = 640
     scale = width / 1200
@@ -859,7 +979,15 @@ def report_gif(panel_dir):
     head_at = ((area_w - head_size[0]) // 2, (area_h - head_size[1]) // 2 + 22)  # below the caption
     lens_box = lens_regions(turn[-1])[0][1]
     lens_center = (head_at[0] + (lens_box[0] + lens_box[2]) / 2 * k, head_at[1] + (lens_box[1] + lens_box[3]) / 2 * k)
-    lens_size = (lens_box[2] - lens_box[0]) * k
+    rest_at = (round(area_w / 2 - head_size[0] / 2), head_at[1])
+    # The put-on zoom ends with the left lens's content exactly on the panel, so the blend back
+    # to the panel lines up. That fixes the zoom's size and the one point that stays still.
+    content_w = (lens_box[2] - lens_box[0]) * head_size[0] / turn[-1].width
+    content_h = content_w * area_h / area_w
+    zoom_end = area_w / content_w
+    content_at = (rest_at[0] + lens_box[0] * head_size[0] / turn[-1].width,
+                  rest_at[1] + (lens_box[1] + lens_box[3]) / 2 * head_size[1] / turn[-1].height - content_h / 2)
+    fixed = tuple(zoom_end * c / (zoom_end - 1) for c in content_at)
     caption = font(22, bold=True)
 
     def left_side(t, panel):
@@ -867,30 +995,36 @@ def report_gif(panel_dir):
         if take_off <= 0:
             return panel
         put_on = ease_in_out((t - PUT_ON[0]) / (PUT_ON[1] - PUT_ON[0]))
-        angle = ease_in_out((t - TURN[0]) / (TURN[1] - TURN[0]))
-        sprite = turn[round(angle * (len(turn) - 1))]
-        view = Image.new("RGB", (area_w, area_h), BACKGROUND)
-        grow = 1.12 - 0.12 * take_off  # the headset settles into place as it appears
-        size = (round(head_size[0] * grow), round(head_size[1] * grow))
-        head = headset_frame(sprite, panel, size)
-        view.paste(head, (round(area_w / 2 - size[0] / 2), round(head_at[1] + head_size[1] / 2 - size[1] / 2)))
-        draw = ImageDraw.Draw(view)
-        shown = ease_in_out((t - TURN[1] + 0.2) / 0.4) * clamp(1 - (t - PUT_ON[0]) / 0.3)
-        draw.text((area_w / 2, 30 + 6 * (1 - shown)), "Take off the headset and scan either lens with your phone",
-                  font=caption, fill=mix(TEXT, shown), anchor="mm")
-        if take_off < 1:  # the panel shrinks away as the headset comes off
-            small = panel.resize((round(area_w * (1 - 0.4 * take_off)), round(area_h * (1 - 0.4 * take_off))), Image.LANCZOS)
-            under = Image.new("RGB", (area_w, area_h), BACKGROUND)
-            under.paste(small, ((area_w - small.width) // 2, (area_h - small.height) // 2))
-            view = Image.blend(under, view, take_off)
-        if put_on > 0:  # zoom into the left lens, and through it back to the panel
-            zoom = 1 + (area_w / lens_size * 1.3 - 1) * put_on
-            cx = lens_center[0] + (area_w / 2 - lens_center[0]) * put_on
-            cy = lens_center[1] + (area_h / 2 - lens_center[1]) * put_on
-            box = (lens_center[0] - cx / zoom, lens_center[1] - cy / zoom,
-                   lens_center[0] + (area_w - cx) / zoom, lens_center[1] + (area_h - cy) / zoom)
-            view = view.resize((area_w, area_h), Image.LANCZOS, box=box)
-            view = Image.blend(view, panel, ease_in_out((put_on - 0.4) / 0.6))
+        if put_on >= 1:
+            return panel
+        if put_on > 0:  # zoom into the left lens until its content fills the view, as the shell fades
+            view = lens_zoom(turn[-1], panel, (area_w, area_h), rest_at, head_size, zoom_end ** put_on, fixed,
+                             1 - ease_in_out((put_on - 0.5) / 0.5))
+        else:
+            angle = ease_in_out((t - TURN[0]) / (TURN[1] - TURN[0]))
+            sprite = turn[round(angle * (len(turn) - 1))]
+            view = Image.new("RGB", (area_w, area_h), BACKGROUND)
+            appear = 1.0
+            if take_off < 1:  # the panel shrinks and fades first, then the headset fades in over it
+                run = clamp((t - TAKE_OFF[0]) / (TAKE_OFF[1] - TAKE_OFF[0]))
+                small = panel.resize((round(area_w * (1 - 0.4 * take_off)), round(area_h * (1 - 0.4 * take_off))),
+                                     Image.LANCZOS)
+                under = view.copy()
+                under.paste(small, ((area_w - small.width) // 2, (area_h - small.height) // 2))
+                view = Image.blend(under, view, ease_in_out(run / 0.6))
+                appear = ease_in_out((run - 0.3) / 0.7)
+            grow = 1.12 - 0.12 * take_off  # the headset settles into place as it appears
+            size = (round(head_size[0] * grow), round(head_size[1] * grow))
+            head = headset_frame(sprite, panel, size)
+            alpha = sprite.getchannel("A").resize(size, Image.LANCZOS).point(lambda a: round(a * appear))
+            view.paste(head, (round(area_w / 2 - size[0] / 2), round(head_at[1] + head_size[1] / 2 - size[1] / 2)), alpha)
+        shown = ease_in_out((t - TURN[1] + 0.2) / 0.4) * clamp(1 - (t - PUT_ON[0]) / 0.25)
+        if shown > 0:  # faded by opacity, so it fades out cleanly over the zooming shell too
+            text = view.copy()
+            ImageDraw.Draw(text).text((area_w / 2, 30 + 6 * (1 - shown)),
+                                      "Take off the headset and scan either lens with your phone",
+                                      font=caption, fill=TEXT, anchor="mm")
+            view = Image.blend(view, text, shown)
         return view
 
     phone_slot = None
@@ -930,32 +1064,82 @@ def report_gif(panel_dir):
 
 def knock_kinds():
     cell, height, header, cells = 340, 300, 56, 4
+    window = 228  # each card shows the headset view above this line, and its label below
     label, title = font(22, bold=True), font(24, bold=True)
-    titles = {2: "Knock twice: passthrough turns on or off", 3: "Knock three times: the style switches"}
+    titles = {2: "Knock twice: passthrough turns on or off", 3: "Knock thrice: the style switches"}
+    width = cell * cells
+
+    # The view behind the cards changes as in hero.gif: VR, then translucent after the double,
+    # then opaque after the triple. Each card shows the whole view, as the app's knock cards do.
+    view_size = (cell - 20, window - 10)
+
+    def backdrop(scene):
+        view = ImageOps.fit(scene, view_size, Image.LANCZOS, centering=(0.5, 0.5))
+        strip = Image.new("RGB", (width, view_size[1]), BACKGROUND)
+        for c in range(cells):
+            strip.paste(view, (c * cell + 10, 0))
+        return strip
+
+    vr, room = backdrop(aurora_scene()), backdrop(room_scene())
+    views = {"off": vr, "translucent": Image.blend(vr, room, 0.5), "opaque": room}
+    shape = Image.new("L", (width, height), 0)
+    for c in range(cells):
+        ImageDraw.Draw(shape).rounded_rectangle([c * cell + 10, 10, c * cell + cell - 10, height - 10], radius=18,
+                                                fill=255)
+    shape = shape.crop((0, 10, width, window))
+    # The view fades into the card over its bottom 80 px, as the app's tour card does, so it has no hard edge.
+    rows = np.arange(window - 10, dtype=np.float32)
+    fade = np.array([1 - ease_in_out((r - (window - 90)) / 80) for r in rows], dtype=np.float32)
+    shape = Image.fromarray((np.asarray(shape, dtype=np.float32) * fade[:, None]).round().astype(np.uint8))
+
+    def stepped(t, start, length):
+        """A fade that steps at half the frame rate, as in hero.gif. Each step changes every
+        pixel of the view, so showing each step twice halves its cost."""
+        return ease_in_out((math.floor(t * FPS / 2) * 2 / FPS - start) / length)
+
+    def view_at(t, count, length):
+        action = action_time(count)
+        if count == 2:
+            return "off", "translucent", stepped(t, action, 0.5)
+        if t < length - 0.4:
+            return "translucent", "opaque", stepped(t, action, 0.5)
+        return "opaque", "off", stepped(t, length - 0.4, 0.4)  # back to VR for the loop
+
     frames = []
     for i in range(seconds(LOOP)):
         count, t, length = pass_at(i / FPS)
-        image = Image.new("RGB", (cell * cells, height + header), BACKGROUND)
+        image = Image.new("RGB", (width, height + header), BACKGROUND)
         draw = ImageDraw.Draw(image)
         shown = pass_fade(t, length)
         w = draw.textlength(titles[count], font=title)
-        draw.text(((cell * cells - w) / 2, 14 + 6 * (1 - shown)), titles[count], font=title, fill=mix(TEXT, shown))
+        draw.text(((width - w) / 2, 14 + 6 * (1 - shown)), titles[count], font=title, fill=mix(TEXT, shown))
 
-        cards = Image.new("RGB", (cell * cells, height), BACKGROUND)
+        cards = Image.new("RGB", (width, height), BACKGROUND)
         draw = ImageDraw.Draw(cards)
         for c in range(cells):
             draw.rounded_rectangle([c * cell + 10, 10, c * cell + cell - 10, height - 10], radius=18, fill=SURFACE)
-        gap, played, shake = knock_motion(t, count), impact(t, count), buzz(t, action_time(count), count - 1)
+        before, after, fade = view_at(t, count, length)
+        view = views[before] if fade == 0 else views[after] if fade == 1 else Image.blend(views[before], views[after], fade)
+        cards.paste(view, (0, 10), shape)
+        action = action_time(count)
+        gap, played, shake = knock_motion(t, count), impact(t, count), buzz(t, action, count - 1)
+        arcs = lambda x, y, h, side: buzz_arcs(cards, x, y, head_radius(h), side, t, action, count - 1)
 
         # Controllers together.
-        knock_pair(cards, cell // 2, 95, 150, gap, played, 30, shake=shake)
+        cx, cy, h = cell // 2, 95, 150
+        knock_pair(cards, cx, cy, h, gap, played, 30, shake=shake)
+        offset = head_radius(h) * 0.95 + 30 * gap
+        arcs(cx - offset, cy, h, -1)
+        arcs(cx + offset, cy, h, 1)
 
         # One controller on a surface, swinging down from the wrist.
         cx, table_y, h = cell + cell // 2, 210, 150
-        burst(cards, cx, table_y, played)
-        place(cards, "controller-right", cx + shake, table_y - head_radius(h) * 0.95 - 45 * gap, h,
-              angle=round(135 - 12 * gap))
+        head_y = table_y - head_radius(h) * 0.95 - 45 * gap
+        place(cards, "controller-right", cx + shake, head_y, h, angle=round(135 - 12 * gap))
         draw.rectangle([cx - 130, table_y, cx + 130, table_y + 16], fill=TABLE)
+        burst(cards, cx, table_y, played, rays=SIDEWAYS)  # over the table
+        arcs(cx, head_y, h, -1)
+        arcs(cx, head_y, h, 1)
 
         # The left controller counts the left side of the headset.
         cx, cy, hw, h = 2 * cell + cell // 2, 110, 160, 130
@@ -963,8 +1147,9 @@ def knock_kinds():
         edge = hx - hw / 2
         burst(cards, edge, cy, played)
         place(cards, "headset-front", hx, cy, round(hw * 600 / 1110))
-        place(cards, "controller-left", edge - head_radius(h) * 0.95 - 30 * gap + shake, cy, h,
-              angle=round(-30 - 8 * gap))
+        head_x = edge - head_radius(h) * 0.95 - 30 * gap
+        place(cards, "controller-left", head_x + shake, cy, h, angle=round(-30 - 8 * gap))
+        arcs(head_x, cy, h, -1)
 
         # A finger pokes higher up the edge, so the hand sits where the controller does. It pulls back
         # along itself, and it feels no buzz, so it does not shake.
@@ -978,11 +1163,12 @@ def knock_kinds():
         labels = ("Controllers together", "Controller on a surface", "Controller on the headset",
                   "Finger on the headset")
         for c, text in enumerate(labels):
+            knock_pips(cards, c * cell + cell / 2, 242, t, count, length)
             w = draw.textlength(text, font=label)
-            draw.text((c * cell + (cell - w) / 2, 248), text, font=label, fill=TEXT)
+            draw.text((c * cell + (cell - w) / 2, 252), text, font=label, fill=TEXT)
         image.paste(cards, (0, header))
         frames.append(image)
-    write_gif(frames, IMAGES / "knock-kinds.gif")
+    write_gif(frames, IMAGES / "knock-kinds.gif", palette_size=255, dither="bayer:bayer_scale=5")
 
 
 # Timing strip: knock, knock, short wait, action, on the shared timeline.

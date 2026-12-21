@@ -75,8 +75,8 @@ bool Panel::repeats(const PanelState& state, std::optional<std::pair<float, floa
     return true;
 }
 
-void Panel::switch_control(float right, float cy, bool on, bool enabled, float scale) {
-    const float h = 48 * scale, w = 80 * scale, r = h / 2;
+void Panel::switch_control(float right, float cy, bool on, bool enabled) {
+    const float h = 48, w = 80, r = h / 2;
     const Rect track{right - w, cy - r, w, h};
     Color fill = kRaisedHover, knob = kKnobOff;
     if (!enabled) {
@@ -87,14 +87,14 @@ void Panel::switch_control(float right, float cy, bool on, bool enabled, float s
         knob = kText;
     }
     draw_.rounded_rect(track, r, fill);
-    draw_.circle(on ? track.x + track.w - r : track.x + r, cy, r - 6 * scale, knob);
+    draw_.circle(on ? track.x + track.w - r : track.x + r, cy, r - 6, knob);
 }
 
 void Panel::button(Rect rect, const std::string& label, std::optional<PanelClick> click,
-    std::optional<Screen> go_to, Look look, float size) {
+    std::optional<Screen> go_to, Look look) {
     if (look == Look::Off) {
         draw_.rounded_rect(rect, kControlRadius, kSurfaceHover);
-        draw_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, size, kDim, Align::Center);
+        draw_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, kBody, kDim, Align::Center);
         return;
     }
     const bool hover = hovered(rect);
@@ -106,20 +106,19 @@ void Panel::button(Rect rect, const std::string& label, std::optional<PanelClick
         fill = hover ? kAccentFillHover : kAccentFill;
     }
     draw_.rounded_rect(rect, kControlRadius, fill);
-    draw_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, size, ink, Align::Center);
+    draw_.text(bold_, label, rect.x + rect.w / 2, rect.y + rect.h / 2, kBody, ink, Align::Center);
     targets_.push_back({rect, click, go_to});
 }
 
-// A button's width for `label`: the label with 32 px each side, and at least 170.
-float Panel::button_width(const std::string& label, float min) {
-    return std::max(min, std::ceil(draw_.measure(bold_, label, kBody)) + 64);
+// A button's width for `label`: the label with 32 px each side, and at least kButtonWidth.
+float Panel::button_width(const std::string& label) {
+    return std::max(kButtonWidth, std::ceil(draw_.measure(bold_, label, kBody)) + 64);
 }
 
 // A track with one segment per name. The selected segment has the selection fill and the hovered one lights
 // up. Returns the segments, for the caller's targets.
-std::vector<Rect> Panel::segments(Rect track, const std::vector<std::string>& names,
-    std::optional<int> selected, float size, Color raised) {
-    (void)raised;
+std::vector<Rect> Panel::segments(
+    Rect track, const std::vector<std::string>& names, std::optional<int> selected, float size) {
     draw_.rounded_rect(track, kRadius, kSurface);
     const float w = (track.w - 12) / names.size();
     std::vector<Rect> out;
@@ -151,8 +150,7 @@ void Panel::field(Rect rect, Color fill) { draw_.rounded_rect(rect, kRadius, fil
 
 // A title, and under it a dim detail line when there is one, centred on the row.
 void Panel::row_text(
-    Rect rect, const std::string& title, const std::string& detail, bool bold, Color color, float indent) {
-    (void)bold; // every row title is semibold
+    Rect rect, const std::string& title, const std::string& detail, Color color, float indent) {
     const float cy = rect.y + rect.h / 2, width = rect.w - indent - 150;
     draw_.text(bold_, draw_.fit(bold_, title, kBody, width), rect.x + indent, detail.empty() ? cy : cy - 15,
         kBody, color);
@@ -162,21 +160,20 @@ void Panel::row_text(
 }
 
 // A field with a switch at its right. The whole field takes the press.
-void Panel::field_switch(Rect rect, std::optional<PanelClick> click, bool on, const std::string& title,
-    const std::string& detail, bool enabled, bool bold, Color fill) {
-    const bool hover = enabled && click && hovered(rect);
-    if (hover) fill = fill == kActive ? kActiveHover : kSurfaceHover;
+void Panel::field_switch(
+    Rect rect, PanelClick click, bool on, const std::string& title, const std::string& detail, Color fill) {
+    if (hovered(rect)) fill = fill == kActive ? kActiveHover : kSurfaceHover;
     field(rect, fill);
-    row_text(rect, title, detail, bold, enabled ? kText : kDim);
-    switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, on, enabled, 1);
-    if (enabled && click) targets_.push_back({rect, click});
+    row_text(rect, title, detail, kText);
+    switch_control(rect.x + rect.w - 24, rect.y + rect.h / 2, on, true);
+    targets_.push_back({rect, click});
 }
 
 // A field with a title and a button at its right.
 void Panel::field_button(Rect rect, const std::string& title, const std::string& label,
     std::optional<PanelClick> click, std::optional<Screen> go_to, Look look) {
     field(rect, kSurface);
-    row_text(rect, title, "", false, kText);
+    row_text(rect, title, "", kText);
     const float w = button_width(label);
     button({rect.x + rect.w - kInset - w, rect.y + (rect.h - kButtonHeight) / 2, w, kButtonHeight}, label,
         click, go_to, look);
@@ -469,6 +466,7 @@ void Panel::draw_icon(Canvas& canvas, IconStyle style, bool santa_hat) {
     };
     // The white bar icon takes Steam's tint: grey when idle, and white on hover. Its colored
     // parts are half transparent, so they stay apart from the white parts like the blue does.
+    // It has no cel shading.
     const auto bar_white = [&](Color color, bool colored) {
         return style == IconStyle::BarWhite
             ? Color{255, 255, 255, static_cast<std::uint8_t>(colored ? 128 : 255)}
@@ -480,9 +478,16 @@ void Panel::draw_icon(Canvas& canvas, IconStyle style, bool santa_hat) {
     static_assert(std::size(logo::kShapes) == std::size(logo::bar::kShapes));
     for (std::size_t n = 0; n < std::size(logo::kShapes); ++n) {
         const auto& shape = tile ? logo::kShapes[n] : logo::bar::kShapes[n];
-        const bool accent = shape.fill == logo::Fill::Accent;
-        canvas.polygon(rings_of(shape.first_ring, shape.ring_count, ring_sizes, point),
-            bar_white(accent ? kAccent : kText, accent));
+        const auto rings = rings_of(shape.first_ring, shape.ring_count, ring_sizes, point);
+        const bool cel = shape.fill != logo::Fill::Text && shape.fill != logo::Fill::Accent;
+        if (cel && style == IconStyle::BarWhite) continue;
+        switch (shape.fill) {
+        case logo::Fill::Text: canvas.polygon(rings, bar_white(kText, false)); break;
+        case logo::Fill::Shade: canvas.polygon(rings, kShade); break;
+        case logo::Fill::Highlight: canvas.polygon(rings, kHighlight); break;
+        case logo::Fill::Accent: canvas.polygon(rings, bar_white(kAccent, true)); break;
+        case logo::Fill::AccentShade: canvas.polygon(rings, kShadeAccent); break;
+        }
     }
     if (!santa_hat) return;
     constexpr Color kHatRed{216, 52, 63};

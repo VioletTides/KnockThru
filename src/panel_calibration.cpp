@@ -1,11 +1,15 @@
 #include "panel.hpp"
 #include "panel_style.hpp"
 #include "calibrator.hpp"
+#include "card_views.hpp"
 #include "sprite_shapes.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <map>
 #include <string>
+#include <vector>
 
 namespace knockthru {
 
@@ -15,16 +19,44 @@ namespace {
 
 constexpr Color kTable{120, 92, 70};
 
-std::string target_title(CalibrationTarget target) { return kWayNames[target.card()]; }
+float head_radius(float height) { return 0.2964f * height; } // measured on the controller sprites
 
-float head_radius(float height) { return 0.288f * height; } // measured on the controller sprites
+// Whether each of a sprite's body rings is an outer edge rather than a hole: a ring inside an even number
+// of the others. Worked out once per sprite.
+const std::vector<bool>& outer_rings(const sprites::Sprite& sprite) {
+    static std::map<const sprites::Sprite*, std::vector<bool>> found;
+    auto [it, added] = found.try_emplace(&sprite);
+    if (!added) return it->second;
+    const auto& rings = sprite.body;
+    for (std::size_t i = 0; i < rings.size(); ++i) {
+        const float px = rings[i][0], py = rings[i][1];
+        int inside = 0;
+        for (std::size_t j = 0; j < rings.size(); ++j) {
+            if (j == i) continue;
+            bool in = false;
+            const auto& r = rings[j];
+            for (std::size_t k = 0, n = r.size() / 2; k < n; ++k) {
+                const float x0 = r[2 * k], y0 = r[2 * k + 1], x1 = r[2 * ((k + 1) % n)],
+                            y1 = r[2 * ((k + 1) % n) + 1];
+                if ((y0 > py) != (y1 > py) && px < x0 + (py - y0) / (y1 - y0) * (x1 - x0)) in = !in;
+            }
+            inside += in;
+        }
+        it->second.push_back(inside % 2 == 0);
+    }
+    return it->second;
+}
 
 // Draws a sprite with its anchor at (x, y), `height` pixels tall, turned
-// counterclockwise by `angle` degrees.
-void draw_sprite(
-    DrawList& canvas, const sprites::Sprite& sprite, float x, float y, float height, float angle) {
+// counterclockwise by `angle` degrees. It takes the cel shading baked nearest
+// that angle, so the light stays at the upper left as the sprite swings. A `solid` sprite fills its cut-outs
+// with the panel background.
+void draw_sprite(DrawList& canvas, const sprites::Sprite& sprite, float x, float y, float height, float angle,
+    bool solid) {
     const float a = angle * anim::kPi / 180, c = std::cos(a), s = std::sin(a);
-    const auto place = [&](const std::vector<std::vector<float>>& source) {
+    const auto& shading = *std::min_element(sprite.shadings.begin(), sprite.shadings.end(),
+        [&](const auto& a, const auto& b) { return std::abs(a.angle - angle) < std::abs(b.angle - angle); });
+    const auto place = [&](const sprites::Rings& source) {
         std::vector<std::vector<Point>> rings;
         for (const auto& ring : source) {
             auto& out = rings.emplace_back();
@@ -35,17 +67,37 @@ void draw_sprite(
         }
         return rings;
     };
-    canvas.polygon(place(sprite.body), kText);
-    if (!sprite.accent.empty()) canvas.polygon(place(sprite.accent), kAccent);
+    // Over a view, cut-out buttons and gaps the body encloses fill with the panel background, so they stay
+    // dark, as solid() does in readme_media.py.
+    const auto placed = place(sprite.body);
+    for (std::size_t i = 0; solid && i < placed.size(); ++i)
+        if (!outer_rings(sprite)[i])
+            canvas.polygon({placed[i]}, {kBackground.r, kBackground.g, kBackground.b});
+    canvas.polygon(placed, kText);
+    canvas.polygon(place(shading.shade), kShade);
+    canvas.polygon(place(shading.highlight), kHighlight);
+    canvas.polygon(place(sprite.accent), kAccent);
+    canvas.polygon(place(shading.accent_shade), kShadeAccent);
 }
 
+// Which way impact rays fly: all around the contact, or out to both sides along a
+// surface, starting clear of the controller head that rests on it.
+enum class Rays { Around, Sideways };
+
 // Impact lines that fly outward from (x, y) and fade. `played` runs from 0 to 1.
-void burst(DrawList& canvas, float x, float y, std::optional<float> played, float scale) {
+void burst(
+    DrawList& canvas, float x, float y, std::optional<float> played, float scale, Rays rays = Rays::Around) {
     if (!played) return;
     const float spread = anim::ease_out(*played), fade = 1 - anim::ease_in_out(*played);
-    for (int k = 0; k < 8; ++k) {
-        const float a = k * anim::kPi / 4 + anim::kPi / 8, dx = std::cos(a), dy = std::sin(a);
-        const float inner = (20 + 14 * spread) * scale, outer = inner + (8 - 2 * spread) * scale;
+    // Degrees clockwise from the right, as screen y points down.
+    constexpr float kAround[] = {22.5f, 67.5f, 112.5f, 157.5f, 202.5f, 247.5f, 292.5f, 337.5f};
+    constexpr float kSideways[] = {192, 214, 326, 348};
+    const bool around = rays == Rays::Around;
+    const float start = around ? 20 : 34;
+    const float* directions = around ? kAround : kSideways;
+    for (int k = 0, count = around ? 8 : 4; k < count; ++k) {
+        const float a = directions[k] * anim::kPi / 180, dx = std::cos(a), dy = std::sin(a);
+        const float inner = (start + 14 * spread) * scale, outer = inner + (8 - 2 * spread) * scale;
         // A short ray with round ends, shaped like the rays in images/logo.svg. A single polygon keeps the
         // faded color from doubling where separate end circles would overlap the bar.
         const float half = 3.2f * scale;
@@ -62,60 +114,207 @@ void burst(DrawList& canvas, float x, float y, std::optional<float> played, floa
     }
 }
 
+// Two short arcs beside a controller head while it buzzes, one pulse per buzz, on
+// the head's left (`side` -1) or right (1). They grow outward and fade.
+void buzz_arcs(DrawList& canvas, float x, float y, float radius, int side, float t, float action, int count,
+    float scale) {
+    for (int i = 0; i < count; ++i) {
+        const float local = (t - action - i * 0.18f) / 0.16f;
+        if (local < 0 || local >= 1) continue;
+        const float grow = 6 * anim::ease_out(local) * scale, mid = side < 0 ? anim::kPi : 0;
+        const Color color = faded(kAccent, 1 - anim::ease_in_out(local));
+        for (const float extra : {10.0f, 20.0f}) {
+            const float r = radius + extra * scale + grow;
+            canvas.arc(x, y, r - 1.5f * scale, r + 1.5f * scale, mid - 0.45f, mid + 0.45f, color);
+        }
+    }
+}
+
+// One dot per knock, centred on `cx`. Each fills as its knock lands, and all fade
+// out over the loop's last 0.4 s, so the loop starts where it ends.
+void knock_pips(DrawList& canvas, float cx, float y, float t, int knocks) {
+    const float shown = 1 - anim::ease_in_out((t - anim::kKnockLoop + 0.4f) / 0.4f);
+    for (int i = 0; i < knocks; ++i) {
+        const float x = cx + (i - (knocks - 1) / 2.0f) * 20, landed = t - anim::knock_time(i);
+        canvas.arc(x, y, 4.5f, 6.5f, 0, 2 * anim::kPi, kHairline);
+        const float r = landed >= 0 ? 5.5f * anim::ease_out_back(landed / 0.2f) : 0;
+        if (r > 0.1f) canvas.circle(x, y, r, faded(kAccent, shown));
+    }
+}
+
+// How far above a card's name the knock dots sit.
+constexpr float kPipsAbove = 36;
+
+// The views behind the tour's knock card, at the card's size.
+constexpr int kViewWidth = static_cast<int>(kSceneBox.w), kViewHeight = static_cast<int>(kSceneBox.h);
+
+// Fits a view to the card. The card's colour fades in over the bottom 200 px, so the knock dots and
+// the name sit on plain card, and the corners are rounded to match.
+void fit_to_card(Canvas& view) {
+    const float w = static_cast<float>(view.width()), h = static_cast<float>(view.height()), r = kRadius;
+    const float top = h - 200, solid = h - 90;
+    for (float y = top; y < h; y += 2)
+        view.polygon({{{0, y}, {w, y}, {w, y + 2}, {0, y + 2}}},
+            faded(kSurface, anim::ease_in_out((y - top) / (solid - top))));
+    std::vector<std::vector<Point>> corners;
+    for (int c = 0; c < 4; ++c) {
+        const float sx = c % 2 ? 1.0f : -1.0f, sy = c < 2 ? -1.0f : 1.0f;
+        const float cx = c % 2 ? w - r : r, cy = c < 2 ? r : h - r;
+        std::vector<Point> corner{{cx + sx * r, cy + sy * r}};
+        for (int i = 0; i <= 8; ++i) {
+            const float a = anim::kPi / 2 * i / 8;
+            corner.push_back({cx + sx * r * std::cos(a), cy + sy * r * std::sin(a)});
+        }
+        corners.push_back(corner);
+    }
+    view.erase(corners);
+}
+
+// Scales a small image up to the view's size, blending neighbouring pixels. `colour(p, wx, wy)` gets
+// the image's pixel p and its blend weights to the right and below.
+template <class Colour> Canvas scaled_view(int w, int h, Colour colour) {
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kViewWidth) * kViewHeight * 4);
+    auto* out = pixels.data();
+    for (int y = 0; y < kViewHeight; ++y) {
+        const float fy = std::clamp((y + 0.5f) * h / kViewHeight - 0.5f, 0.0f, h - 1.0f);
+        const int y0 = std::min(static_cast<int>(fy), h - 2);
+        for (int x = 0; x < kViewWidth; ++x, out += 4) {
+            const float fx = std::clamp((x + 0.5f) * w / kViewWidth - 0.5f, 0.0f, w - 1.0f);
+            const int x0 = std::min(static_cast<int>(fx), w - 2);
+            const Color c = colour(y0 * w + x0, fx - x0, fy - y0);
+            out[0] = c.r, out[1] = c.g, out[2] = c.b, out[3] = 255;
+        }
+    }
+    Canvas view(kViewWidth, kViewHeight, std::move(pixels));
+    fit_to_card(view);
+    return view;
+}
+
+// A value blended from an image's four pixels around p. `at(i)` reads pixel i.
+template <class At> float blended(At at, int p, int w, float wx, float wy) {
+    const float top = at(p) + (at(p + 1) - at(p)) * wx;
+    const float bottom = at(p + w) + (at(p + w + 1) - at(p + w)) * wx;
+    return top + (bottom - top) * wy;
+}
+
+// hero.gif's aurora, from card_views.hpp.
+Canvas aurora_view() {
+    return scaled_view(aurora::kWidth, aurora::kHeight, [](int p, float wx, float wy) {
+        const auto channel = [&](int c) {
+            const float v = blended([c](int i) { return static_cast<float>(aurora::kPixels[i * 3 + c]); }, p,
+                aurora::kWidth, wx, wy);
+            return static_cast<std::uint8_t>(std::lround(v));
+        };
+        return Color{channel(0), channel(1), channel(2)};
+    });
+}
+
+// A grey level as the Frame's monochrome passthrough shows it: tinted at SteamVR's default hue of 0.67,
+// with the brightness kept, as in readme_media.py's room scene.
+Color room_grey(float level) {
+    constexpr float kTint[3] = {0.964f, 0.951f, 1.586f};
+    const float linear = std::pow(level, 2.2f);
+    const auto channel = [&](float tint) {
+        return static_cast<std::uint8_t>(
+            std::lround(255 * std::pow(std::min(1.0f, linear * tint), 1 / 2.2f)));
+    };
+    return {channel(kTint[0]), channel(kTint[1]), channel(kTint[2])};
+}
+
+// The room photo from card_views.hpp. Scaling it up three times softens it like the cameras do.
+Canvas room_view() {
+    std::array<Color, 256> tint;
+    for (std::size_t i = 0; i < tint.size(); ++i) tint[i] = room_grey(static_cast<float>(i) / 255);
+    return scaled_view(room::kWidth, room::kHeight, [&](int p, float wx, float wy) {
+        const float level =
+            blended([](int i) { return static_cast<float>(room::kLevels[i]); }, p, room::kWidth, wx, wy);
+        return tint[static_cast<std::size_t>(std::lround(level))];
+    });
+}
 } // namespace
 
 // One knock kind on the shared knock timeline, fit into `box`. The layout is on
 // a 340 by 240 grid, the same as the README's knock kind cards. `finger` swaps the
-// controller in the headset scene for a hand.
-void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks, bool finger) {
+// controller in the headset scene for a hand. `solid` sprites hide a view behind them.
+void Panel::knock_scene(KnockKind kind, Rect box, float t, int knocks, bool finger, bool solid) {
     const float s = std::min(box.w / 340, box.h / 240);
     const float ox = box.x + (box.w - 340 * s) / 2, oy = box.y + (box.h - 240 * s) / 2;
     const auto X = [&](float x) { return ox + x * s; };
     const auto Y = [&](float y) { return oy + y * s; };
     const float gap = anim::knock_motion(t, knocks);
     const auto played = anim::impact(t, knocks);
-    // A counted calibration knock buzzes at once. An action buzzes after the 0.4 s wait.
+    // A counted calibration knock buzzes at once. An action buzzes after the 0.4 s wait: once after a double,
+    // twice after a triple.
     const float action = anim::knock_time(knocks - 1) + (knocks == 1 ? 0.05f : 0.4f);
-    const float shake = anim::buzz(t, action, 1) * s;
+    const int buzzes = std::max(1, knocks - 1);
+    const float shake = anim::buzz(t, action, buzzes) * s;
+    // Arcs pulse beside each controller head that buzzes. A finger feels no buzz.
+    const auto arcs = [&](float x, float y, float h, int side) {
+        buzz_arcs(draw_, X(x), Y(y), head_radius(h) * s, side, t, action, buzzes, s);
+    };
     if (kind == KnockKind::Together) {
         const float h = 150, cx = 170, cy = 105;
         const float offset = head_radius(h) * 0.95f + 30 * gap, tilt = 30 + 10 * gap;
         burst(draw_, X(cx), Y(cy), played, s);
-        draw_sprite(draw_, sprites::kControllerLeft, X(cx - offset) + shake, Y(cy), h * s, -tilt);
-        draw_sprite(draw_, sprites::kControllerRight, X(cx + offset) - shake, Y(cy), h * s, tilt);
+        draw_sprite(draw_, sprites::kControllerLeft, X(cx - offset) + shake, Y(cy), h * s, -tilt, solid);
+        draw_sprite(draw_, sprites::kControllerRight, X(cx + offset) - shake, Y(cy), h * s, tilt, solid);
+        arcs(cx - offset, cy, h, -1);
+        arcs(cx + offset, cy, h, 1);
     } else if (kind == KnockKind::Surface) {
-        const float h = 150, cx = 170, table_y = 200;
-        burst(draw_, X(cx), Y(table_y), played, s);
-        draw_sprite(draw_, sprites::kControllerRight, X(cx) + shake,
-            Y(table_y - head_radius(h) * 0.95f - 45 * gap), h * s, 135 - 12 * gap);
+        const float h = 150, cx = 170, table_y = 200, head_y = table_y - head_radius(h) * 0.95f - 45 * gap;
+        draw_sprite(draw_, sprites::kControllerRight, X(cx) + shake, Y(head_y), h * s, 135 - 12 * gap, solid);
         draw_.rounded_rect({X(cx - 130), Y(table_y), 260 * s, 16 * s}, 3 * s, kTable);
+        burst(draw_, X(cx), Y(table_y), played, s, Rays::Sideways); // over the table
+        arcs(cx, head_y, h, -1);
+        arcs(cx, head_y, h, 1);
     } else {
         const float h = 130, cx = 170, cy = 120, hw = 160, hx = cx + 70, edge = hx - hw / 2;
         // A finger knocks higher up the headset's edge, so the hand sits where the controller does.
         const float kx = finger ? edge + 6 : edge, ky = finger ? cy - 22 : cy;
         burst(draw_, X(kx), Y(ky), played, s);
-        draw_sprite(draw_, sprites::kHeadset, X(hx), Y(cy), hw / sprites::kHeadset.aspect * s, 0);
+        draw_sprite(draw_, sprites::kHeadset, X(hx), Y(cy), hw / sprites::kHeadset.aspect * s, 0, solid);
         if (finger) {
             // The finger points up at the headset's edge and pulls back along itself, so the knock is a
             // poke. A finger feels no buzz, so the hand does not shake. At height 88 the hand is a
             // little smaller than the controller.
             const float tilt = 20, a = tilt * anim::kPi / 180;
             draw_sprite(draw_, sprites::kHand, X(kx + 1 - 30 * gap * std::cos(a)),
-                Y(ky + 30 * gap * std::sin(a)), 88 * s, tilt + 4 * gap);
+                Y(ky + 30 * gap * std::sin(a)), 88 * s, tilt + 4 * gap, solid);
         } else {
-            draw_sprite(draw_, sprites::kControllerLeft, X(edge - head_radius(h) * 0.95f - 30 * gap) + shake,
-                Y(cy), h * s, -30 - 8 * gap);
+            const float head_x = edge - head_radius(h) * 0.95f - 30 * gap;
+            draw_sprite(
+                draw_, sprites::kControllerLeft, X(head_x) + shake, Y(cy), h * s, -30 - 8 * gap, solid);
+            arcs(head_x, cy, h, -1);
         }
     }
 }
 
-// A card with the knock kind's scene above its name.
-// Titled with `title`, or the way's name when it is empty.
-void Panel::knock_card(KnockKind kind, Rect box, float t, int knocks, bool finger, std::string title) {
+// A card with the knock kind's scene above the way's name. With `result`, the knock's result fills the card
+// behind the scene.
+void Panel::knock_card(KnockKind kind, Rect box, float t, int knocks, bool finger, bool result) {
     draw_.rounded_rect(box, kRadius, kSurface);
-    knock_scene(kind, {box.x + 20, box.y + 40, box.w - 40, 340}, t, knocks, finger);
-    if (title.empty()) title = kWayNames[way_of(kind, finger)];
-    draw_.text(bold_, title, box.x + box.w / 2, box.y + box.h - 60, kBody, kText, Align::Center);
+    if (result) result_backdrop(box, t, knocks);
+    knock_scene(kind, {box.x + 20, box.y + 40, box.w - 40, 340}, t, knocks, finger, result);
+    const float cx = box.x + box.w / 2, title_y = box.y + box.h - 60;
+    if (knocks > 1) knock_pips(draw_, cx, title_y - kPipsAbove, t, knocks);
+    draw_.text(bold_, kWayNames[way_of(kind, finger)], cx, title_y, kBody, kText, Align::Center);
+}
+
+// The view behind a tour knock card, as on the README's knock cards: VR, then the room over it at half
+// strength once a double knock turns passthrough on, or only the room once a triple switches to opaque.
+// It fades back over the loop's last 0.4 s, so the loop starts where it ends.
+void Panel::result_backdrop(Rect box, float t, int knocks) {
+    if (!vr_view_) {
+        vr_view_ = aurora_view();
+        room_view_ = room_view();
+    }
+    const float action = anim::knock_time(knocks - 1) + 0.4f;
+    const float shown =
+        anim::ease_in_out((t - action) / 0.5f) - anim::ease_in_out((t - anim::kKnockLoop + 0.4f) / 0.4f);
+    const float room = knocks == 2 ? 0.5f * shown : 0.5f + 0.5f * shown;
+    const int x = static_cast<int>(std::lround(box.x)), y = static_cast<int>(std::lround(box.y));
+    if (room < 1) draw_.draw(*vr_view_, x, y);
+    if (room > 0) draw_.draw(*room_view_, x, y, room);
 }
 
 // The status card while a knock is awaited: a pulsing dot and "Listening".
@@ -130,7 +329,7 @@ void Panel::listening(Rect status) {
 // The tour's Calibrate cards, each knocking twice on a loop. The two headset ways share the third column, a
 // half card each. A press opens Learn. A way that is off is faded and takes no press.
 void Panel::calibrate_cards(const PanelState& state, const TourView& tour) {
-    const float t = static_cast<float>(std::fmod(clock(), 2.6));
+    const float t = static_cast<float>(std::fmod(clock(), anim::kKnockLoop));
     // One title size for all four cards, the largest up to 26 that fits the longest name.
     float size = 26;
     for (const char* name : kWayNames)
@@ -145,6 +344,7 @@ void Panel::calibrate_cards(const PanelState& state, const TourView& tour) {
         const bool done = on && tour.calibrated[way];
         draw_.rounded_rect(r, kRadius, on && hovered(r) ? kSurfaceHover : kSurface);
         knock_scene(target.kind, {r.x + 16, r.y + 16, r.w - 32, r.h - 100}, t, 2, target.finger);
+        knock_pips(draw_, r.x + r.w / 2, r.y + r.h - 60 - kPipsAbove, t, 2);
         if (!on) draw_.rounded_rect(r, kRadius, faded(kSurface, 0.7f));
         const float cx = r.x + r.w / 2;
         draw_.text(bold_, kWayNames[way], cx, r.y + r.h - 60, size, on ? kText : kDim, Align::Center);
@@ -177,8 +377,8 @@ void Panel::calibration_header(const std::string& label, std::optional<PanelClic
 
 // Step 1: how to knock for calibration, one knock at a time. Back returns to the tour when it opened this.
 void Panel::learn_screen(const PanelState& state) {
-    calibration_header("Back", std::nullopt, state.tour ? Screen::Home : Screen::Knocks, target_title(learn_),
-        1, state.tour.has_value());
+    calibration_header("Back", std::nullopt, state.tour ? Screen::Home : Screen::Knocks,
+        kWayNames[learn_.card()], 1, state.tour.has_value());
     const Rect box = kSceneBox;
     draw_.rounded_rect(box, kRadius, kSurface);
     knock_scene(learn_.kind, {box.x + 20, box.y + 50, box.w - 40, 400},
@@ -206,8 +406,7 @@ void Panel::record_screen(const PanelState& state, const CalibrationView& view) 
     calibration_header("Cancel", PanelClick{PanelCommand::CancelCalibration, view.kind}, std::nullopt,
         "Recording", 2, state.tour.has_value());
     const Rect box = kSceneBox;
-    knock_card(view.kind, box, static_cast<float>(std::fmod(clock(), 2.0)), 1, view.finger,
-        target_title({view.kind, view.finger}));
+    knock_card(view.kind, box, static_cast<float>(std::fmod(clock(), 2.0)), 1, view.finger);
     draw_.text(regular_, "Wait for the ring, then knock once", box.x + box.w / 2, box.y + box.h - 28, kDetail,
         kDim, Align::Center);
 
@@ -285,8 +484,8 @@ void Panel::try_layout(CalibrationTarget target, bool saved, bool tour) {
     // Once saved, Done is the only way out, so the header drops Cancel.
     calibration_header(saved ? "" : "Cancel", PanelClick{PanelCommand::CancelCalibration, target.kind},
         std::nullopt, "Try it", 3, tour);
-    knock_card(target.kind, kSceneBox, static_cast<float>(std::fmod(clock(), 2.6)), 2, target.finger,
-        target_title(target));
+    knock_card(
+        target.kind, kSceneBox, static_cast<float>(std::fmod(clock(), anim::kKnockLoop)), 2, target.finger);
     const float x = kSceneBox.x + kSceneBox.w + 48;
     // Once saved, the heading and the Saved card come from saved_screen.
     if (saved) return;

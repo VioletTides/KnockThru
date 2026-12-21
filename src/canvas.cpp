@@ -81,6 +81,9 @@ Canvas::Canvas(int width, int height)
     : width_(width), height_(height), clip_x1_(width), clip_y1_(height),
       pixels_(static_cast<std::size_t>(width) * height * 4, 0) {}
 
+Canvas::Canvas(int width, int height, std::vector<std::uint8_t> pixels)
+    : width_(width), height_(height), clip_x1_(width), clip_y1_(height), pixels_(std::move(pixels)) {}
+
 void Canvas::clip(int x0, int y0, int x1, int y1) {
     clip_x0_ = std::clamp(x0, 0, width_);
     clip_y0_ = std::clamp(y0, 0, height_);
@@ -312,11 +315,24 @@ void Canvas::cover(const Point* points, const std::uint32_t* ring_sizes, std::si
 }
 
 void Canvas::arc(float cx, float cy, float inner, float outer, float from, float to, Color color) {
-    const int x0 = std::max(static_cast<int>(std::floor(cx - outer - 1)), clip_x0_),
-              x1 = std::min(static_cast<int>(std::ceil(cx + outer + 1)), clip_x1_);
-    const int y0 = std::max(static_cast<int>(std::floor(cy - outer - 1)), clip_y0_),
-              y1 = std::min(static_cast<int>(std::ceil(cy + outer + 1)), clip_y1_);
     const bool full = to - from >= 2 * anim::kPi - 0.001f; // a whole turn, give or take float rounding
+    // The box around the arc, from the centre, with y up. A sliver needs only both ends at both
+    // radii plus each quarter turn it passes, which keeps short arcs cheap.
+    float left = -outer, right = outer, down = -outer, up = outer;
+    if (!full) {
+        left = right = outer * std::cos(from), down = up = outer * std::sin(from);
+        const auto take = [&](float angle, float r) {
+            left = std::min(left, r * std::cos(angle)), right = std::max(right, r * std::cos(angle));
+            down = std::min(down, r * std::sin(angle)), up = std::max(up, r * std::sin(angle));
+        };
+        take(from, inner), take(to, inner), take(to, outer);
+        const float quarter = anim::kPi / 2;
+        for (float q = std::ceil(from / quarter) * quarter; q < to; q += quarter) take(q, outer);
+    }
+    const int x0 = std::max(static_cast<int>(std::floor(cx + left - 2)), clip_x0_),
+              x1 = std::min(static_cast<int>(std::ceil(cx + right + 2)), clip_x1_);
+    const int y0 = std::max(static_cast<int>(std::floor(cy - up - 2)), clip_y0_),
+              y1 = std::min(static_cast<int>(std::ceil(cy - down + 2)), clip_y1_);
     for (int y = y0; y < y1; ++y) {
         for (int x = x0; x < x1; ++x) {
             const float dx = x + 0.5f - cx, dy = cy - (y + 0.5f);

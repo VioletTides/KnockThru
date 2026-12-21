@@ -34,8 +34,7 @@ void Panel::debug_screen(const PanelState& state) {
     page_title("Advanced");
     // The tabs sit on the header line at the right, and a message fits between them and the title.
     const Rect track{kPage + kPageWidth - 456, kHeaderY - 34, 456, 68};
-    const auto tabs =
-        segments(track, {"Live", "Tuning", "Status"}, static_cast<int>(debug_tab_), kBody, kActive);
+    const auto tabs = segments(track, {"Live", "Tuning", "Status"}, static_cast<int>(debug_tab_), kBody);
     for (std::size_t i = 0; i < tabs.size(); ++i)
         targets_.push_back({tabs[i], std::nullopt, std::nullopt, std::nullopt, static_cast<DebugTab>(i)});
     if (!state.message.empty()) page_message(state, track.x - 24);
@@ -168,8 +167,8 @@ void Panel::debug_live(const DebugView& view) {
 void Panel::tuning_row(Rect rect, const Tunable& tunable, int index, bool divider) {
     if (divider) draw_.rounded_rect({rect.x + kInset, rect.y, rect.w - 2 * kInset, 1.5f}, 0, kHairline);
     const float cy = rect.y + rect.h / 2, right = rect.x + rect.w - kInset;
-    row_text({rect.x, rect.y, rect.w - 216 - kInset + 150 - 16, rect.h}, tunable.label, tunable.detail, true,
-        kText);
+    row_text(
+        {rect.x, rect.y, rect.w - 216 - kInset + 150 - 16, rect.h}, tunable.label, tunable.detail, kText);
     stepper(right, cy, number(tunable.value, tunable.decimals), tunable.changed() ? kUpdate : kText, index);
 }
 
@@ -304,7 +303,7 @@ void Panel::debug_status(const DebugView& view) {
             kTop + 3 * (kRowHeight + kRowGap) + kGroupGap - kRowGap + i * (kRowHeight + kRowGap), kPageWidth,
             kRowHeight};
         field(rect, kSurface);
-        row_text(rect, tests[i].first, "", false, kText);
+        row_text(rect, tests[i].first, "", kText);
         float x = rect.x + rect.w - kInset;
         for (int b = 1; b >= 0; --b) {
             const auto& test = tests[i].second[b];

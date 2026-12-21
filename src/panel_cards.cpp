@@ -167,7 +167,7 @@ void Panel::advanced_warning() {
     const Rect remind{card.x + kInset, cy - kActionHeight / 2, card.w - 2 * kInset, kActionHeight};
     if (hovered(remind)) draw_.rounded_rect(remind, kControlRadius, kSurfaceHover);
     draw_.text(bold_, "Don't remind me", card.x + kCardPad, cy, kBody, kText);
-    switch_control(card.x + card.w - kCardPad, cy, dont_remind_, true, 1);
+    switch_control(card.x + card.w - kCardPad, cy, dont_remind_, true);
     targets_.push_back({remind});
     targets_.back().dont_remind = !dont_remind_;
 }

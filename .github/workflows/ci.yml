@@ -25,7 +25,7 @@ jobs:
       # Pinned to the version that formatted the tree, because releases format differently.
       - name: Check formatting
         run: |
-          pipx run clang-format==23.1.1 --dry-run --Werror $(git ls-files 'src/*.cpp' 'src/*.hpp' 'tests/*.cpp' 'tests/*.hpp' | grep -v -E 'logo_shapes|sprite_shapes|hat_shapes')
+          pipx run clang-format==23.1.1 --dry-run --Werror $(git ls-files 'src/*.cpp' 'src/*.hpp' 'tests/*.cpp' 'tests/*.hpp' | grep -v -E 'logo_shapes|sprite_shapes|hat_shapes|card_views')
 
       - name: Build and test
         run: |

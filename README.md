@@ -230,12 +230,19 @@ python3 scripts/readme_media.py
 
 To write only some images, name them, as in `python3 scripts/readme_media.py hero timing`. The hero, knock-kinds, and timing images skip the panel renders and take under 40 s each.
 
-The hero's room is `images/photos/living-room.jpg`, a CC0 photo from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Living_room_(Unsplash).jpg). `room_scene()` in `scripts/readme_media.py` turns it grey and tints it with SteamVR's default passthrough hue.
+The hero's room is `images/photos/living-room.jpg`, a CC0 photo from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Living_room_(Unsplash).jpg). `room_scene()` in `scripts/readme_media.py` turns it grey and tints it with SteamVR's default passthrough hue. The tour's knock card shows the same room and the hero's aurora. `scripts/card_views.py` writes both into `src/card_views.hpp`.
 
 The controller and headset sprites in `images/cad/` come from Valve's CAD files. To render them again, download the STEP files from [Valve's Steam Frame repository](https://gitlab.steamos.cloud/SteamHardware/SteamFrame) into one folder. Then run this, which needs cadquery and opencv-python and takes about 12 minutes:
 
 ```sh
 python3 scripts/cad_sprites.py <CAD folder>
+```
+
+Then trace them into `src/sprite_shapes.hpp`, and build the logo from those outlines. The logo script writes `src/logo_shapes.hpp`, `images/logo.svg`, `images/logo-wordmark.svg`, and `images/social-preview.png`. It needs fontTools, Pillow, and rsvg-convert.
+
+```sh
+python3 scripts/trace_sprites.py
+python3 scripts/logo.py
 ```
 
 To replay the knock recording from a bug report, unzip the report and run this:

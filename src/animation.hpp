@@ -51,9 +51,12 @@ constexpr float kFirstKnock = 0.5f, kKnockGap = 0.3f;
 
 inline float knock_time(int i) { return kFirstKnock + i * kKnockGap; }
 
+// The length of a knock card's loop, in seconds.
+constexpr float kKnockLoop = 2.6f;
+
 // How far a controller is from the contact point, from 0 (touching) to 1 (rest).
-// Each knock pulls back a little, speeds up into the contact, and rebounds. After
-// the last knock it settles back to rest.
+// Each knock pulls back most of the way, so every knock reads as its own, speeds up
+// into the contact, and rebounds. After the last knock it settles back to rest.
 inline float knock_motion(float t, int knocks) {
     const float first = knock_time(0), last = knock_time(knocks - 1);
     if (t <= first)
@@ -63,7 +66,7 @@ inline float knock_motion(float t, int knocks) {
         const float contact = knock_time(i), previous = knock_time(i - 1);
         if (t <= contact)
             return keyframes(t,
-                {{previous, 0.0f, ease_in}, {contact - kKnockGap / 2, 0.55f, ease_out},
+                {{previous, 0.0f, ease_in}, {contact - kKnockGap / 2, 0.85f, ease_out},
                     {contact, 0.0f, ease_in}});
     }
     return keyframes(t, {{last, 0.0f, ease_in}, {last + 0.35f, 1.0f, ease_out_back}});
@@ -78,11 +81,12 @@ inline std::optional<float> impact(float t, int knocks) {
     return std::nullopt;
 }
 
-// A small side-to-side shake, one burst per buzz, in pixels.
+// A small side-to-side shake, one burst per buzz, in pixels. It swings at 12.5 Hz
+// from a peak, so the README's 25 fps GIFs catch it at alternating peaks.
 inline float buzz(float t, float action, int count) {
     for (int i = 0; i < count; ++i) {
         const float local = t - action - i * 0.18f;
-        if (local >= 0 && local < 0.12f) return 3 * std::sin(local * 2 * kPi * 25) * (1 - local / 0.12f);
+        if (local >= 0 && local < 0.12f) return 3 * std::cos(local * 2 * kPi * 12.5f) * (1 - local / 0.12f);
     }
     return 0;
 }
