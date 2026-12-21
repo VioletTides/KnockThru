@@ -52,8 +52,8 @@ void Updater::install() {
     log("Installing KnockThru " + latest_->version + " from " + latest_->url);
     state_.update.status = Status::Installing;
     progress_ = 0;
-    install_job_ = std::async(std::launch::async,
-        [release = *latest_, work = work_, cancel = &cancel_, progress = &progress_] {
+    install_job_ = std::async(
+        std::launch::async, [release = *latest_, work = work_, cancel = &cancel_, progress = &progress_] {
             install_release(release, install_directory(), work, cancel, progress);
         });
 }
@@ -111,7 +111,8 @@ void Updater::take_check(Polled& polled) {
         // What's new lists the ready version's notes above this version's.
         state_.release_notes =
             newer ? notes_between(release.whats_new, kVersion, release.version) : std::vector<VersionNotes>{};
-        state_.release_notes.insert(state_.release_notes.end(), installed_notes_.begin(), installed_notes_.end());
+        state_.release_notes.insert(
+            state_.release_notes.end(), installed_notes_.begin(), installed_notes_.end());
         // An automatic check that finds nothing leaves the header as it was.
         if (newer || !automatic_)
             state_.update = {newer ? Status::Available : Status::Current, release.version, ""};
@@ -141,7 +142,8 @@ void Updater::take_install(Polled& polled) {
         if (!reason.empty() && reason.back() != '.') reason += '.';
         state_.update = {Status::Failed, version, error.what()};
         state_.update_notice = UpdateNotice{true,
-            "Version " + version + " was not installed. " + reason + " You still have version " + kVersion + "."};
+            "Version " + version + " was not installed. " + reason + " You still have version " + kVersion
+                + "."};
         log("Update not installed: " + reason);
     }
 }
