@@ -1066,7 +1066,7 @@ def knock_kinds():
     cell, height, header, cells = 340, 300, 56, 4
     window = 228  # each card shows the headset view above this line, and its label below
     label, title = font(22, bold=True), font(24, bold=True)
-    titles = {2: "Knock twice: passthrough turns on or off", 3: "Knock three times: the style switches"}
+    titles = {2: "Knock twice: passthrough turns on or off", 3: "Knock thrice: the style switches"}
     width = cell * cells
 
     # The view behind the cards changes as in hero.gif: VR, then translucent after the double,
