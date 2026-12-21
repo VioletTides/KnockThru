@@ -87,6 +87,15 @@ int main() {
             && loaded.get(KnockKind::Surface, 2) == KnockAction::None
             && loaded.get(KnockKind::Together, 3) == KnockAction::Style && !loaded.shared(3),
         "knock_actions loads, and kinds and counts it leaves out keep their default");
+    check(loaded.get(KnockKind::Headset, 3, true) == KnockAction::PerfGraph
+            && loaded.get(KnockKind::Headset, 2, true) == KnockAction::Passthrough,
+        "without a finger entry, finger knocks do what headset knocks do");
+    std::ofstream(user / "config.json", std::ios::trunc)
+        << R"({"knock_actions": {"headset": {"3": "perf_graph"}, "finger": {"3": "none"}}})";
+    const auto finger_actions = load_config(install).knock_actions;
+    check(finger_actions.get(KnockKind::Headset, 3, true) == KnockAction::None
+            && finger_actions.get(KnockKind::Headset, 3) == KnockAction::PerfGraph,
+        "a finger entry sets finger knocks apart from headset knocks");
     for (const auto* bad : {R"({"knock_actions": {"headset": {"3": "fly"}}})",
              R"({"knock_actions": {"headset": {"4": "style"}}})",
              R"({"knock_actions": {"elbow": {"2": "style"}}})"}) {
@@ -101,11 +110,25 @@ int main() {
     save_knock_actions(changed);
     check(load_config(install).knock_actions == changed && changed.shared(3) == KnockAction::PerfGraph,
         "save_knock_actions loads back");
+    changed.set(KnockKind::Headset, 2, KnockAction::None, true);
+    save_knock_actions(changed);
+    check(load_config(install).knock_actions == changed
+            && load_config(install).knock_actions.get(KnockKind::Headset, 2) == KnockAction::Passthrough,
+        "save_knock_actions keeps the finger row apart");
     save_knock_actions(KnockActions{});
     check(load_config(install).knock_actions.is_default() && !load_config(install).sounds
             && std::ifstream(user / "config.json")
             && read(user / "config.json").find("knock_actions") == std::string::npos,
         "saving the defaults removes knock_actions and keeps other settings");
+    fs::remove(user / "config.json");
+
+    check(load_config(install).logo == Logo::Automatic, "the logo is automatic by default");
+    save_logo(Logo::SantaHat);
+    check(load_config(install).logo == Logo::SantaHat, "save_logo loads back");
+    save_logo(Logo::Automatic);
+    check(read(user / "config.json").find("logo") == std::string::npos, "saving Automatic removes logo");
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"logo": "reindeer"})";
+    check(expect_throw([&] { load_config(install); }, "logo must be"), "logo rejects an unknown name");
     fs::remove(user / "config.json");
 
     {

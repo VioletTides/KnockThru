@@ -216,6 +216,31 @@ int main() {
     }
 
     {
+        // The ready version's notes come from its tag on GitHub, or from beside a test manifest.
+        check(whats_new_url("1.4.0")
+                == "https://raw.githubusercontent.com/VioletTides/KnockThru/v1.4.0/assets/whats-new.md",
+            "a release's notes come from its tag");
+        check(whats_new_url("1.4.0", "file:///tmp/trial/knockthru.framedrop.json")
+                == "file:///tmp/trial/whats-new.md",
+            "a test release's notes sit beside its manifest");
+
+        const auto trial = root / "trial";
+        const auto zip_url = "file://" + (trial / "knockthru-0.9.0-linux-arm64.zip").string();
+        write(trial / "knockthru.framedrop.json", manifest(zip_url, std::string(64, '0')));
+        setenv("KNOCKTHRU_UPDATE_MANIFEST",
+            ("file://" + (trial / "knockthru.framedrop.json").string()).c_str(), 1);
+        const auto bare = fetch_latest_release(root / "work-notes");
+        check(bare.version == "0.9.0" && bare.whats_new.empty(), "a release without notes still updates");
+        write(
+            trial / "whats-new.md", "# What's new\n\n## 0.9.0\n- Knock thrice\n\n## 0.8.0\n- Knock twice\n");
+        const auto noted = fetch_latest_release(root / "work-notes");
+        unsetenv("KNOCKTHRU_UPDATE_MANIFEST");
+        check(noted.whats_new.size() == 2 && noted.whats_new[0].version == "0.9.0"
+                && noted.whats_new[0].notes == std::vector<std::string>{"Knock thrice"},
+            "the check reads the release's notes");
+    }
+
+    {
         // Canceling stops a running program, a download that hangs, and an install, quickly.
         std::atomic<bool> cancel{false};
         std::thread canceler([&] {

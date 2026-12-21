@@ -4,7 +4,7 @@
 //        panel_preview --bench
 // The calibration steps also get frame sequences in OUTPUT_DIRECTORY/frames, at 25
 // frames a second, to review the animations. The --readme form writes clean states for
-// the README images instead. The --bench form prints milliseconds per frame for
+// the README images instead. The --bench form prints microseconds per frame for
 // the screens the headset redraws most.
 #include "debug_view.hpp"
 #include "panel.hpp"
@@ -39,6 +39,13 @@ void shot(Panel& panel, const PanelState& state, double t, const std::filesystem
     panel.render(state, hover, t - 0.5);
     panel.render(state, hover, t).write_png(path);
 }
+
+// The centres of the sidebar items.
+constexpr std::pair<float, float> kHome{148, 166}, kKnocks{148, 258}, kActions{148, 334}, kGeneral{148, 426},
+    kUpdates{148, 502}, kAdvanced{148, 594};
+
+// The Calibrate button on a Knocks row: 0 together, 1 surface, 2 headset, 3 finger.
+std::pair<float, float> calibrate_button(int way) { return {947, 200 + way * 152.5f}; }
 
 // Beat Saber running with passthrough off, where most screens start.
 PanelState beat_saber_idle() {
@@ -93,9 +100,9 @@ void debug_view(const std::filesystem::path& out, const PanelState& idle) {
     live.confirmed_peak = 34;
     view.tunables = tunables(live, saved);
 
-    view.status_left = {{"Game", "Half-Life: Alyx", "", false}, {"Passthrough", "On", "", false},
-        {"Debug port", "140 ms", "Switches Room View", false}, {"Pose rate", "1000/s", "", false}};
-    view.status_right = {{"CPU", "2.3%", "", false}, {"Battery", "Plugged in", "", false}};
+    view.status = {{"Game", "Half-Life: Alyx", "", false}, {"Passthrough", "On", "", false},
+        {"Debug port", "140 ms", "Switches passthrough", false}, {"Pose rate", "1000/s", "", false},
+        {"CPU", "2.3%", "", false}, {"Battery", "Plugged in", "", false}};
 
     PanelState state = idle;
     state.debug = &view;
@@ -103,31 +110,32 @@ void debug_view(const std::filesystem::path& out, const PanelState& idle) {
         panel.render(state);
         panel.click(x, y);
     };
-    click(460, 60); // Settings
-    click(1050, 560); // the Advanced row
+    click(kAdvanced.first, kAdvanced.second);
     panel.render(state).write_png(out / "debug-warning.png");
     click(900, 441); // Don't remind me
     panel.render(state).write_png(out / "debug-warning-remind.png");
     click(812, 551); // Open
     const std::array<std::pair<float, const char*>, 3> tabs{
-        {{227, "live"}, {600, "tuning"}, {973, "status"}}};
+        {{780, "live"}, {932, "tuning"}, {1084, "status"}}};
     for (const auto& [x, name] : tabs) {
-        click(x, 160);
+        click(x, 68);
         panel.render(state).write_png(out / (std::string("debug-") + name + ".png"));
     }
-    click(600, 160);
-    click(900, 428); // All settings
+    click(932, 68);
+    click(700, 554); // All settings
     panel.render(state).write_png(out / "debug-tuning-all.png");
+    click(1051, 554); // Next
+    panel.render(state).write_png(out / "debug-tuning-all-2.png");
     view.tunables = tunables(saved.detector, saved);
     panel.render(state).write_png(out / "debug-tuning-saved.png");
-    click(1000, 680); // Restore defaults
+    click(1022, 677); // Restore defaults
     panel.render(state).write_png(out / "debug-restore.png");
     click(388, 496); // Cancel
 
     // A fast swing: the right controller passes the 100 m/s² full scale for 0.5 s, and one bucket is not a
     // number. The left trace has a run of off-scale buckets and an infinite one.
     view.tunables = tunables(live, saved);
-    click(184, 160);
+    click(780, 68);
     auto& right = view.accel[static_cast<int>(Device::Right)];
     for (int i = 0; i < 50; ++i) right[700 + i] = 60 + 340 * std::sin(i * 3.14159f / 49);
     right[760] = std::nanf("");
@@ -138,16 +146,13 @@ void debug_view(const std::filesystem::path& out, const PanelState& idle) {
     panel.render(state, std::make_pair(100.0f, 68.0f)).write_png(out / "debug-live-swing.png");
 }
 
-// Walks through the five calibration steps, as clicks and the app would.
+// Walks through the calibration steps, as clicks and the app would.
 void calibration(const std::filesystem::path& out, const PanelState& idle) {
     Panel panel(KNOCKTHRU_FONTS);
     panel.render(idle, std::nullopt, 10);
-    panel.click(460, 60); // Settings on the main screen
+    panel.click(kKnocks.first, kKnocks.second);
     panel.render(idle, std::nullopt, 10.2);
-    panel.click(1050, 184); // Calibrate in Settings
-    shot(panel, idle, 10.6, out / "calibrate-1-pick.png", std::make_pair(600.0f, 400.0f));
-    frames(panel, idle, out, "pick", 20.8, 2.6);
-    panel.click(600, 400); // the surface card
+    panel.click(calibrate_button(1).first, calibrate_button(1).second);
     shot(panel, idle, 30.6, out / "calibrate-2-learn.png");
     frames(panel, idle, out, "learn", 40, 2);
 
@@ -182,11 +187,16 @@ void calibration(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 70.6, out / "calibrate-4-try.png");
     frames(panel, state, out, "try", 71, 2.6);
     state.calibration->trial_passed = false;
-    state.calibration->trial_heard = "a surface knock thrice";
+    state.calibration->trial_heard = "you knock thrice with a controller on a surface";
     state.calibration->trial_t = 74;
     shot(panel, state, 74.6, out / "calibrate-4-try-miss.png");
     state.calibration->trial_passed = true;
     shot(panel, state, 75.6, out / "calibrate-4-try-pass.png");
+    state.message = "Calibration not saved: Cannot write calibration.json";
+    state.message_is_error = true;
+    shot(panel, state, 76.6, out / "calibrate-4-try-save-failed.png");
+    state.message.clear();
+    state.message_is_error = false;
 
     state.calibration.reset();
     state.calibration_saved = CalibrationTarget{KnockKind::Surface};
@@ -199,15 +209,13 @@ void calibration(const std::filesystem::path& out, const PanelState& idle) {
 }
 
 // Finger knock calibration: the Learn screen, recording with a controller knock on the headset ignored,
-// a missed try, and the Saved banner with finger knocks off.
+// a missed try, and the Saved screen with finger knocks off.
 void finger_calibration(const std::filesystem::path& out, const PanelState& idle) {
     Panel panel(KNOCKTHRU_FONTS);
     panel.render(idle, std::nullopt, 10);
-    panel.click(460, 60); // Settings on the main screen
+    panel.click(kKnocks.first, kKnocks.second);
     panel.render(idle, std::nullopt, 10.2);
-    panel.click(1050, 184); // Calibrate in Settings
-    panel.render(idle, std::nullopt, 10.4);
-    panel.click(964, 560); // the finger card, under controller on the headset
+    panel.click(calibrate_button(3).first, calibrate_button(3).second);
     shot(panel, idle, 30.6, out / "calibrate-finger-2-learn.png");
 
     PanelState state = idle;
@@ -230,7 +238,7 @@ void finger_calibration(const std::filesystem::path& out, const PanelState& idle
     view.ignored.reset();
     view.phase = CalibrationView::Phase::Trying;
     view.trial_passed = false;
-    view.trial_heard = "a finger knock thrice";
+    view.trial_heard = "you knock thrice with a finger on the headset";
     view.trial_t = 74;
     state.calibration = view;
     shot(panel, state, 74.6, out / "calibrate-finger-4-try-miss.png");
@@ -255,11 +263,11 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     state.finger = true;
     shot(panel, state, 21, out / "tour-2-kinds-finger.png");
     state.tour->step = TourView::Step::Calibrate;
-    shot(panel, state, 30, out / "tour-3-calibrate.png", std::make_pair(600.0f, 400.0f));
-    panel.click(600, 400); // the surface card opens the Learn screen
+    shot(panel, state, 30, out / "tour-3-calibrate.png", std::make_pair(457.0f, 380.0f));
+    panel.click(457, 380); // the surface card opens the Learn screen
     shot(panel, state, 32, out / "tour-3-calibrate-learn.png");
-    panel.click(100, 60); // Back returns to the tour
-    state.tour->calibrated[static_cast<int>(KnockKind::Surface)] = true;
+    panel.click(110, 68); // Back returns to the tour
+    state.tour->calibrated[CalibrationTarget{KnockKind::Surface}.card()] = true;
     shot(panel, state, 34, out / "tour-3-calibrate-saved.png");
     state.finger = false;
     state.tour->step = TourView::Step::Double;
@@ -285,7 +293,7 @@ void tour(const std::filesystem::path& out, const PanelState& idle) {
     shot(panel, state, 80, out / "tour-6-done.png");
     state.tour->step = TourView::Step::Triple;
     panel.render(state, std::nullopt, 89);
-    panel.click(856, 692); // Skip opens the confirm card
+    panel.click(788, 692); // Skip opens the confirm card
     shot(panel, state, 90, out / "tour-skip-confirm.png");
     panel.click(388, 496); // Keep going
     state.tour->step = TourView::Step::Kinds;
@@ -304,7 +312,7 @@ struct Recorder {
     std::filesystem::path dir;
     double t = 100;
     int index = 0;
-    Point rest{300, 730}; // hovers nothing on the main screen or under the Saved banner
+    Point rest{300, 730}; // hovers nothing on Home, Knocks, or the Saved screen
     std::optional<Point> pointer = rest; // starts and ends the loop at rest
     std::optional<Point> from, bend, to; // a pointer move in progress, along a curve through bend
     double move_t = 0, move_s = 0;
@@ -363,7 +371,7 @@ struct Recorder {
     }
 };
 
-// A surface calibration from the Settings button to the saved banner, as frames in `dir`.
+// A surface calibration from Knocks to the Saved screen and back Home, as frames in `dir`.
 // Counted knocks land on the contacts of the panel's own knock drawing.
 void readme_calibration(const std::filesystem::path& dir) {
     Panel panel(KNOCKTHRU_FONTS);
@@ -371,19 +379,15 @@ void readme_calibration(const std::filesystem::path& dir) {
     state.version = "0.2.0";
     Recorder rec{&panel, dir};
     rec.play(state, 0.5);
-    rec.aim(460, 64); // Settings
+    rec.aim(kKnocks.first, kKnocks.second);
     rec.play(state, 1.0);
     rec.click();
     rec.play(state, 0.4);
-    rec.aim(1050, 188); // Calibrate
-    rec.play(state, 1.2);
-    rec.click();
-    rec.play(state, 0.5);
-    rec.aim(600, 420); // the surface card
-    rec.play(state, 1.5);
+    rec.aim(calibrate_button(1).first, calibrate_button(1).second); // Calibrate on the surface row
+    rec.play(state, 1.4);
     rec.click();
     rec.play(state, 1.2);
-    rec.aim(1040, 656); // Start, which the app answers by recording
+    rec.aim(1040, 692); // Start, which the app answers by recording
     rec.play(state, 1.0);
     rec.click();
 
@@ -428,31 +432,33 @@ void readme_calibration(const std::filesystem::path& dir) {
     rec.click();
     state.calibration.reset();
     state.calibration_saved = CalibrationTarget{KnockKind::Surface};
+    state.calibrated[CalibrationTarget{KnockKind::Surface}.card()] = true; // as the app notes after a save
     rec.play(state, 0.8);
-    rec.aim(1043, 632); // Done on the Saved banner, back to Settings
+    rec.aim(1030, 692); // Done on the Saved screen, back to Knocks
     rec.play(state, 1.2);
     rec.click();
     rec.play(state, 0.5);
-    rec.aim(100, 68); // Back, to the main screen the loop starts on
+    rec.aim(kHome.first, kHome.second); // Home, the screen the loop starts on
     rec.play(state, 1.0);
     rec.click();
     rec.play(state, 0.4);
     rec.finish(state, 1.6);
 }
 
-// Installing an update from the dot on the Settings button to the restarted app, as frames in `dir`.
+// Installing an update from the dot on Updates to the restarted app, as frames in `dir`.
 void readme_update(const std::filesystem::path& dir) {
     Panel panel(KNOCKTHRU_FONTS);
     PanelState state = beat_saber_idle();
     state.version = "1.0.0";
     state.update = {UpdateView::Status::Available, "1.1.0", ""};
+    state.release_notes = {{"1.0.0", {"First release"}}}; // from assets/whats-new.md
     Recorder rec{&panel, dir};
     rec.play(state, 1.2);
-    rec.aim(460, 64); // Settings, with its yellow update dot
+    rec.aim(kUpdates.first, kUpdates.second); // Updates, with its yellow dot
     rec.play(state, 1.1);
     rec.click();
     rec.play(state, 0.6);
-    rec.aim(1035, 68); // Install 1.1.0
+    rec.aim(1016, 170); // Install 1.1.0
     rec.play(state, 1.4);
     rec.click();
     state.update.status = UpdateView::Status::Installing;
@@ -473,6 +479,8 @@ void readme_update(const std::filesystem::path& dir) {
     rec.panel = &restarted;
     state.version = "1.1.0";
     state.update = {UpdateView::Status::Updated, "1.0.0", ""};
+    state.release_notes.insert(
+        state.release_notes.begin(), {"1.1.0", {"Choose what knocking twice or thrice does in Settings"}});
     state.update_notice = UpdateNotice{false, "You now have version 1.1.0. You had version 1.0.0."};
     rec.play(state, 1.0);
     rec.aim(832, 466); // OK on the card
@@ -483,7 +491,7 @@ void readme_update(const std::filesystem::path& dir) {
     rec.finish(state, 1.8);
 }
 
-// Sending a report: Settings, Report, then Done once the phone has the report, as frames in
+// Sending a report: General, Report, then Done once the phone has the report, as frames in
 // `dir`. The README script draws the phone beside it, timed from the Report click.
 void readme_report(const std::filesystem::path& dir) {
     Panel panel(KNOCKTHRU_FONTS);
@@ -493,18 +501,22 @@ void readme_report(const std::filesystem::path& dir) {
     state.report_full = true;
     Recorder rec{&panel, dir};
     rec.play(state, 0.8);
-    rec.aim(460, 64); // Settings
+    rec.aim(kGeneral.first, kGeneral.second);
     rec.play(state, 1.1);
     rec.click();
     rec.play(state, 0.5);
-    rec.aim(1050, 542); // Report on the Something wrong? row
+    rec.aim(1051, 462); // Report on the Something wrong? row
     rec.play(state, 1.3);
     rec.click();
     rec.play(state, 0.3);
     rec.aim(rec.rest.first, rec.rest.second); // out of the way while the phone works
     rec.play(state, 17.5);
-    rec.aim(951, 627); // Done
+    rec.aim(951, 627); // Done, back to General
     rec.play(state, 1.1);
+    rec.click();
+    rec.play(state, 0.4);
+    rec.aim(kHome.first, kHome.second);
+    rec.play(state, 1.0);
     rec.click();
     rec.play(state, 0.4);
     rec.finish(state, 1.8);
@@ -515,16 +527,16 @@ int readme(const std::filesystem::path& out) {
     Panel panel(KNOCKTHRU_FONTS);
     PanelState state = beat_saber_idle();
     shot(panel, state, 10, out / "readme-off.png");
-    // The report card, opened from Settings. The README script dims its sample QR code.
+    // The report card, opened from General. The README script dims its sample QR code.
     Panel report_panel(KNOCKTHRU_FONTS);
     PanelState report = state;
     report.version = "0.2.0";
     report.report_url = kReportUrl;
     report.report_full = true;
     report_panel.render(report, std::nullopt, 40);
-    report_panel.click(460, 60); // Settings
+    report_panel.click(kGeneral.first, kGeneral.second);
     report_panel.render(report, std::nullopt, 41);
-    report_panel.click(1050, 542); // Report on the Something wrong? row
+    report_panel.click(1051, 462); // Report on the Something wrong? row
     shot(report_panel, report, 43, out / "readme-report.png");
     // The page the phone opens from the QR code, as the headset serves it.
     std::ofstream(out / "readme-phone.html") << report_page(
@@ -538,50 +550,70 @@ int readme(const std::filesystem::path& out) {
     return 0;
 }
 
-// Knock actions: the defaults, picking the performance graph for thrice, and a
-// config.json that gives kinds different actions. The state changes as the app would.
+// Knock actions: the defaults, the list for every knock thrice, picking the performance graph there, and
+// a config.json that gives ways different actions. The state changes as the app would.
 void knock_actions(const std::filesystem::path& out, PanelState state) {
     state.message.clear();
     Panel panel(KNOCKTHRU_FONTS);
     panel.render(state, std::nullopt, 60);
-    panel.click(460, 60); // Settings on the main screen
-    shot(panel, state, 61, out / "panel-settings-actions.png");
-    panel.click(1050, 266); // Change on the Knock actions row
-    shot(panel, state, 62, out / "actions-default.png", std::make_pair(885.0f, 400.0f));
-    panel.click(885, 400); // Performance graph under Knock thrice
+    panel.click(kActions.first, kActions.second);
+    shot(panel, state, 62, out / "actions-default.png", std::make_pair(1005.0f, 222.0f));
+    panel.click(1005, 222); // Every knock, knock thrice
+    shot(panel, state, 62.6, out / "actions-list.png", std::make_pair(600.0f, 404.0f));
+    panel.click(600, 404); // Performance graph
     state.knock_actions.set_all(3, KnockAction::PerfGraph);
     shot(panel, state, 63, out / "actions-changed.png");
     state.knock_actions.set(KnockKind::Headset, 2, KnockAction::None);
     shot(panel, state, 64, out / "actions-kinds-differ.png");
 }
 
+// General, and the Logo list it opens.
+void general(const std::filesystem::path& out, PanelState state) {
+    state.message.clear();
+    Panel panel(KNOCKTHRU_FONTS);
+    panel.render(state, std::nullopt, 60);
+    panel.click(kGeneral.first, kGeneral.second);
+    shot(panel, state, 61, out / "panel-general.png", std::make_pair(700.0f, 262.0f));
+    panel.click(700, 262); // the Logo row
+    shot(panel, state, 62, out / "panel-logo-list.png");
+    state.santa_day = true;
+    shot(panel, state, 63, out / "panel-logo-list-santa-day.png");
+}
+
 // Times 300 frames of `state`, a frame each 1/30 s from `start`. Also times the
 // compare and copy that DashboardPanel::upload in app.cpp does with each frame.
-void bench_screen(Panel& panel, const PanelState& state, double start, const char* name) {
+// With `next`, the state switches between the two every 9 frames, so most frames are a screen rising in.
+void bench_screen(
+    Panel& panel, const PanelState& state, double start, const char* name, const PanelState* next = nullptr) {
     using Clock = std::chrono::steady_clock;
     constexpr int kFrames = 300;
     std::vector<std::uint8_t> uploaded;
     std::uint64_t hash = 0;
     int changed = 0;
-    double render_s = 0, upload_s = 0, hash_s = 0;
+    double render_s = 0, hash_s = 0, copy_s = 0;
     for (int i = 0; i < kFrames; ++i) {
         const auto t0 = Clock::now();
-        const auto& canvas = panel.render(state, std::make_pair(600.0f, 400.0f), start + i / 30.0);
+        const auto& shown = next && i / 9 % 2 ? *next : state;
+        const auto& canvas = panel.render(shown, std::make_pair(600.0f, 400.0f), start + i / 30.0);
         const auto t1 = Clock::now();
-        if (canvas.pixels() != uploaded) uploaded = canvas.pixels();
+        const auto frame_hash = panel.frame_hash();
         const auto t2 = Clock::now();
-        const auto frame_hash = canvas.hash();
-        if (frame_hash != hash) ++changed;
+        // As DashboardPanel::draw does, a changed frame is copied, as its upload would.
+        if (frame_hash != hash) {
+            ++changed;
+            uploaded = canvas.pixels();
+        }
         hash = frame_hash;
         const auto t3 = Clock::now();
         render_s += std::chrono::duration<double>(t1 - t0).count();
-        upload_s += std::chrono::duration<double>(t2 - t1).count();
-        hash_s += std::chrono::duration<double>(t3 - t2).count();
+        hash_s += std::chrono::duration<double>(t2 - t1).count();
+        copy_s += std::chrono::duration<double>(t3 - t2).count();
     }
-    std::cout << std::fixed << std::setprecision(2) << std::setw(10) << name << "  render "
-              << render_s * 1000 / kFrames << " ms  compare and copy " << upload_s * 1000 / kFrames
-              << " ms  hash " << hash_s * 1000 / kFrames << " ms  changed " << changed << " of " << kFrames
-              << "\n";
+    const auto us = [](double s) { return s * 1e6 / kFrames; };
+    std::cout << std::fixed << std::setprecision(2) << std::setw(10) << name << "  render " << std::setw(8)
+              << us(render_s) << " us  hash " << us(hash_s) << " us  copy " << std::setw(7) << us(copy_s)
+              << " us  total " << std::setw(8) << us(render_s + hash_s + copy_s) << " us  changed " << changed
+              << " of " << kFrames << "\n";
 }
 
 int bench() {
@@ -592,15 +624,22 @@ int bench() {
 
     Panel settings_panel(KNOCKTHRU_FONTS);
     settings_panel.render(idle, std::nullopt, 1);
-    settings_panel.click(460, 60); // Settings on the main screen
-    bench_screen(settings_panel, idle, 10, "settings");
+    settings_panel.click(kKnocks.first, kKnocks.second);
+    bench_screen(settings_panel, idle, 10, "knocks");
 
-    Panel pick_panel(KNOCKTHRU_FONTS);
-    pick_panel.render(idle, std::nullopt, 1);
-    pick_panel.click(460, 60);
-    pick_panel.render(idle, std::nullopt, 2);
-    pick_panel.click(1050, 184); // Calibrate in Settings
-    bench_screen(pick_panel, idle, 10, "pick");
+    Panel learn_panel(KNOCKTHRU_FONTS);
+    learn_panel.render(idle, std::nullopt, 1);
+    learn_panel.click(kKnocks.first, kKnocks.second);
+    learn_panel.render(idle, std::nullopt, 2);
+    learn_panel.click(calibrate_button(1).first, calibrate_button(1).second);
+    bench_screen(learn_panel, idle, 10, "learn");
+
+    Panel together_panel(KNOCKTHRU_FONTS);
+    together_panel.render(idle, std::nullopt, 1);
+    together_panel.click(kKnocks.first, kKnocks.second);
+    together_panel.render(idle, std::nullopt, 2);
+    together_panel.click(calibrate_button(0).first, calibrate_button(0).second);
+    bench_screen(together_panel, idle, 10, "together");
 
     PanelState recording = idle;
     CalibrationView view;
@@ -620,6 +659,11 @@ int bench() {
     touring.tour = tour;
     Panel tour_panel(KNOCKTHRU_FONTS);
     bench_screen(tour_panel, touring, 10, "tour");
+
+    PanelState next_step = touring;
+    next_step.tour->step = TourView::Step::Triple;
+    Panel rise_panel(KNOCKTHRU_FONTS);
+    bench_screen(rise_panel, touring, 10, "rise", &next_step);
     return 0;
 }
 
@@ -627,10 +671,11 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--bench") return bench();
     if (argc > 2 && std::string(argv[1]) == "--readme") return readme(argv[2]);
     const std::filesystem::path out = argc > 1 ? argv[1] : ".";
+    std::filesystem::create_directories(out);
     Panel panel(KNOCKTHRU_FONTS);
 
     PanelState idle = beat_saber_idle();
-    idle.message = "Passthrough off (double together knock)";
+    idle.message = "Knocks on in Beat Saber";
     panel.render(idle, std::make_pair(900.0f, 300.0f)).write_png(out / "panel-idle.png");
 
     PanelState ready = idle;
@@ -658,7 +703,7 @@ int main(int argc, char** argv) {
     broken.room_view_error = "Turn on CEF Remote Debugging in the Frame's Developer settings.";
     broken.opaque = false;
     panel.render(broken).write_png(out / "panel-broken.png");
-    broken.room_view_error = "A Steam update moved the Room View button. Update KnockThru in Settings.";
+    broken.room_view_error = "A Steam update moved the Room View button. Update KnockThru in Updates.";
     panel.render(broken).write_png(out / "panel-dashboard-changed.png");
 
     calibration(out, idle);
@@ -669,21 +714,43 @@ int main(int argc, char** argv) {
     Panel back_panel(KNOCKTHRU_FONTS);
     back_panel.render(none).write_png(out / "panel-no-kinds.png");
 
-    // Opens the settings screen through its button, as a click would.
+    // Knocks, with one way calibrated and finger knocks off.
+    {
+        Panel knocks_panel(KNOCKTHRU_FONTS);
+        knocks_panel.render(idle);
+        knocks_panel.click(kKnocks.first, kKnocks.second);
+        PanelState knocks = idle;
+        knocks.calibrated = {false, true, false, false};
+        knocks_panel.render(knocks, std::make_pair(600.0f, 282.0f)).write_png(out / "panel-knocks.png");
+        knocks.tuned = {true, false, false, false}; // Together's strength changed in Advanced
+        knocks_panel.render(knocks).write_png(out / "panel-knocks-tuned.png");
+        knocks.tuned = {};
+        knocks.paused = true;
+        knocks_panel.render(knocks).write_png(out / "panel-knocks-paused.png");
+    }
+
+    // Opens Updates through the sidebar, as a click would.
     Panel settings_panel(KNOCKTHRU_FONTS);
     settings_panel.render(idle);
-    settings_panel.click(460, 60);
-    settings_panel.render(idle, std::make_pair(600.0f, 200.0f)).write_png(out / "panel-settings.png");
+    settings_panel.click(kUpdates.first, kUpdates.second);
     PanelState update = idle;
     update.version = "0.1.0";
+    update.release_notes = {{"0.1.0", {"First release"}}};
     settings_panel.render(update).write_png(out / "panel-settings-update-idle.png");
     update.update = {UpdateView::Status::Checking, "", ""};
     settings_panel.render(update).write_png(out / "panel-settings-update-checking.png");
+    // A check that finds 0.2.0 lists its notes above this version's.
+    update.release_notes.insert(update.release_notes.begin(),
+        {"0.2.0", {"Knock on the headset with a finger", "Settings has a sidebar"}});
     update.update = {UpdateView::Status::Available, "0.2.0", ""};
-    settings_panel.render(update, std::make_pair(1000.0f, 68.0f))
+    settings_panel.render(update, std::make_pair(1016.0f, 170.0f))
         .write_png(out / "panel-settings-update-available.png");
-    update.update = {UpdateView::Status::Current, "0.1.0", ""};
-    settings_panel.render(update).write_png(out / "panel-settings-update-current.png");
+    {
+        PanelState current = update;
+        current.release_notes.erase(current.release_notes.begin());
+        current.update = {UpdateView::Status::Current, "0.1.0", ""};
+        settings_panel.render(current).write_png(out / "panel-settings-update-current.png");
+    }
     update.update = {UpdateView::Status::Installing, "0.2.0", ""};
     update.update_progress = 0.45f;
     settings_panel.render(update).write_png(out / "panel-settings-update-installing.png");
@@ -714,14 +781,14 @@ int main(int argc, char** argv) {
             {"1.0.2", {"Knocks on your leg count as surface knocks"}},
             {"1.0.1", {"Uses less CPU while idle", "Settings opens faster"}}};
         main_panel.render(updated).write_png(out / "panel-updated-whats-new.png");
-        main_panel.click(590, 466); // What's new
+        updated.release_notes = updated.whats_new;
+        main_panel.click(590, 466); // What's new, which opens Updates
         updated.update_notice.reset();
         shot(main_panel, updated, 5, out / "panel-whats-new-1.png");
-        main_panel.click(1060, 68); // Older
+        main_panel.click(1075, 266); // Older
         shot(main_panel, updated, 6, out / "panel-whats-new-2.png");
-        updated.update_notice = UpdateNotice{true,
-            "Version 0.2.0 was not installed. The download did not match its checksum. "
-            "Nothing changed. You still have version 0.1.0."};
+        updated.update_notice = UpdateNotice{
+            true, "Version 0.2.0 was not installed. The download was damaged. You still have version 0.1.0."};
         main_panel.render(updated).write_png(out / "panel-update-failed.png");
     }
     update.version = "0.1.0";
@@ -734,7 +801,10 @@ int main(int argc, char** argv) {
     update.message_is_error = false;
     update.report_url = kReportUrl;
     update.report_full = true;
-    settings_panel.click(1050, 542); // Report on the Something wrong? row
+    settings_panel.render(update);
+    settings_panel.click(kGeneral.first, kGeneral.second);
+    settings_panel.render(update);
+    settings_panel.click(1051, 462); // Report on the Something wrong? row
     settings_panel.render(update, std::nullopt, 0);
     settings_panel.render(update).write_png(out / "panel-report.png");
     update.recording_left = 14;
@@ -749,12 +819,14 @@ int main(int argc, char** argv) {
     update.report_url = "https://github.com/VioletTides/KnockThru/issues/new?template=bug.yml&version=0.1.0"
                         "&steamvr=2.18.2&passthrough=on";
     settings_panel.render(update).write_png(out / "panel-report-offline.png");
-    settings_panel.click(900, 638); // Done
-    settings_panel.click(1050, 634); // Reset on the factory reset row
+    settings_panel.click(900, 638); // Done, back to General
+    settings_panel.render(idle);
+    settings_panel.click(1051, 570); // Reset on the Factory reset row
     settings_panel.render(idle, std::make_pair(800.0f, 500.0f)).write_png(out / "panel-reset-confirm.png");
 
     tour(out, idle);
     knock_actions(out, idle);
+    general(out, idle);
     debug_view(out, idle);
 
     Canvas icon(256, 256);

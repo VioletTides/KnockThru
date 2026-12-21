@@ -22,18 +22,24 @@ std::optional<KnockAction> parse_knock_action(const std::string& name);
 // "twice" for 2 and "thrice" for 3, for the panel. The detector reports no other count.
 const char* count_word(int count);
 
-// The action for each knock kind and count. Defaults: twice switches
-// passthrough, thrice switches the style.
+// The 4 ways to knock: the 3 kinds, then a finger on the headset.
+constexpr int kWays = 4;
+inline int way_of(KnockKind kind, bool finger) { return finger ? 3 : static_cast<int>(kind); }
+
+// The action for each way and count. Defaults: twice switches passthrough, thrice switches the style.
 class KnockActions {
 public:
     // `count` is one of kKnockCounts.
     static KnockAction default_for(int count);
 
-    // A count outside kKnockCounts gives None.
-    KnockAction get(KnockKind kind, int count) const;
-    void set(KnockKind kind, int count, KnockAction action);
+    // A count outside kKnockCounts gives None. `finger` means a finger on the headset, of kind Headset.
+    KnockAction get(KnockKind kind, int count, bool finger = false) const;
+    void set(KnockKind kind, int count, KnockAction action, bool finger = false);
+    // `way` is from way_of.
+    KnockAction get(int way, int count) const;
+    void set(int way, int count, KnockAction action);
     void set_all(int count, KnockAction action);
-    // The action every kind shares for `count`, or nothing when they differ.
+    // The action every way shares for `count`, or nothing when they differ.
     std::optional<KnockAction> shared(int count) const;
     bool is_default() const;
 
@@ -42,7 +48,7 @@ public:
 private:
     using Row = std::array<KnockAction, 2>; // for twice and thrice
     static constexpr Row kDefaults{KnockAction::Passthrough, KnockAction::Style};
-    std::array<Row, 3> table_ = {kDefaults, kDefaults, kDefaults}; // indexed by KnockKind
+    std::array<Row, kWays> table_ = {kDefaults, kDefaults, kDefaults, kDefaults}; // indexed by way_of
 };
 
 } // namespace knockthru

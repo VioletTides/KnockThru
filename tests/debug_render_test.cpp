@@ -13,9 +13,9 @@ using namespace knockthru;
 namespace {
 
 // The Live tab's graph tile, in canvas pixels.
-constexpr int kTileLeft = 40, kTileRight = 616, kTileTop = 220, kTileBottom = 734;
+constexpr int kTileLeft = 296, kTileRight = 772, kTileTop = 136, kTileBottom = 730;
 
-// A panel on Advanced's Live tab, reached by clicking Settings, the Advanced row, and Open on its warning.
+// A panel on Advanced's Live tab, reached by clicking Advanced in the sidebar and Open on its warning.
 struct DebugScreen {
     DebugView view;
     PanelState state;
@@ -24,9 +24,7 @@ struct DebugScreen {
     DebugScreen() {
         state.debug = &view;
         panel.render(state);
-        panel.click(460, 60);
-        panel.render(state);
-        panel.click(1050, 560);
+        panel.click(148, 586);
         panel.render(state);
         panel.click(812, 551);
     }

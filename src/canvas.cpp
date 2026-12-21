@@ -19,17 +19,16 @@
 namespace knockthru {
 namespace {
 
-std::u32string decode_utf8(const std::string& text) {
-    std::u32string out;
+// Calls f(codepoint) for each character of UTF-8 `text`.
+template <typename F> void each_codepoint(std::string_view text, F f) {
     for (std::size_t i = 0; i < text.size();) {
         const auto byte = static_cast<unsigned char>(text[i]);
         const int length = byte < 0x80 ? 1 : byte < 0xE0 ? 2 : byte < 0xF0 ? 3 : 4;
         char32_t code = length == 1 ? byte : byte & (0x7F >> length);
         for (int k = 1; k < length && i + k < text.size(); ++k) code = (code << 6) | (text[i + k] & 0x3F);
-        out += code;
+        f(code);
         i += length;
     }
-    return out;
 }
 
 } // namespace
@@ -49,8 +48,8 @@ Font::Font(const std::filesystem::path& path) : impl_(std::make_unique<Impl>()) 
 Font::~Font() = default;
 
 const Font::Glyph& Font::glyph(char32_t codepoint, float size) {
-    const auto key = std::make_pair(codepoint, static_cast<int>(size * 4));
-    if (const auto found = cache_.find(key); found != cache_.end()) return found->second;
+    const auto key = static_cast<std::uint64_t>(codepoint) << 32 | static_cast<std::uint32_t>(size * 4);
+    if (const auto found = glyphs_.find(key); found != glyphs_.end()) return found->second;
     Glyph glyph;
     const float scale = stbtt_ScaleForPixelHeight(&impl_->info, size);
     int advance = 0, bearing = 0;
@@ -62,16 +61,40 @@ const Font::Glyph& Font::glyph(char32_t codepoint, float size) {
         glyph.coverage.assign(bitmap, bitmap + glyph.width * glyph.height);
         stbtt_FreeBitmap(bitmap, nullptr);
     }
-    return cache_.emplace(key, std::move(glyph)).first->second;
+    return glyphs_.emplace(key, std::move(glyph)).first->second;
 }
 
-float Font::kerning(char32_t left, char32_t right, float size) const {
-    return stbtt_GetCodepointKernAdvance(&impl_->info, static_cast<int>(left), static_cast<int>(right))
-        * stbtt_ScaleForPixelHeight(&impl_->info, size);
+float Font::kerning(char32_t left, char32_t right, float size) {
+    // stb_truetype searches the font's kerning tables on every call, so each pair is looked up once.
+    const auto key = static_cast<std::uint64_t>(left) << 32 | right;
+    auto found = kerning_.find(key);
+    if (found == kerning_.end())
+        found = kerning_
+                    .emplace(key,
+                        stbtt_GetCodepointKernAdvance(
+                            &impl_->info, static_cast<int>(left), static_cast<int>(right)))
+                    .first;
+    return found->second * stbtt_ScaleForPixelHeight(&impl_->info, size);
 }
 
 Canvas::Canvas(int width, int height)
-    : width_(width), height_(height), pixels_(static_cast<std::size_t>(width) * height * 4, 0) {}
+    : width_(width), height_(height), clip_x1_(width), clip_y1_(height),
+      pixels_(static_cast<std::size_t>(width) * height * 4, 0) {}
+
+void Canvas::clip(int x0, int y0, int x1, int y1) {
+    clip_x0_ = std::clamp(x0, 0, width_);
+    clip_y0_ = std::clamp(y0, 0, height_);
+    clip_x1_ = std::clamp(x1, clip_x0_, width_);
+    clip_y1_ = std::clamp(y1, clip_y0_, height_);
+}
+
+void Canvas::copy_clip(const Canvas& source) {
+    const std::size_t row = static_cast<std::size_t>(width_) * 4, bytes = (clip_x1_ - clip_x0_) * 4;
+    for (int y = clip_y0_; y < clip_y1_; ++y) {
+        const std::size_t at = y * row + clip_x0_ * 4;
+        std::memcpy(&pixels_[at], &source.pixels_[at], bytes);
+    }
+}
 
 void Canvas::clear(Color color) {
     for (std::size_t i = 0; i < pixels_.size(); i += 4) {
@@ -82,8 +105,15 @@ void Canvas::clear(Color color) {
     }
 }
 
+namespace {
+
+// std::lround for 0 <= v < 2^29 without the library call. The double sum is exact, so it rounds the same way.
+int round_positive(float v) { return static_cast<int>(static_cast<double>(v) + 0.5); }
+
+} // namespace
+
 void Canvas::blend(int x, int y, Color color, float coverage) {
-    if (x < 0 || y < 0 || x >= width_ || y >= height_ || coverage <= 0) return;
+    if (x < clip_x0_ || y < clip_y0_ || x >= clip_x1_ || y >= clip_y1_ || coverage <= 0) return;
     auto* p = &pixels_[(static_cast<std::size_t>(y) * width_ + x) * 4];
     // A fully covered pixel of an opaque color, or one over transparency, is the color itself.
     if (coverage >= 1 && (color.a == 255 || p[3] == 0)) {
@@ -97,18 +127,20 @@ void Canvas::blend(int x, int y, Color color, float coverage) {
     const float out_a = a + p[3] / 255.0f * (1 - a);
     if (out_a <= 0) return;
     const auto mix = [&](std::uint8_t src, std::uint8_t dst) {
-        return static_cast<std::uint8_t>(std::lround((src * a + dst * (p[3] / 255.0f) * (1 - a)) / out_a));
+        return static_cast<std::uint8_t>(round_positive((src * a + dst * (p[3] / 255.0f) * (1 - a)) / out_a));
     };
     p[0] = mix(color.r, p[0]);
     p[1] = mix(color.g, p[1]);
     p[2] = mix(color.b, p[2]);
-    p[3] = static_cast<std::uint8_t>(std::lround(out_a * 255));
+    p[3] = static_cast<std::uint8_t>(round_positive(out_a * 255));
 }
 
 void Canvas::rounded_rect(Rect rect, float radius, Color color) {
     radius = std::min({radius, rect.w / 2, rect.h / 2});
-    const int x0 = static_cast<int>(std::floor(rect.x)), x1 = static_cast<int>(std::ceil(rect.x + rect.w));
-    const int y0 = static_cast<int>(std::floor(rect.y)), y1 = static_cast<int>(std::ceil(rect.y + rect.h));
+    const int x0 = std::max(static_cast<int>(std::floor(rect.x)), clip_x0_),
+              x1 = std::min(static_cast<int>(std::ceil(rect.x + rect.w)), clip_x1_);
+    const int y0 = std::max(static_cast<int>(std::floor(rect.y)), clip_y0_),
+              y1 = std::min(static_cast<int>(std::ceil(rect.y + rect.h)), clip_y1_);
     const auto coverage = [&](int x, int y) {
         const float px = x + 0.5f, py = y + 0.5f;
         // Signed distance to the rounded rectangle, negative inside.
@@ -120,7 +152,8 @@ void Canvas::rounded_rect(Rect rect, float radius, Color color) {
         return anim::clamp(0.5f - distance) * anim::clamp(edge_x) * anim::clamp(edge_y);
     };
     // The shape is convex, so each row's fully covered pixels form one run. Only
-    // the pixels before and after it need the distance math.
+    // the pixels before and after it need the distance math. A clip edge inside the
+    // run starts or ends it early, which leaves every pixel's value the same.
     for (int y = y0; y < y1; ++y) {
         int left = x0, right = x1 - 1;
         for (; left <= right; ++left) {
@@ -138,9 +171,9 @@ void Canvas::rounded_rect(Rect rect, float radius, Color color) {
 }
 
 void Canvas::fill_span(int y, int from, int to, Color color) {
-    if (y < 0 || y >= height_) return;
-    from = std::max(from, 0);
-    to = std::min(to, width_);
+    if (y < clip_y0_ || y >= clip_y1_) return;
+    from = std::max(from, clip_x0_);
+    to = std::min(to, clip_x1_);
     if (color.a != 255) {
         for (int x = from; x < to; ++x) blend(x, y, color, 1);
         return;
@@ -155,81 +188,134 @@ void Canvas::fill_span(int y, int from, int to, Color color) {
     }
 }
 
-void Canvas::circle(float cx, float cy, float radius, Color color) { arc(cx, cy, 0, radius, 0, 7, color); }
+namespace {
+
+// Rings as one run of points and a size per ring, the form Canvas::cover reads.
+struct FlatRings {
+    std::vector<Point> points;
+    std::vector<std::uint32_t> sizes;
+    explicit FlatRings(const std::vector<std::vector<Point>>& rings) {
+        for (const auto& ring : rings) {
+            points.insert(points.end(), ring.begin(), ring.end());
+            sizes.push_back(static_cast<std::uint32_t>(ring.size()));
+        }
+    }
+};
+
+} // namespace
 
 void Canvas::polygon(const std::vector<std::vector<Point>>& rings, Color color) {
-    cover(rings, [&](int x, int y, float coverage) { blend(x, y, color, coverage); });
+    const FlatRings flat(rings);
+    polygon(flat.points.data(), flat.sizes.data(), flat.sizes.size(), color);
 }
 
-void Canvas::erase(const std::vector<std::vector<Point>>& rings) {
-    cover(rings, [&](int x, int y, float coverage) {
-        auto& alpha = pixels_[(static_cast<std::size_t>(y) * width_ + x) * 4 + 3];
-        alpha = static_cast<std::uint8_t>(std::lround(alpha * (1 - coverage)));
+void Canvas::polygon(const Point* points, const std::uint32_t* ring_sizes, std::size_t rings, Color color) {
+    // cover() only plots inside the clip, and an opaque colour covering the whole pixel replaces it.
+    std::uint32_t solid;
+    std::memcpy(&solid, &color, 4);
+    cover(points, ring_sizes, rings, [&](int x, int y, float coverage) {
+        if (coverage >= 1 && color.a == 255)
+            std::memcpy(&pixels_[(static_cast<std::size_t>(y) * width_ + x) * 4], &solid, 4);
+        else
+            blend(x, y, color, coverage);
     });
 }
 
-template <typename Plot> void Canvas::cover(const std::vector<std::vector<Point>>& rings, Plot plot) {
+void Canvas::erase(const std::vector<std::vector<Point>>& rings) {
+    const FlatRings flat(rings);
+    cover(flat.points.data(), flat.sizes.data(), flat.sizes.size(), [&](int x, int y, float coverage) {
+        auto& alpha = pixels_[(static_cast<std::size_t>(y) * width_ + x) * 4 + 3];
+        alpha = static_cast<std::uint8_t>(round_positive(alpha * (1 - coverage)));
+    });
+}
+
+template <typename Plot>
+void Canvas::cover(const Point* points, const std::uint32_t* ring_sizes, std::size_t rings, Plot plot) {
     float top = static_cast<float>(height_), bottom = 0, left = static_cast<float>(width_), right = 0;
-    for (const auto& ring : rings) {
-        for (const auto& p : ring) {
-            top = std::min(top, p.y);
-            bottom = std::max(bottom, p.y);
-            left = std::min(left, p.x);
-            right = std::max(right, p.x);
-        }
+    std::size_t total = 0;
+    for (std::size_t r = 0; r < rings; ++r) total += ring_sizes[r];
+    for (std::size_t i = 0; i < total; ++i) {
+        top = std::min(top, points[i].y);
+        bottom = std::max(bottom, points[i].y);
+        left = std::min(left, points[i].x);
+        right = std::max(right, points[i].x);
     }
     const int first_x = std::max(0, static_cast<int>(left)),
               last_x = std::min(width_, static_cast<int>(std::ceil(right)) + 1);
+    const int x0 = std::max(first_x, clip_x0_), x1 = std::min(last_x, clip_x1_);
+    const int y0 = std::max(clip_y0_, static_cast<int>(top)),
+              y1 = std::min(clip_y1_, static_cast<int>(std::ceil(bottom)));
+    if (x0 >= x1 || y0 >= y1) return;
     // Four sample lines per pixel row. Each span adds its exact horizontal coverage.
     constexpr int kSamples = 4;
-    std::vector<float> coverage(width_ + 1), crossings;
-    for (int y = std::max(0, static_cast<int>(top));
-        y < std::min(height_, static_cast<int>(std::ceil(bottom))); ++y) {
-        std::fill(coverage.begin() + first_x, coverage.begin() + last_x, 0.0f);
+    const auto sample_y = [](int y, int sample) { return y + (sample + 0.5f) / kSamples; };
+    // An edge crosses sample line sy when lo <= sy < hi. Only edges that reach a sample line inside the clip
+    // are kept, sorted by their top, so each line visits only the edges it crosses.
+    struct Edge {
+        Point a, b;
+        float lo, hi;
+    };
+    thread_local std::vector<Edge> edges, active;
+    thread_local std::vector<float> coverage, crossings;
+    edges.clear();
+    active.clear();
+    const float first_sy = sample_y(y0, 0), last_sy = sample_y(y1 - 1, kSamples - 1);
+    const Point* ring = points;
+    for (std::size_t r = 0; r < rings; ring += ring_sizes[r++]) {
+        for (std::size_t i = 0; i < ring_sizes[r]; ++i) {
+            const Point a = ring[i], b = ring[(i + 1) % ring_sizes[r]];
+            const float lo = std::min(a.y, b.y), hi = std::max(a.y, b.y);
+            if (hi > first_sy && lo <= last_sy) edges.push_back({a, b, lo, hi});
+        }
+    }
+    std::sort(edges.begin(), edges.end(), [](const Edge& p, const Edge& q) { return p.lo < q.lo; });
+    coverage.resize(width_ + 1);
+    std::size_t next = 0;
+    for (int y = y0; y < y1; ++y) {
+        std::fill(coverage.begin() + x0, coverage.begin() + x1, 0.0f);
         for (int sample = 0; sample < kSamples; ++sample) {
-            const float sy = y + (sample + 0.5f) / kSamples;
+            const float sy = sample_y(y, sample);
+            while (next < edges.size() && edges[next].lo <= sy) active.push_back(edges[next++]);
+            // Drops the edges that ended above this line and collects where the rest cross it, in order.
+            // A line crosses only a few edges, so insertion sort beats std::sort here.
             crossings.clear();
-            for (const auto& ring : rings) {
-                for (std::size_t i = 0; i < ring.size(); ++i) {
-                    const Point a = ring[i], b = ring[(i + 1) % ring.size()];
-                    if ((a.y <= sy) != (b.y <= sy))
-                        crossings.push_back(a.x + (sy - a.y) * (b.x - a.x) / (b.y - a.y));
-                }
+            std::size_t kept = 0;
+            for (const auto& edge : active) {
+                if (edge.hi <= sy) continue;
+                active[kept++] = edge;
+                const Point a = edge.a, b = edge.b;
+                const float x = a.x + (sy - a.y) * (b.x - a.x) / (b.y - a.y);
+                std::size_t at = crossings.size();
+                crossings.push_back(x);
+                for (; at > 0 && crossings[at - 1] > x; --at) crossings[at] = crossings[at - 1];
+                crossings[at] = x;
             }
-            std::sort(crossings.begin(), crossings.end());
+            active.resize(kept);
+            // Only pixels inside the clip are plotted, so only they collect coverage.
             for (std::size_t i = 0; i + 1 < crossings.size(); i += 2) {
-                const float x0 = std::clamp(crossings[i], 0.0f, static_cast<float>(width_));
-                const float x1 = std::clamp(crossings[i + 1], 0.0f, static_cast<float>(width_));
-                const int i0 = static_cast<int>(x0), i1 = static_cast<int>(x1);
+                const float c0 = std::clamp(crossings[i], 0.0f, static_cast<float>(width_));
+                const float c1 = std::clamp(crossings[i + 1], 0.0f, static_cast<float>(width_));
+                const int i0 = static_cast<int>(c0), i1 = static_cast<int>(c1);
+                if (i1 < x0 || i0 >= x1) continue;
                 if (i0 == i1) {
-                    coverage[i0] += (x1 - x0) / kSamples;
+                    coverage[i0] += (c1 - c0) / kSamples;
                     continue;
                 }
-                coverage[i0] += (i0 + 1 - x0) / kSamples;
-                for (int x = i0 + 1; x < i1; ++x) coverage[x] += 1.0f / kSamples;
-                coverage[i1] += (x1 - i1) / kSamples;
+                if (i0 >= x0) coverage[i0] += (i0 + 1 - c0) / kSamples;
+                for (int x = std::max(i0 + 1, x0); x < std::min(i1, x1); ++x) coverage[x] += 1.0f / kSamples;
+                if (i1 < x1) coverage[i1] += (c1 - i1) / kSamples;
             }
         }
-        for (int x = first_x; x < last_x; ++x)
+        for (int x = x0; x < x1; ++x)
             if (coverage[x] > 0) plot(x, y, anim::clamp(coverage[x]));
     }
 }
 
-void Canvas::line(Point from, Point to, float width, Color color) {
-    const float dx = to.x - from.x, dy = to.y - from.y, length = std::sqrt(dx * dx + dy * dy);
-    if (length <= 0) return;
-    // Half the width along the normal, on each side.
-    const float nx = -dy / length * width / 2, ny = dx / length * width / 2;
-    polygon({{{from.x + nx, from.y + ny}, {to.x + nx, to.y + ny}, {to.x - nx, to.y - ny},
-                {from.x - nx, from.y - ny}}},
-        color);
-}
-
 void Canvas::arc(float cx, float cy, float inner, float outer, float from, float to, Color color) {
-    const int x0 = static_cast<int>(std::floor(cx - outer - 1)),
-              x1 = static_cast<int>(std::ceil(cx + outer + 1));
-    const int y0 = static_cast<int>(std::floor(cy - outer - 1)),
-              y1 = static_cast<int>(std::ceil(cy + outer + 1));
+    const int x0 = std::max(static_cast<int>(std::floor(cx - outer - 1)), clip_x0_),
+              x1 = std::min(static_cast<int>(std::ceil(cx + outer + 1)), clip_x1_);
+    const int y0 = std::max(static_cast<int>(std::floor(cy - outer - 1)), clip_y0_),
+              y1 = std::min(static_cast<int>(std::ceil(cy + outer + 1)), clip_y1_);
     const bool full = to - from >= 2 * anim::kPi - 0.001f; // a whole turn, give or take float rounding
     for (int y = y0; y < y1; ++y) {
         for (int x = x0; x < x1; ++x) {
@@ -252,16 +338,14 @@ void Canvas::arc(float cx, float cy, float inner, float outer, float from, float
     }
 }
 
-float Canvas::measure(Font& font, const std::string& utf8, float size) {
-    return measure(font, decode_utf8(utf8), size);
-}
-
-float Canvas::measure(Font& font, const std::u32string& text, float size) {
+float Canvas::measure(Font& font, std::string_view utf8, float size) {
     float width = 0;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        width += font.glyph(text[i], size).advance;
-        if (i + 1 < text.size()) width += font.kerning(text[i], text[i + 1], size);
-    }
+    char32_t last = 0;
+    each_codepoint(utf8, [&](char32_t code) {
+        if (last) width += font.kerning(last, code, size);
+        width += font.glyph(code, size).advance;
+        last = code;
+    });
     return width;
 }
 
@@ -306,54 +390,129 @@ std::vector<std::string> Canvas::wrap(
     return lines;
 }
 
-void Canvas::text(
-    Font& font, const std::string& utf8, float x, float y, float size, Color color, Align align) {
-    const auto text = decode_utf8(utf8);
-    const float width = measure(font, text, size);
+void Canvas::place(
+    Font& font, std::string_view utf8, float x, float y, float size, Align align, std::vector<Placed>& out) {
+    const float width = measure(font, utf8, size);
     if (align == Align::Center) x -= width / 2;
     if (align == Align::Right) x -= width;
     // Centers the cap height on y. Cap height is about 0.7 of the pixel size.
     const float baseline = y + size * 0.36f;
     float pen = x;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        const auto& glyph = font.glyph(text[i], size);
-        const int left = static_cast<int>(std::lround(pen)) + glyph.x_offset;
-        const int top = static_cast<int>(std::lround(baseline)) + glyph.y_offset;
-        for (int gy = 0; gy < glyph.height; ++gy)
-            for (int gx = 0; gx < glyph.width; ++gx)
-                blend(left + gx, top + gy, color, glyph.coverage[gy * glyph.width + gx] / 255.0f);
+    char32_t last = 0;
+    each_codepoint(utf8, [&](char32_t code) {
+        if (last) pen += font.kerning(last, code, size);
+        const auto& glyph = font.glyph(code, size);
+        if (glyph.width > 0 && glyph.height > 0)
+            out.push_back({&glyph, static_cast<int>(std::lround(pen)) + glyph.x_offset,
+                static_cast<int>(std::lround(baseline)) + glyph.y_offset});
         pen += glyph.advance;
-        if (i + 1 < text.size()) pen += font.kerning(text[i], text[i + 1], size);
-    }
+        last = code;
+    });
 }
 
-void Canvas::draw(const Canvas& image, int x, int y, float alpha) {
-    const int scale = static_cast<int>(std::lround(anim::clamp(alpha) * 255));
-    for (int iy = 0; iy < image.height_; ++iy) {
-        const int dy = y + iy;
-        if (dy < 0 || dy >= height_) continue;
-        for (int ix = 0; ix < image.width_; ++ix) {
-            const int dx = x + ix;
-            if (dx < 0 || dx >= width_) continue;
-            const auto* s = &image.pixels_[(static_cast<std::size_t>(iy) * image.width_ + ix) * 4];
-            auto* d = &pixels_[(static_cast<std::size_t>(dy) * width_ + dx) * 4];
-            // An identical pixel blends to itself, give or take a little opacity.
-            // During a screen change most of the panel is background, so this skips it.
-            if (s[0] == d[0] && s[1] == d[1] && s[2] == d[2] && s[3] == d[3]) continue;
-            const int a = s[3] * scale / 255;
-            if (a == 0) continue;
-            if (a == 255 || d[3] == 0) {
-                d[0] = s[0];
-                d[1] = s[1];
-                d[2] = s[2];
-                d[3] = static_cast<std::uint8_t>(a);
-                continue;
-            }
+void Canvas::glyph(const Placed& placed, Color color) {
+    const auto& glyph = *placed.glyph;
+    const int gx0 = std::max(0, clip_x0_ - placed.left), gx1 = std::min(glyph.width, clip_x1_ - placed.left);
+    const int gy0 = std::max(0, clip_y0_ - placed.top), gy1 = std::min(glyph.height, clip_y1_ - placed.top);
+    for (int gy = gy0; gy < gy1; ++gy)
+        for (int gx = gx0; gx < gx1; ++gx)
+            blend(placed.left + gx, placed.top + gy, color, glyph.coverage[gy * glyph.width + gx] / 255.0f);
+}
+
+namespace {
+
+// The last pixel pair Canvas::draw blended and its result. Card interiors and the panel background repeat one
+// pair across a row, so the result is reused.
+struct BlendMemo {
+    std::uint32_t s = 0, d = 0, out = 0;
+    bool remembered = false;
+};
+
+// Blends `count` pixels of `s` over `d`, with the source opacity scaled by scale / 255.
+void blend_row(const std::uint8_t* s, std::uint8_t* d, int count, int scale, BlendMemo& memo) {
+    for (int i = 0; i < count; ++i, s += 4, d += 4) {
+        std::uint32_t s_pixel, d_pixel;
+        std::memcpy(&s_pixel, s, 4);
+        std::memcpy(&d_pixel, d, 4);
+        // An identical pixel blends to itself, give or take a little opacity.
+        // During a screen change most of the panel is background, so this skips it.
+        if (s_pixel == d_pixel) continue;
+        if (memo.remembered && s_pixel == memo.s && d_pixel == memo.d) {
+            std::memcpy(d, &memo.out, 4);
+            continue;
+        }
+        memo.s = s_pixel;
+        memo.d = d_pixel;
+        memo.remembered = true;
+        const int a = s[3] * scale / 255;
+        if (a == 255 || (a > 0 && d[3] == 0)) {
+            d[0] = s[0];
+            d[1] = s[1];
+            d[2] = s[2];
+            d[3] = static_cast<std::uint8_t>(a);
+        } else if (a > 0) {
             // Source over destination, in 0..255 integers.
             const int under = d[3] * (255 - a) / 255, out = a + under;
             for (int c = 0; c < 3; ++c)
                 d[c] = static_cast<std::uint8_t>((s[c] * a + d[c] * under + out / 2) / out);
             d[3] = static_cast<std::uint8_t>(out);
+        }
+        std::memcpy(&memo.out, d, 4);
+    }
+}
+
+int alpha_scale(float alpha) { return static_cast<int>(std::lround(anim::clamp(alpha) * 255)); }
+
+} // namespace
+
+void Canvas::draw(const Canvas& image, int x, int y, float alpha) {
+    const int scale = alpha_scale(alpha);
+    const int ix0 = std::max(0, clip_x0_ - x), ix1 = std::min(image.width_, clip_x1_ - x);
+    const int iy0 = std::max(0, clip_y0_ - y), iy1 = std::min(image.height_, clip_y1_ - y);
+    BlendMemo memo;
+    for (int iy = iy0; iy < iy1; ++iy)
+        blend_row(&image.pixels_[(static_cast<std::size_t>(iy) * image.width_ + ix0) * 4],
+            &pixels_[(static_cast<std::size_t>(y + iy) * width_ + x + ix0) * 4], ix1 - ix0, scale, memo);
+}
+
+void Canvas::compose(const Canvas& under, const Canvas& image, int dy, float alpha) {
+    const int scale = alpha_scale(alpha);
+    const std::size_t row = static_cast<std::size_t>(width_) * 4;
+    // Blocks of 16 pixels, which a card or bare background repeats from one row to the next. On the Frame,
+    // this inline compare beat memcmp on whole rows by about 6 times.
+    constexpr int kBlock = 16;
+    constexpr std::size_t kBytes = kBlock * 4;
+    const auto same = [](const std::uint8_t* a, const std::uint8_t* b) {
+        std::uint64_t differ = 0;
+        for (std::size_t i = 0; i < kBytes; i += 8) {
+            std::uint64_t x, y;
+            std::memcpy(&x, a + i, 8);
+            std::memcpy(&y, b + i, 8);
+            differ |= x ^ y;
+        }
+        return differ == 0;
+    };
+    BlendMemo memo;
+    for (int y = 0; y < height_; ++y) {
+        const int iy = y - dy;
+        auto* out = &pixels_[y * row];
+        const auto* d = &under.pixels_[y * row];
+        if (iy < 0 || iy >= image.height_) {
+            std::memcpy(out, d, row);
+            continue;
+        }
+        const auto* s = &image.pixels_[iy * row];
+        const bool above = y > 0 && iy > 0;
+        for (int x = 0; x < width_; x += kBlock) {
+            const int count = std::min(kBlock, width_ - x);
+            const std::size_t at = static_cast<std::size_t>(x) * 4;
+            // A block whose source and background both repeat the row above blends the same way.
+            if (above && count == kBlock && same(s + at, s + at - row) && same(d + at, d + at - row)) {
+                std::memcpy(out + at, out + at - row, kBytes);
+                continue;
+            }
+            std::memcpy(out + at, d + at, static_cast<std::size_t>(count) * 4);
+            blend_row(s + at, out + at, count, scale, memo);
         }
     }
 }

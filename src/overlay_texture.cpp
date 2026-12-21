@@ -5,6 +5,7 @@
 
 #include <dlfcn.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <sstream>
@@ -95,6 +96,10 @@ struct OverlayTexture::Impl {
     VkDeviceMemory staging_memory = VK_NULL_HANDLE;
     void* staging_map = nullptr;
     std::array<VkImage, 2> images{};
+    // Rows each image lacks, as [top, bottom). Both images and the staging buffer start empty.
+    std::array<std::pair<std::uint32_t, std::uint32_t>, 2> stale{};
+    std::array<bool, 2> filled{};
+    bool staged = false;
     std::array<VkDeviceMemory, 2> image_memory{};
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer commands = VK_NULL_HANDLE;
@@ -295,26 +300,56 @@ OverlayTexture::OverlayTexture(std::uint32_t width, std::uint32_t height) : impl
 
 OverlayTexture::~OverlayTexture() = default;
 
-void OverlayTexture::show(vr::VROverlayHandle_t overlay, const std::uint8_t* rgba) {
+void OverlayTexture::show(
+    vr::VROverlayHandle_t overlay, const std::uint8_t* rgba, std::uint32_t top, std::uint32_t bottom) {
     auto& v = *impl_;
     const VkImage image = v.images[v.next];
-    std::memcpy(v.staging_map, rgba, static_cast<std::size_t>(v.width) * v.height * 4);
+    if (!v.staged) {
+        top = 0;
+        bottom = v.height;
+        v.staged = true;
+    }
+    const std::size_t row = static_cast<std::size_t>(v.width) * 4;
+    if (top < bottom) {
+        std::memcpy(
+            static_cast<std::uint8_t*>(v.staging_map) + top * row, rgba + top * row, (bottom - top) * row);
+        for (int i = 0; i < 2; ++i) {
+            auto& [from, to] = v.stale[i];
+            if (!v.filled[i] || from >= to) {
+                from = top;
+                to = bottom;
+            } else {
+                from = std::min(from, top);
+                to = std::max(to, bottom);
+            }
+        }
+    }
+    if (!v.filled[v.next]) v.stale[v.next] = {0, v.height};
+    const auto [from, to] = v.stale[v.next];
 
     v.ResetCommandBuffer(v.commands, 0);
     VkCommandBufferBeginInfo begin{};
     begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(v.BeginCommandBuffer(v.commands, &begin), "begin");
-    v.barrier(image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
-        VK_ACCESS_TRANSFER_WRITE_BIT);
-    VkBufferImageCopy region{};
-    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.imageExtent = {v.width, v.height, 1};
-    v.CmdCopyBufferToImage(v.commands, v.staging, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    // An image that was shown keeps its rows, so the copy starts from its last layout, not UNDEFINED.
+    v.barrier(image, v.filled[v.next] ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
+    if (from < to) {
+        VkBufferImageCopy region{};
+        region.bufferOffset = from * row;
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageOffset = {0, static_cast<std::int32_t>(from), 0};
+        region.imageExtent = {v.width, to - from, 1};
+        v.CmdCopyBufferToImage(
+            v.commands, v.staging, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    }
     // SteamVR expects submitted Vulkan textures in TRANSFER_SRC_OPTIMAL.
     v.barrier(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
     check(v.EndCommandBuffer(v.commands), "end");
+    v.filled[v.next] = true;
+    v.stale[v.next] = {0, 0};
 
     VkSubmitInfo submit{};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

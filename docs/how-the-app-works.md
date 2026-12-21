@@ -30,7 +30,7 @@ flowchart TB
 
 1. **Reading motion:** KnockThru reads the headset and controller positions from SteamVR about once a millisecond. Every knock starts with a controller moving, so it reads less often while nothing moves: 20 times a second while no controller is tracked, such as in standby, and 100 times a second while both controllers are still. The moment a controller moves, it goes back to full speed. With [finger knocks](knock-detection.md#finger-knocks-on-the-headset) on, which need no controller, it reads every 3 ms instead of those slower rates. It stops that after SteamVR has reported the headset idle for 5 s, and while paused or in a game where you turned knocks off, unless a knock recording or the tour is running.
 2. **Finding knocks:** the knock detector looks through that motion for knocks. [How knock detection works](knock-detection.md) explains how.
-3. **Acting:** by default, knocking twice turns passthrough on or off, and knocking thrice switches its style. **Knock actions** in Settings can change that, or show and hide SteamVR's performance graph instead. Both controllers buzz once after knocking twice and twice after knocking thrice. Three buzzes mean something failed.
+3. **Acting:** by default, knocking twice turns passthrough on or off, and knocking thrice switches its style. **Actions** in the KnockThru tab can change that, or show and hide SteamVR's performance graph instead. Both controllers buzz once after knocking twice and twice after knocking thrice, unless the action is **Do nothing**. Three buzzes mean something failed.
 
 With the default actions, this is what happens after you knock twice:
 
@@ -68,11 +68,11 @@ To turn passthrough on or off, KnockThru presses the Room View button on the Ste
 
 The style and the performance graph are ordinary SteamVR settings, so KnockThru changes them directly. The style is `camera.roomViewStyle`, 3 for translucent and 4 for opaque, values that come from [KominoVR/frame-passthrough-shortcuts](https://github.com/KominoVR/frame-passthrough-shortcuts). The performance graph is `perfcheck.perfGraphInHMD`, the same as **Show Perf Overlay in VR** in Steam's Quick Access menu, and it also shows over games streamed from a PC.
 
-If a Steam update moves the Room View button, KnockThru can't find it until a KnockThru update fixes that. The dashboard tab then says "A Steam update moved the Room View button. Update KnockThru in Settings."
+If a Steam update moves the Room View button, KnockThru can't find it until a KnockThru update fixes that. The dashboard tab then says "A Steam update moved the Room View button. Update KnockThru in Updates."
 
 ## The dashboard tab
 
-KnockThru draws its own dashboard tab. It draws the text and shapes into an image and hands that image to SteamVR to show. The tab holds the switches, Settings, the calibration walkthrough, and the first-run tour.
+KnockThru draws its own dashboard tab. It draws the text and shapes into an image and hands that image to SteamVR to show. The tab has a sidebar with Home, Knocks, Actions, General, Updates, and Advanced. It also holds the calibration walkthrough and the first-run tour.
 
 ## Two copies of one program
 
@@ -106,6 +106,6 @@ The release workflow puts the same notes at the top of the GitHub release, above
 
 ## Bug reports
 
-**Report** in Settings writes a report with versions, SteamVR state, settings, and the end of the log. To get it to your phone, it shows a QR code that links to a small web page the headset serves on your Wi-Fi. The link has a random token in it, and the page stops after 15 minutes. On your phone, the page copies the report and opens a GitHub issue with the details filled in.
+**Report** in General writes a report with versions, SteamVR state, settings, and the end of the log. To get it to your phone, it shows a QR code that links to a small web page the headset serves on your Wi-Fi. The link has a random token in it, and the page stops after 15 minutes. On your phone, the page copies the report and opens a GitHub issue with the details filled in.
 
 If knocks are the problem, **Record knocks** adds 20 s of motion to the report. [The test recordings](test-recordings.md) shows how to replay it.

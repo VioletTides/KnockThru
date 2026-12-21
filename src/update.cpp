@@ -159,6 +159,12 @@ std::vector<VersionNotes> notes_between(
     return out;
 }
 
+std::string whats_new_url(const std::string& version, const std::string& manifest_url) {
+    if (manifest_url != kLatestManifestUrl)
+        return manifest_url.substr(0, manifest_url.rfind('/') + 1) + "whats-new.md";
+    return "https://raw.githubusercontent.com/VioletTides/KnockThru/v" + version + "/assets/whats-new.md";
+}
+
 Release parse_manifest(const std::string& text, bool allow_local) {
     json manifest;
     try {
@@ -247,7 +253,14 @@ Release fetch_latest_release(const fs::path& work, const std::atomic<bool>* canc
     const std::string url = override_url && *override_url ? override_url : kLatestManifestUrl;
     try {
         download(url, path, 20, "No KnockThru release is published on GitHub yet", cancel);
-        const auto release = parse_manifest(read_file(path), url.rfind("file://", 0) == 0);
+        auto release = parse_manifest(read_file(path), url.rfind("file://", 0) == 0);
+        try {
+            const auto notes = work / "whats-new.md";
+            download(whats_new_url(release.version, url), notes, 10, "No notes", cancel);
+            release.whats_new = parse_whats_new(read_file(notes));
+        } catch (const Canceled&) {
+            throw;
+        } catch (const std::exception&) {} // the update still works without its notes
         fs::remove_all(work);
         return release;
     } catch (...) {
@@ -280,7 +293,7 @@ void install_release(const Release& release, const fs::path& install_directory, 
         const auto sums = work / "release.zip.sha256";
         std::ofstream(sums) << release.sha256 << "  " << zip.string() << "\n";
         if (tool({"sha256sum", "--status", "--check", sums.string()}) != 0)
-            throw std::runtime_error("The download did not match its checksum. Nothing changed");
+            throw std::runtime_error("The download was damaged");
         const auto staging = work / "files";
         fs::create_directories(staging);
         if (const int code = tool({"unzip", "-q", "-o", zip.string(), "-d", staging.string()}))

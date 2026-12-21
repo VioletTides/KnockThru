@@ -67,9 +67,9 @@ Frameloader starts KnockThru, which registers with SteamVR and turns on autostar
 
 </details>
 
-From now on KnockThru starts with SteamVR and runs in the background. The first time you open the KnockThru tab in the SteamVR dashboard, a short tour starts. It helps you pick your knocks, calibrate them, and try knocking twice and thrice.
+From now on KnockThru starts with SteamVR and runs in the background. The first time you open the KnockThru tab in the SteamVR dashboard, a short tour starts. It helps you pick your knocks, calibrate them if your knocks are soft, and try knocking twice and thrice.
 
-To pause knocks, turn off the **KnockThru On** switch at the top of the [dashboard tab](#the-dashboard-tab). To clear your settings and calibration, use **Factory reset** in Settings. To remove KnockThru, run `<install folder>/knockthru --uninstall --purge` in Konsole or over SSH, then delete the install folder. `--purge` also deletes your settings and calibration. Leave it out to keep them in `~/.config/knockthru`.
+To pause knocks, turn off the **KnockThru** switch on Home in the [dashboard tab](#the-dashboard-tab). To clear your settings and calibration, use **Factory reset** in General. To remove KnockThru, run `<install folder>/knockthru --uninstall --purge` in Konsole or over SSH, then delete the install folder. `--purge` also deletes your settings and calibration. Leave it out to keep them in `~/.config/knockthru`.
 
 ## How to knock
 
@@ -89,9 +89,9 @@ Pause for a moment, then knock at a steady pace. After your last knock, KnockThr
 | Thrice | The style switches between translucent and opaque. If passthrough is off, it stays off and opens in the new style next time | Two buzzes |
 | Four or more times, or mixed kinds | Nothing | Nothing |
 
-Those are the defaults. To change what knocking twice or thrice does, open **Settings** and press **Change** on **Knock actions**. The choices are: switch passthrough, switch the style, show or hide SteamVR's performance graph, or do nothing. To give each kind of knock its own actions, set `knock_actions` in the [settings file](docs/settings.md).
+Those are the defaults. To change what knocking twice or thrice does, open **Actions** in the KnockThru tab and press a cell. The choices are: switch passthrough, switch the style, show or hide SteamVR's performance graph, or do nothing. The **Every knock** row sets every kind of knock at once, and the rows under it set one kind each.
 
-You also hear a click. Steam clicks when passthrough turns on or off, and KnockThru clicks when the style or the performance graph switches. To turn off KnockThru's click, use **Sounds** in Settings.
+You also hear a click. Steam clicks when passthrough turns on or off, and KnockThru clicks when the style or the performance graph switches. To turn off KnockThru's click, use **Sounds** in General.
 
 Three buzzes mean something went wrong. See [Something not working?](#something-not-working) below.
 
@@ -101,34 +101,34 @@ Open the SteamVR dashboard and pick the **KnockThru** tab to do everything by ha
 
 ![The KnockThru dashboard tab](images/dashboard.png)
 
-- **Passthrough** and **Style**: switch passthrough by hand, and pick **Translucent** (the room through your game) or **Opaque** (only the room)
-- **KnockThru On**: turns knocking off for a while without quitting the app
-- **Controllers together**, **Controller on a surface**, **Knock on the headset**: pick which knock kinds count. Knock on the headset has a switch for **With a controller** and one for **With a finger**. Finger knocks are off by default.
-- **Knocks in** your game: turns knocks off only in the game you're playing, for games where you knock things on purpose
-- **Settings**: updates, Calibrate, Knock actions, Sounds, Guided tour, Report, Advanced, and Factory reset
+- **Home**: switch passthrough by hand, and pick **Translucent** (the room through your game) or **Opaque** (only the room). The **KnockThru** switch turns knocking off for a while without quitting the app. **Knocks in** your game turns knocks off only in the game you're playing, for games where you knock things on purpose.
+- **Knocks**: pick which kinds of knock count, and calibrate each one. Finger knocks are off by default.
+- **Actions**: what knocking twice or thrice does, for every kind at once or for each kind
+- **General**: Sounds, Logo, Guided tour, Report, and Factory reset
+- **Updates**: your version, updates, and what's new
+- **Advanced**: the knock detection tools
 
 ## Calibrate
 
-If soft knocks get missed, calibrate that knock kind. Open **Settings** in the KnockThru tab and press **Calibrate**.
+If soft knocks get missed, calibrate that knock kind. Open **Knocks** in the KnockThru tab and press **Calibrate** on its row.
 
-![Calibrating a surface knock: pick the kind, read how to knock, knock 10 times while the bars fill, then knock twice to try it and save](images/calibrate.gif)
+![Calibrating a surface knock: press Calibrate on its row, read how to knock, knock 10 times while the bars fill, then knock twice to try it and save](images/calibrate.gif)
 
-1. Pick the knock kind to calibrate.
-2. Read how to knock it, then press **Start**.
-3. Wait for the ring, then knock once. Do it 10 times. One buzz means a knock counted.
-4. Knock twice to try the new calibration. If it works, press **Save**.
+1. Read how to knock it, then press **Start**.
+2. Wait for the ring, then knock once. Do it 10 times. One buzz means a knock counted.
+3. Knock twice to try the new calibration. If it works, press **Save calibration**.
 
 ## Updates
 
-KnockThru checks GitHub for a new release once a day. When one is out, a yellow dot shows on the **Settings** button.
+KnockThru checks GitHub for a new release once a day. When one is out, a yellow dot shows on **Updates** in the sidebar.
 
-![Installing an update: the yellow dot on the Settings button, Install 1.1.0 fills as it downloads, Restart, then a card says KnockThru updated to version 1.1.0](images/update.gif)
+![Installing an update: the yellow dot on Updates, Install fills as it downloads, Restart, then a card says KnockThru updated to version 1.1.0](images/update.gif)
 
-1. Open **Settings** and press **Install**. The button fills as the release downloads and gets checked.
+1. Open **Updates** and press **Install**. The button fills as the release downloads and gets checked.
 2. Press **Restart**. KnockThru starts the new version.
-3. A card says which version you have now and what changed. If you skipped versions, press **What's new** to see each one. Press **OK** to close the card.
+3. A card says which version you have now and what changed. If you skipped versions, press **What's new** to see each one in Updates. Press **OK** to close the card.
 
-If the install or the restart fails, a card gives the reason. To check right away, press **Check for updates** in Settings. Updating through FrameDrop works too.
+If the install or the restart fails, a card gives the reason. To check right away, press **Check for updates** in Updates. Updating through FrameDrop works too.
 
 ## Something not working?
 
@@ -142,9 +142,9 @@ If the install or the restart fails, a card gives the reason. To check right awa
 
 You can send a bug report from the headset with your phone. You need a GitHub account.
 
-![Reporting a problem: Report in Settings opens a card with a QR code. With the headset off, a phone scans the code through a lens, opens the report page, copies the report, and fills in a GitHub issue](images/report.gif)
+![Reporting a problem: Report in General opens a card with a QR code. With the headset off, a phone scans the code through a lens, opens the report page, copies the report, and fills in a GitHub issue](images/report.gif)
 
-1. Open **Settings** in the KnockThru tab and press **Report**.
+1. Open **General** in the KnockThru tab and press **Report**.
 2. Take off the headset. Hold your phone up to either lens and scan the QR code. Your phone must be on the same Wi-Fi as the Frame.
 3. On your phone, press **Copy report and open GitHub**.
 4. Paste the report, say what went wrong, and press **Create**.

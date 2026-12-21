@@ -37,6 +37,7 @@ sources=(
     third_party/qrcodegen/qrcodegen.cpp
     src/canvas.cpp
     src/debug_view.cpp
+    src/draw_list.cpp
     src/panel.cpp
     src/panel_main.cpp
     src/panel_calibration.cpp
@@ -57,7 +58,7 @@ sources=(
 includes=(src third_party/json third_party/stb third_party/qrcodegen third_party/vulkan/include third_party/openvr/headers third_party/openvr/src third_party/openvr/src/vrcore)
 
 cd "$root"
-zig c++ -target aarch64-linux-gnu.2.31 -std=c++17 -O2 -s -fvisibility=hidden -Wno-deprecated-declarations \
+zig c++ -target aarch64-linux-gnu.2.31 -std=c++20 -O2 -s -fvisibility=hidden -Wno-deprecated-declarations \
     -DLINUX -DPOSIX -DLINUXARM64 -DVR_API_PUBLIC -DVRCORE_NO_PLATFORM -DOPENVR_BUILD_STATIC \
     -DKNOCKTHRU_VERSION="\"$version\"" \
     ${test_hook:+-DKNOCKTHRU_TEST_HOOK} \

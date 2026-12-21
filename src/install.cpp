@@ -35,7 +35,7 @@ fs::path manifest_path() { return user_directory() / "app.vrmanifest"; }
 fs::path icon_path() { return user_directory() / "icon.png"; }
 
 void register_app() {
-    const auto binary = app_binary().generic_u8string();
+    const auto binary = app_binary().generic_string();
     Canvas icon(256, 256);
     Panel::draw_icon(icon);
     fs::create_directories(icon_path().parent_path());
@@ -44,13 +44,13 @@ void register_app() {
         {"binary_path_linux", binary},
         // The Frame's native ARM runtime reads this key, not binary_path_linux (from KominoVR).
         {"binary_path_linux_arm", binary}, {"arguments", "--run"},
-        {"image_path", icon_path().generic_u8string()},
-        {"action_manifest_path", (install_directory() / "actions.json").generic_u8string()},
+        {"image_path", icon_path().generic_string()},
+        {"action_manifest_path", (install_directory() / "actions.json").generic_string()},
         {"strings",
             {{"en_us", {{"name", "KnockThru"}, {"description", "Knock twice to toggle passthrough"}}}}}};
     std::ofstream(manifest_path(), std::ios::trunc)
         << json{{"source", "builtin"}, {"applications", json::array({app})}}.dump(2);
-    check_app(vr::VRApplications()->AddApplicationManifest(manifest_path().u8string().c_str(), false),
+    check_app(vr::VRApplications()->AddApplicationManifest(manifest_path().string().c_str(), false),
         "Register with SteamVR");
 }
 
@@ -105,8 +105,8 @@ int install() {
 void unregister() {
     if (vr::VRApplications()->IsApplicationInstalled(kAppKey)) {
         vr::VRApplications()->SetApplicationAutoLaunch(kAppKey, false);
-        check_app(vr::VRApplications()->RemoveApplicationManifest(manifest_path().u8string().c_str()),
-            "Unregister");
+        check_app(
+            vr::VRApplications()->RemoveApplicationManifest(manifest_path().string().c_str()), "Unregister");
     }
     std::error_code error;
     fs::remove(manifest_path(), error);

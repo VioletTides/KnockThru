@@ -28,7 +28,11 @@ public:
 
     // Handles overlay events. Returns the clicked buttons and sets `shown` when
     // the panel just opened.
-    std::vector<PanelClick> poll(bool& shown);
+    std::vector<PanelClick> poll(bool& shown, double now);
+
+    // How long the main loop may sleep, in ms, before the panel needs it: 5 while the laser moved in the
+    // last second, so hover keeps up with it, or else until the next frame is due, from 1 to 20.
+    int wait_ms(double now) const;
 
     void invalidate() { dirty_ = true; }
 
@@ -55,12 +59,14 @@ public:
 #endif
 
 private:
-    void upload(const Canvas& canvas);
+    double interval() const; // seconds from one frame to the next
+    // `rows` changed since the last upload, [top, bottom).
+    void upload(const Canvas& canvas, std::pair<int, int> rows);
 
     Panel panel_;
     vr::VROverlayHandle_t main_ = vr::k_ulOverlayHandleInvalid, thumbnail_ = vr::k_ulOverlayHandleInvalid;
     bool visible_ = false, dirty_ = true;
-    double last_draw_ = -1;
+    double last_draw_ = -1, last_pointer_ = -10; // last_pointer_ is the laser's last move or click
     double frame_ = 1.0 / 90; // the headset's frame time
     std::optional<std::pair<float, float>> hover_;
     std::optional<std::pair<bool, bool>> bar_icon_; // classic, santa_hat

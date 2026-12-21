@@ -113,17 +113,20 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             if (!value.is_boolean()) fail(key + " must be true or false");
             *flag->second = value.get<bool>();
         } else if (key == "knock_actions") {
-            // {"surface": {"2": "passthrough", "3": "perf_graph"}}. Missing kinds and counts keep their
-            // default.
+            // {"surface": {"2": "passthrough", "3": "perf_graph"}}. Missing ways and counts keep their
+            // default. Without a finger entry, finger knocks do what headset knocks do, as they did before
+            // they had their own row.
             const auto bad = [&] {
-                fail("knock_actions maps together, surface, or headset to counts 2 and 3, each passthrough, "
-                     "style, perf_graph, or none");
+                fail("knock_actions maps together, surface, headset, or finger to counts 2 and 3, each "
+                     "passthrough, style, perf_graph, or none");
             };
             if (!value.is_object()) bad();
             config.knock_actions = {};
-            for (const auto& [kind_name, counts] : value.items()) {
-                const auto kind = parse_knock_kind(kind_name);
-                if (!kind || !counts.is_object()) bad();
+            const int finger_way = way_of(KnockKind::Headset, true);
+            for (const auto& [way_name, counts] : value.items()) {
+                const auto kind = parse_knock_kind(way_name);
+                if ((!kind && way_name != "finger") || !counts.is_object()) bad();
+                const int way = kind ? way_of(*kind, false) : finger_way;
                 for (const auto& [count_name, action_name] : counts.items()) {
                     const auto action = action_name.is_string()
                         ? parse_knock_action(action_name.get<std::string>())
@@ -132,9 +135,17 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
                     const bool known =
                         std::find(kKnockCounts.begin(), kKnockCounts.end(), count) != kKnockCounts.end();
                     if (!action || !known || count_name != std::to_string(count)) bad();
-                    config.knock_actions.set(*kind, count, *action);
+                    config.knock_actions.set(way, count, *action);
                 }
             }
+            if (!value.contains("finger"))
+                for (const int count : kKnockCounts)
+                    config.knock_actions.set(
+                        finger_way, count, config.knock_actions.get(KnockKind::Headset, count));
+        } else if (key == "logo") {
+            const auto logo = value.is_string() ? parse_logo(value.get<std::string>()) : std::nullopt;
+            if (!logo) fail("logo must be auto, plain, or santa_hat");
+            config.logo = *logo;
         } else if (key == "debug_port") {
             if (!value.is_number_integer() || value < 1 || value > 65535)
                 fail("debug_port must be a whole number from 1 to 65535");
@@ -249,12 +260,19 @@ void save_knock_actions(const KnockActions& actions) {
         return;
     }
     json table = json::object();
-    for (int k = 0; k < 3; ++k) {
-        const auto kind = static_cast<KnockKind>(k);
+    for (int way = 0; way < kWays; ++way) {
+        const char* name = way < 3 ? to_string(static_cast<KnockKind>(way)) : "finger";
         for (const int count : kKnockCounts)
-            table[to_string(kind)][std::to_string(count)] = to_string(actions.get(kind, count));
+            table[name][std::to_string(count)] = to_string(actions.get(way, count));
     }
     update_user_config("knock_actions", table);
+}
+
+void save_logo(Logo logo) {
+    if (logo == Logo::Automatic)
+        update_user_config("logo", nullptr);
+    else
+        update_user_config("logo", to_string(logo));
 }
 
 void save_tour_done(bool done) { update_user_config("tour_done", done); }

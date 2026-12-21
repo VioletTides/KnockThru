@@ -1,6 +1,7 @@
 #pragma once
 
 #include "knock_actions.hpp"
+#include "logo.hpp"
 #include "knock_detector.hpp"
 
 #include <array>
@@ -27,8 +28,9 @@ struct AppConfig {
     bool sounds = true;
     bool tour_done = false;
     bool check_updates = true;
-    bool advanced_warning_off = false; // Advanced in Settings opens without its warning
+    bool advanced_warning_off = false; // Advanced opens without its warning
     KnockActions knock_actions;
+    Logo logo = Logo::Automatic;
 };
 
 // The detector number a key names, or nullptr for an unknown key.
@@ -86,6 +88,8 @@ void save_blocked_apps(const std::set<std::string>& apps);
 void save_sounds(bool sounds);
 // Writes the table, or removes the key when every action is the default.
 void save_knock_actions(const KnockActions& actions);
+// Removes the key for Automatic, the default.
+void save_logo(Logo logo);
 void save_tour_done(bool done);
 void save_advanced_warning_off(bool off);
 

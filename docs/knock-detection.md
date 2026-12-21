@@ -31,7 +31,7 @@ A together or headset knock has a second device backing it up, so its spike only
 
 ## Finger knocks on the headset
 
-A headset knock can also come from a finger or your knuckles on the side of the headset, with no controller at all. These **finger knocks** are headset knocks, and they do what headset knocks do. They're off by default. To turn them on, open the KnockThru tab and turn on **With a finger** under **Knock on the headset**. That adds `finger` to `knock_types` in [Settings](settings.md). Finger knocks and controller knocks on the headset each have their own switch, so either works without the other.
+A headset knock can also come from a finger or your knuckles on the side of the headset, with no controller at all. These **finger knocks** are headset knocks, and they do what headset knocks do unless **Actions** gives them their own. They're off by default. To turn them on, open **Knocks** in the KnockThru tab and turn on **Finger on the headset**. That adds `finger` to `knock_types` in [Settings](settings.md). Finger knocks and controller knocks on the headset each have their own switch, so either works without the other.
 
 A finger knock has no second device to back it up, so KnockThru checks the headset's own motion more strictly. It counts a headset spike as a finger knock only when:
 
@@ -58,7 +58,7 @@ One knock on its own does nothing. KnockThru gathers knocks into a set, and when
 
 - Spikes less than 80 ms apart count as one knock, so a rattle or a bounce doesn't count twice.
 - Each knock has to come a little after the last one: 150 ms for surface knocks, because a table bounce can land 120 ms after a real knock, and 105 ms for together and headset knocks, so quick doubles still count.
-- The set ends after 350 ms with no knock. Twice turns passthrough on or off, and thrice switches the style, unless you've changed that in [Settings](settings.md). Four or more knocks do nothing, so steady clapping never counts.
+- The set ends after 350 ms with no knock. Twice turns passthrough on or off, and thrice switches the style, unless you've changed that in **Actions** (see [Settings](settings.md)). Four or more knocks do nothing, so steady clapping never counts.
 - Every knock in a set has to be the same kind, from the same controller. Surface knocks also have to land within 6 cm of each other.
 - A set has to start at least 0.8 s after the last one ended.
 
