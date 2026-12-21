@@ -205,7 +205,8 @@ std::optional<PoseRate> test_rate() {
 // picks. Each read returns the latest pose of each device, stamped with the
 // read time. The recordings keep only changed controller poses, so a read
 // between two of them returns the earlier one again, as SteamVR does.
-std::vector<PoseSample> as_read(const std::vector<PoseSample>& rows, int* reads = nullptr, bool finger = false) {
+std::vector<PoseSample> as_read(
+    const std::vector<PoseSample>& rows, int* reads = nullptr, bool finger = false) {
     auto rate = test_rate();
     if (rate) rate->finger = finger;
     std::array<std::optional<PoseSample>, 3> latest;
@@ -284,8 +285,8 @@ void pose_rate_tests() {
         rows.push_back({Device::Right, t, {0.2, 0.8, -0.3}, {controller_jitter, -speed, 0}});
     }
     const auto read = as_read(rows);
-    const auto first_controller =
-        std::find_if(read.begin(), read.end(), [](const PoseSample& row) { return row.device == Device::Right; });
+    const auto first_controller = std::find_if(
+        read.begin(), read.end(), [](const PoseSample& row) { return row.device == Device::Right; });
     check(first_controller != read.end() && first_controller->t < 1.05,
         "a controller turning on is read within 50 ms");
     KnockDetector detector;
@@ -369,8 +370,8 @@ std::vector<PoseSample> read_recording(const std::string& name, int* reads = nul
 
 // Feeds rows to a detector, with explain mode on if `explain`. `verbose` prints every knock, spike, sequence,
 // and action as it goes, and needs explain mode for the spikes and sequences.
-std::vector<KnockEvent> replay_rows(
-    const std::vector<PoseSample>& rows, const DetectorConfig& config, bool explain = false, bool verbose = false) {
+std::vector<KnockEvent> replay_rows(const std::vector<PoseSample>& rows, const DetectorConfig& config,
+    bool explain = false, bool verbose = false) {
     KnockDetector detector(config);
     detector.set_explain(explain);
     std::vector<KnockEvent> events;

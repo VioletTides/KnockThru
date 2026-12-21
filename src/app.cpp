@@ -395,7 +395,8 @@ void App::choose_finger_reads(double t) {
             && activity != vr::k_EDeviceActivityLevel_UserInteraction
             && activity != vr::k_EDeviceActivityLevel_UserInteraction_Timeout;
         const bool idle = headset_idle_.update(t, idle_level);
-        if (idle != idle_) log(idle ? "Headset idle: finger reads stopped" : "Headset in use: finger reads started");
+        if (idle != idle_)
+            log(idle ? "Headset idle: finger reads stopped" : "Headset in use: finger reads started");
         idle_ = idle;
         next_activity_check_ = t + 0.09;
     }
@@ -776,7 +777,8 @@ void App::record_calibration(double t, const std::deque<Knock>& knocks) {
 // The try step judges knocks at the new threshold and never switches passthrough.
 void App::try_calibration(double t, const KnockEvent& event) {
     auto& [calibrator, view] = *calibration_;
-    const bool passed = event.kind == calibrator.kind() && event.finger == calibrator.finger() && event.count == 2;
+    const bool passed =
+        event.kind == calibrator.kind() && event.finger == calibrator.finger() && event.count == 2;
     view.trial_passed = passed;
     view.trial_heard = std::string("you knock ") + count_word(event.count) + " with "
         + panel_style::kWayPhrases[way_of(event.kind, event.finger)];

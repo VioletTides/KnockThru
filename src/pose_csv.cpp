@@ -32,7 +32,8 @@ std::vector<PoseSample> read_recording_file(const std::string& path) {
         if (f.size() < 12 || f[2] != "1") continue; // the header, or an untracked pose
         const Device device = f[1] == "hmd" ? Device::Hmd : f[1] == "left" ? Device::Left : Device::Right;
         samples.push_back({device, std::stod(f[0]), {std::stod(f[3]), std::stod(f[4]), std::stod(f[5])},
-            {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])}, {std::stod(f[9]), std::stod(f[10]), std::stod(f[11])}});
+            {std::stod(f[6]), std::stod(f[7]), std::stod(f[8])},
+            {std::stod(f[9]), std::stod(f[10]), std::stod(f[11])}});
     }
     ::pclose(pipe);
     return samples;
