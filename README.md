@@ -15,7 +15,7 @@ Knock twice to turn on passthrough and see your room without taking off your Ste
 - **A new KnockThru tab**: a sidebar like Steam's settings, and shaded drawings of the controllers and headset made from Valve's CAD files
 - **More knock actions**: open or close the dashboard, recenter, or peek at the room for 10 s. Each hand can knock on a surface for a different action. See [How to knock](#how-to-knock).
 - **Safer updates**: if a new version does not start, KnockThru goes back to the version you had
-- **Less CPU**: with the KnockThru tab open, KnockThru uses 4 to 7 times less CPU. See [How well it works](#how-well-it-works).
+- **Less CPU**: with the KnockThru tab open, KnockThru uses 3 to 5 times less CPU time than 1.3.0. See [How well it works](#how-well-it-works).
 
 ## Install
 
@@ -169,13 +169,16 @@ The tests replay 23 recordings from a Frame, about 18 minutes of motion in all. 
 | `finger`, `finger-soft`, `finger-soft2`, `finger-soft3`, and `finger-sway`: 21 finger doubles, then about 23, 20, 20, and 30 | 21, 22, 19, 19, and 29 finger doubles, and nothing else |
 | `finger-mixed`: 12 finger doubles and 12 finger triples | All 24, in order |
 
-The KnockThru tab redraws only what changed and sleeps until its next frame is due. With the tab open, the whole app's CPU use, in % of one core, measured on a Frame with `scripts/measure.sh 20`:
+The KnockThru tab redraws only what changed and sleeps until its next frame is due. The table gives KnockThru's CPU time on one Frame, with each version showing the same screen:
 
-| KnockThru tab showing | Before | 1.4.0 |
+| KnockThru tab showing | 1.3.0 | 1.4.0 |
 | --- | --- | --- |
-| Home | 1.40% | 0.30% |
-| The tour | 6.65% | 0.95% |
-| Calibrate | 13.15% | 1.85% |
+| Home | 0.80% | 0.25% |
+| The tour | 3.20% | 0.80% |
+| Calibrate, while recording | 7.80% | 1.60% |
+| Closed | 0.10% | 0.10% |
+
+CPU time is how long KnockThru's threads ran on a core, user and kernel time together, as a share of the time measured. 100% is one core busy the whole time, and the Frame has 8 cores. It counts time, not clock cycles or instructions. `scripts/measure.sh` reads it from `/proc` in 10 ms ticks, and each number averages two 20 s runs with the headset plugged in.
 
 ## For tinkerers
 
