@@ -76,6 +76,9 @@ int main() {
     check(compare_versions("1.0", "1.0.0") == 0, "1.0 equals 1.0.0");
     check(compare_versions("0.2.0-rc1", "0.2.0") < 0, "0.2.0-rc1 is older than 0.2.0");
     check(compare_versions("0.2.0-rc1", "0.1.0") > 0, "0.2.0-rc1 is newer than 0.1.0");
+    check(compare_versions("0.2.0-rc10", "0.2.0-rc2") > 0, "0.2.0-rc10 is newer than 0.2.0-rc2");
+    check(compare_versions("0.2.0-beta", "0.2.0-alpha") > 0, "0.2.0-beta is newer than 0.2.0-alpha");
+    check(compare_versions("0.2.0-rc2", "0.2.0-rc2") == 0, "0.2.0-rc2 equals itself");
 
     const std::string hash(64, 'a');
     const auto url =
@@ -101,6 +104,12 @@ int main() {
     check(issue_url({"0.1.0", "2.18.2", "on", "Style not changed"}).find("&last-error=Style%20not%20changed")
             != std::string::npos,
         "issue_url adds the last error");
+    {
+        const auto page = report_page("text", "https://x.test/\"</script><b>", "/d", "");
+        check(page.find("const link = \"https://x.test/\\\"<\\/script><b>\";") != std::string::npos,
+            "report_page escapes the issue link inside its script");
+        check(page.find("</script><b>") == std::string::npos, "the issue link cannot end the script");
+    }
     {
         std::string big = "KnockThru: 0.1.0\n";
         for (int i = 0; i < 2000; ++i)

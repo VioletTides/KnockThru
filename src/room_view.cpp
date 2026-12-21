@@ -36,6 +36,9 @@ constexpr const char* kFindButton = R"JS(
 
 constexpr const char* kConnectionClosed = "Steam debug port closed the connection";
 constexpr const char* kButtonMissing = "Room View button not found on the SteamVR dashboard";
+// The replies are a target list or a short script result, far under this. A bigger length is a broken reply.
+constexpr std::size_t kMaxReply = 16 * 1024 * 1024;
+constexpr std::size_t kMaxHeaders = 64 * 1024;
 
 class Socket {
 public:
@@ -74,7 +77,11 @@ public:
     }
     std::string receive_headers() {
         std::string data;
-        while (data.find("\r\n\r\n") == std::string::npos) data += receive(1);
+        while (data.find("\r\n\r\n") == std::string::npos) {
+            if (data.size() > kMaxHeaders)
+                throw std::runtime_error("Steam debug port sent oversized headers");
+            data += receive(1);
+        }
         return data;
     }
 
@@ -83,7 +90,8 @@ private:
 };
 
 std::string websocket_frame(const std::string& text) {
-    static std::mt19937 random{std::random_device{}()};
+    // One generator per thread, because the tint and Room View jobs can run at once.
+    thread_local std::mt19937 random{std::random_device{}()};
     std::string frame(1, static_cast<char>(0x81)); // final text frame
     const auto length = text.size();
     if (length < 126) {
@@ -115,7 +123,8 @@ std::string websocket_read(Socket& socket) {
         for (const char byte : bytes) length = (length << 8) | static_cast<unsigned char>(byte);
     }
     if ((static_cast<unsigned char>(head[0]) & 0x0F) == 8) throw std::runtime_error(kConnectionClosed);
-    return socket.receive(length); // the server never masks its frames
+    if (length > kMaxReply) throw std::runtime_error("Steam debug port sent an oversized reply");
+    return socket.receive(static_cast<std::size_t>(length)); // the server never masks its frames
 }
 
 std::string bar_websocket_path(int port) {
@@ -126,6 +135,7 @@ std::string bar_websocket_path(int port) {
     auto headers = socket.receive_headers();
     const auto length = content_length(headers);
     if (!length) throw std::runtime_error("Steam debug port sent no target list");
+    if (*length > kMaxReply) throw std::runtime_error("Steam debug port sent an oversized target list");
     for (const auto& target : json::parse(socket.receive(*length))) {
         const auto url = target.value("url", "");
         const std::string key = "vrOverlayKey=valve.steam.gamepadui.bar";

@@ -5,6 +5,7 @@
 #include <json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
@@ -38,6 +39,32 @@ std::vector<long> numbers(const std::string& core) {
         }
     }
     return parts;
+}
+
+// Natural order for prerelease suffixes: runs of digits compare as numbers, so rc10 comes after rc2.
+int compare_suffixes(const std::string& a, const std::string& b) {
+    const auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
+    std::size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        if (digit(a[i]) && digit(b[j])) {
+            const auto end_i = std::find_if_not(a.begin() + i, a.end(), digit) - a.begin();
+            const auto end_j = std::find_if_not(b.begin() + j, b.end(), digit) - b.begin();
+            while (i + 1 < static_cast<std::size_t>(end_i) && a[i] == '0') ++i;
+            while (j + 1 < static_cast<std::size_t>(end_j) && b[j] == '0') ++j;
+            const auto run_a = a.substr(i, end_i - i), run_b = b.substr(j, end_j - j);
+            if (run_a.size() != run_b.size()) return run_a.size() < run_b.size() ? -1 : 1;
+            if (run_a != run_b) return run_a < run_b ? -1 : 1;
+            i = end_i;
+            j = end_j;
+        } else {
+            if (a[i] != b[j]) return a[i] < b[j] ? -1 : 1;
+            ++i;
+            ++j;
+        }
+    }
+    if (i < a.size()) return 1;
+    if (j < b.size()) return -1;
+    return 0;
 }
 
 std::string read_file(const fs::path& path) {
@@ -131,7 +158,7 @@ int compare_versions(const std::string& a, const std::string& b) {
     if (suffix_a == suffix_b) return 0;
     if (suffix_a.empty()) return 1;
     if (suffix_b.empty()) return -1;
-    return suffix_a < suffix_b ? -1 : 1;
+    return compare_suffixes(suffix_a, suffix_b);
 }
 
 std::vector<VersionNotes> parse_whats_new(const std::string& text) {

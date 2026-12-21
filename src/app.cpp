@@ -1387,11 +1387,14 @@ bool App::toggle_room_view(const std::string& why, std::optional<bool> to) {
         log("Ignored" + why + ": passthrough is still switching");
         return false;
     }
-    if (room_view_job_.valid()) room_view_job_.wait(); // a plain read, at most a few ms
+    // A plain read still running moves into the new job, which waits for it on its own thread. A hung debug
+    // port then holds up only the switch, never this loop.
+    auto read = std::move(room_view_job_);
     const RoomView room_view(config_.debug_port);
     room_view_job_toggles_ = true;
     room_view_started_ = clock_.now();
-    room_view_job_ = std::async(std::launch::async, [room_view, why, to] {
+    room_view_job_ = std::async(std::launch::async, [room_view, why, to, read = std::move(read)] {
+        if (read.valid()) read.wait();
         if (to && room_view.active() == *to)
             return RoomViewResult{
                 *to, std::string("Passthrough already ") + (*to ? "on" : "off") + why, false};

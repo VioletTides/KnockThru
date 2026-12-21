@@ -2,6 +2,8 @@
 
 #include "report.hpp"
 
+#include <json.hpp>
+
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -126,6 +128,16 @@ std::string html_escape(const std::string& text) {
         default: out += c;
         }
     }
+    return out;
+}
+
+// `text` as a JavaScript string literal. JSON escapes quotes and backslashes, and "</" is escaped too, so
+// the text can never end the <script> element.
+std::string script_string(const std::string& text) {
+    // Invalid UTF-8 becomes U+FFFD instead of throwing.
+    std::string out = nlohmann::json(text).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    for (std::size_t at = 0; (at = out.find("</", at)) != std::string::npos; at += 3)
+        out.replace(at, 2, "<\\/");
     return out;
 }
 
@@ -259,8 +271,8 @@ summary{cursor:pointer;display:flex;align-items:center;min-height:44px}
 <details><summary>See the report</summary><label for="report">Report text</label><textarea id="report" readonly>)HTML"
         + html_escape(report) + R"HTML(</textarea></details>
 <script>
-const link = ")HTML"
-        + issue_link + R"HTML(";
+const link = )HTML"
+        + script_string(issue_link) + R"HTML(;
 const go = document.getElementById("go");
 if (go) go.addEventListener("click", async () => {
   const box = document.getElementById("report");
