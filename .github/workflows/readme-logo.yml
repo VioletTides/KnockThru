@@ -1,0 +1,67 @@
+# Puts the Santa hat on the README logo from December 20 to January 1 (UTC), the
+# same days the app puts it on its own logo.
+#
+# Changes to main need a pull request, so the README loads its logo from the
+# unprotected readme-logo branch instead. Each day this copies the plain or the
+# hat wordmark from main to that branch. It commits only when the picture changes.
+#
+# GitHub disables scheduled workflows in public repositories after 60 days with
+# no commits. If the hat stays on past January 1, enable this workflow again in
+# the Actions tab and run it.
+name: readme-logo
+
+on:
+  schedule:
+    - cron: "23 0 * * *" # every day at 00:23 UTC
+  push:
+    branches: [main]
+    paths:
+      - images/logo-wordmark.svg
+      - images/logo-wordmark-santa.svg
+      - .github/workflows/readme-logo.yml
+  workflow_dispatch:
+    inputs:
+      date:
+        description: Use this date instead of today, as YYYY-MM-DD
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-logo
+
+jobs:
+  publish:
+    if: github.repository == 'VioletTides/KnockThru'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DATE: ${{ inputs.date }}
+    steps:
+      - name: Copy the wordmark for today to the readme-logo branch
+        run: |
+          day=${DATE:-$(date -u +%F)}
+          if ! [[ $day =~ ^[0-9]{4}-([0-9]{2}-[0-9]{2})$ ]]; then
+            echo "The date must look like 2026-12-20, not $day."
+            exit 1
+          fi
+          month_day=${BASH_REMATCH[1]}
+          if [[ $month_day > "12-19" || $month_day == "01-01" ]]; then
+            source=images/logo-wordmark-santa.svg message="Santa hat on"
+          else
+            source=images/logo-wordmark.svg message="Santa hat off"
+          fi
+          echo "$day: $source"
+
+          want=$(gh api "repos/$GH_REPO/contents/$source?ref=$GITHUB_SHA")
+          have=$(gh api "repos/$GH_REPO/contents/logo-wordmark.svg?ref=readme-logo")
+          if [[ $(jq -r .sha <<<"$want") == $(jq -r .sha <<<"$have") ]]; then
+            echo "The readme-logo branch already has it."
+            exit 0
+          fi
+          gh api -X PUT "repos/$GH_REPO/contents/logo-wordmark.svg" \
+            -f branch=readme-logo -f message="$message" \
+            -f content="$(jq -r .content <<<"$want" | tr -d '\n')" \
+            -f sha="$(jq -r .sha <<<"$have")" --jq '"Committed " + .commit.sha'
