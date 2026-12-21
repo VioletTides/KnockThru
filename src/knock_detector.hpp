@@ -81,6 +81,7 @@ struct KnockEvent {
     KnockKind kind;
     int count; // 2 or 3
     bool finger = false;
+    int source = -1; // the last knock's source, as in Knock
 };
 
 // How the detector judged one spike, for the debug view.

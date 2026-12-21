@@ -115,6 +115,18 @@ int main() {
     check(load_config(install).knock_actions == changed
             && load_config(install).knock_actions.get(KnockKind::Headset, 2) == KnockAction::Passthrough,
         "save_knock_actions keeps the finger row apart");
+    check(read(user / "config.json").find("surface_left") == std::string::npos,
+        "save_knock_actions writes one surface entry while the hands match");
+    changed.set(kRightHandRow, 2, KnockAction::Dashboard);
+    save_knock_actions(changed);
+    check(load_config(install).knock_actions == changed && read(user / "config.json").find("surface_right") != std::string::npos,
+        "save_knock_actions writes each hand once the hands differ");
+    std::ofstream(user / "config.json", std::ios::trunc)
+        << R"({"sounds": false, "knock_actions": {"surface": {"2": "recenter"}, "surface_left": {"2": "none"}}})";
+    const auto hands = load_config(install).knock_actions;
+    check(hands.get(KnockKind::Surface, 2, false, static_cast<int>(Device::Left)) == KnockAction::None
+            && hands.get(KnockKind::Surface, 2, false, static_cast<int>(Device::Right)) == KnockAction::Recenter,
+        "surface sets both hands, and a hand's own entry wins");
     save_knock_actions(KnockActions{});
     check(load_config(install).knock_actions.is_default() && !load_config(install).sounds
             && std::ifstream(user / "config.json")

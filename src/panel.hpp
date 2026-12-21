@@ -186,7 +186,7 @@ struct PanelClick {
     KnockKind kind = KnockKind::Together; // for Kind, Calibrate, and TurnOnKind
     bool finger = false; // for Calibrate and TurnOnKind: finger knocks on the headset
     int count = 0; // for SetKnockAction
-    int way = -1; // for SetKnockAction: a way_of value, or -1 for every way
+    int row = -1; // for SetKnockAction: an action_row value, or -1 for every row
     KnockAction action = KnockAction::None;
     Logo logo = Logo::Automatic; // for SetLogo
     int tunable = 0; // for TuneDown and TuneUp
@@ -262,7 +262,7 @@ private:
         std::optional<bool> dont_remind = {};
         std::optional<int> page = {}; // on What's new
         std::optional<std::pair<int, int>> cell =
-            {}; // an Actions cell: the way (-1 for every way), the count
+            {}; // an Actions cell: the action_row (-1 for every row), the count
         std::optional<int> debug_page = {}; // of All settings
     };
 
@@ -274,7 +274,7 @@ private:
     Screen warning_from_ = Screen::Home; // the page under the Advanced warning
     CalibrationTarget learn_;
     CalibrationTarget saved_; // what the Saved screen shows
-    int list_way_ = -1, list_count_ = 2; // the Actions cell the list sets
+    int list_row_ = -1, list_count_ = 2; // the Actions cell the list sets
     DebugTab debug_tab_ = DebugTab::Live;
     float title_end_ = 0; // where the last page title ends, for header_note
     bool debug_all_ = false; // the Tuning tab shows every detector number

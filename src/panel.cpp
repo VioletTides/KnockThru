@@ -431,7 +431,7 @@ std::optional<PanelClick> Panel::click(float x, float y) {
             if (screen_ == Screen::Updates && from != Screen::Updates) whats_new_page_ = 0;
             if (target.learn) learn_ = *target.learn;
         }
-        if (target.cell) std::tie(list_way_, list_count_) = *target.cell;
+        if (target.cell) std::tie(list_row_, list_count_) = *target.cell;
         if (target.tab) debug_tab_ = *target.tab;
         if (target.all_settings) {
             debug_all_ = *target.all_settings;

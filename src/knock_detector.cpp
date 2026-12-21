@@ -323,7 +323,7 @@ std::optional<KnockEvent> KnockDetector::finish_sequence() {
     sequence_.clear();
     mixed_ = SequenceVerdict::Action;
     if (verdict != SequenceVerdict::Action) return std::nullopt;
-    return KnockEvent{last.t, last.kind, count, last.finger};
+    return KnockEvent{last.t, last.kind, count, last.finger, last.source};
 }
 
 std::optional<KnockEvent> KnockDetector::poll(double now) {

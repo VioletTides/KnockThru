@@ -112,7 +112,7 @@ private:
 
     bool slow_check(double t); // false when the app should exit
     void handle_click(const PanelClick& click, double t);
-    void set_knock_action(int way, int count, KnockAction action);
+    void set_knock_action(int row, int count, KnockAction action);
     void toggle_kind(KnockKind kind);
     void toggle_finger();
     void toggle_blocked_app();
@@ -489,7 +489,7 @@ void App::handle_click(const PanelClick& click, double t) {
     case PanelCommand::Sounds:
         if (save([&] { save_sounds(!config_.sounds); })) show(config_.sounds ? "Sounds on" : "Sounds off");
         break;
-    case PanelCommand::SetKnockAction: set_knock_action(click.way, click.count, click.action); break;
+    case PanelCommand::SetKnockAction: set_knock_action(click.row, click.count, click.action); break;
     case PanelCommand::SetLogo:
         if (save([&] { save_logo(click.logo); })) show(std::string("Logo: ") + logo_name(click.logo));
         break;
@@ -543,13 +543,13 @@ void App::handle_click(const PanelClick& click, double t) {
     }
 }
 
-// `way` is a way_of value, or -1 for every way.
-void App::set_knock_action(int way, int count, KnockAction action) {
+// `row` is an action_row value, or -1 for every row.
+void App::set_knock_action(int row, int count, KnockAction action) {
     auto actions = config_.knock_actions;
-    if (way < 0)
+    if (row < 0)
         actions.set_all(count, action);
     else
-        actions.set(way, count, action);
+        actions.set(row, count, action);
     if (save([&] { save_knock_actions(actions); }))
         show(std::string("Knocking ") + count_word(count) + ": " + to_string(action));
 }
@@ -833,7 +833,7 @@ Handled App::handle_knocks(
     }
     // The tour teaches the default actions, whatever `knock_actions` says.
     const auto action = practicing ? KnockActions::default_for(event->count)
-                                   : config_.knock_actions.get(event->kind, event->count, event->finger);
+                                   : config_.knock_actions.get(event->kind, event->count, event->finger, event->source);
     const bool ran = run_action(action, *event, what, t);
     if (action == KnockAction::None) return {SetOutcome::NoAction, action};
     return {ran ? SetOutcome::Ran : SetOutcome::Failed, action};

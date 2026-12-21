@@ -569,6 +569,7 @@ void knock_actions(const std::filesystem::path& out, PanelState state) {
     state.knock_actions.set_all(3, KnockAction::PerfGraph);
     shot(panel, state, 63, out / "actions-changed.png");
     state.knock_actions.set(KnockKind::Headset, 2, KnockAction::None);
+    state.knock_actions.set(kRightHandRow, 2, KnockAction::Dashboard);
     shot(panel, state, 64, out / "actions-kinds-differ.png");
 }
 
