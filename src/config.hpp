@@ -23,6 +23,7 @@ struct AppConfig {
     std::map<std::string, Source> detector_sources; // by detector key, such as "controller_peak"
     std::set<std::string> blocked_apps; // SteamVR app keys, like steam.app.620980
     int debug_port = 8080;
+    int peek_seconds = 10; // how long Peek keeps passthrough on
     bool paused = false;
     bool classic_bar_icon = false; // logo colors on the dashboard bar, untinted
     bool sounds = true;

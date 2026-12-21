@@ -55,6 +55,7 @@ namespace fs = std::filesystem;
 struct RoomViewResult {
     bool on;
     std::string message; // empty for a plain read
+    bool changed = true; // false when a switch found Room View already as asked
 };
 
 // What handle_knocks did with the sequence the detector just finished, for the debug view.
@@ -156,7 +157,8 @@ private:
     void start_tour();
     void read_room_view();
     void read_opaque();
-    bool toggle_room_view(const std::string& why);
+    // With `to`, switches only if Room View is not already `to`.
+    bool toggle_room_view(const std::string& why, std::optional<bool> to = std::nullopt);
     bool toggle_setting(KnockAction action, const std::string& why);
     bool run_action(KnockAction action, const KnockEvent& event, const std::string& why, double t);
     bool save(const std::function<void()>& write, bool keep = true);
@@ -199,6 +201,7 @@ private:
     bool dashboard_changed_ = false; // the button went missing and the log says so
     std::future<void> tint_job_;
     std::future<void> hide_dashboard_job_;
+    std::optional<double> peek_end_; // clock time the running peek turns passthrough off
 
     std::atomic<bool> cancel_downloads_{false};
     std::atomic<float> install_progress_{0}; // 0 to 1, from the install job
@@ -399,6 +402,10 @@ void App::run() {
         if (recording_) record_knocks(t, knocks, knock_event);
         feed_debug(handle_knocks(t, knocks, knock_event));
         collect_jobs(t);
+        // A knock during a peek moves its end to now, in handle_knocks. Waits out a switch still running.
+        if (peek_end_ && t >= *peek_end_ && !(room_view_job_.valid() && room_view_job_toggles_)
+            && toggle_room_view(", the peek ended", false))
+            peek_end_.reset();
         update_debug(t);
         draw_panel(t);
         haptics_.update(t);
@@ -831,6 +838,12 @@ Handled App::handle_knocks(
         log("Ignored" + what + ": knocks are off in " + state_.app_key);
         return {SetOutcome::Blocked};
     }
+    if (peek_end_) {
+        log("Ending the peek" + what);
+        peek_end_ = t;
+        haptics_.buzz(event->count - 1, t);
+        return {SetOutcome::Ran, KnockAction::Peek};
+    }
     // The tour teaches the default actions, whatever `knock_actions` says.
     const auto action = practicing ? KnockActions::default_for(event->count)
                                    : config_.knock_actions.get(event->kind, event->count, event->finger, event->source);
@@ -864,6 +877,8 @@ void App::collect_jobs(double t) {
             const auto result = room_view_job_.get();
             if (state_.room_view != result.on && panel_) panel_->invalidate();
             state_.room_view = result.on;
+            // A peek that found passthrough already on leaves it on.
+            if (!result.changed) peek_end_.reset();
             state_.room_view_error.clear();
             room_view_failed_ = false;
             dashboard_changed_ = false;
@@ -880,6 +895,7 @@ void App::collect_jobs(double t) {
             if (toggled) {
                 show("Passthrough not changed: Room View button not found", true);
                 haptics_.buzz(3, t);
+                peek_end_.reset(); // a peek that did not start has nothing to end
             }
         } catch (const std::exception& error) {
             room_view_failed_ = true;
@@ -892,6 +908,7 @@ void App::collect_jobs(double t) {
             if (toggled) {
                 show("Passthrough not changed: " + reason, true);
                 haptics_.buzz(3, t);
+                peek_end_.reset();
             }
         }
     }
@@ -977,6 +994,7 @@ void App::draw_panel(double t) {
     state_.paused = config_.paused;
     state_.sounds = config_.sounds;
     state_.knock_actions = config_.knock_actions;
+    state_.peek_seconds = config_.peek_seconds;
     state_.tour = tour_;
     state_.logo = config_.logo;
     state_.santa_day = santa_day_;
@@ -1346,7 +1364,7 @@ void App::read_opaque() {
     }
 }
 
-bool App::toggle_room_view(const std::string& why) {
+bool App::toggle_room_view(const std::string& why, std::optional<bool> to) {
     if (room_view_job_.valid() && room_view_job_toggles_) {
         log("Ignored" + why + ": passthrough is still switching");
         return false;
@@ -1355,7 +1373,9 @@ bool App::toggle_room_view(const std::string& why) {
     const RoomView room_view(config_.debug_port);
     room_view_job_toggles_ = true;
     room_view_started_ = clock_.now();
-    room_view_job_ = std::async(std::launch::async, [room_view, why] {
+    room_view_job_ = std::async(std::launch::async, [room_view, why, to] {
+        if (to && room_view.active() == *to)
+            return RoomViewResult{*to, std::string("Passthrough already ") + (*to ? "on" : "off") + why, false};
         const bool on = room_view.toggle();
         return RoomViewResult{on, std::string("Passthrough ") + (on ? "on" : "off") + why};
     });
@@ -1405,6 +1425,16 @@ bool App::run_action(KnockAction action, const KnockEvent& event, const std::str
     case KnockAction::Recenter:
         vr::VRChaperone()->ResetZeroPose(vr::TrackingUniverseStanding);
         show("Recentered" + why);
+        haptics_.buzz(buzzes, t);
+        return true;
+    case KnockAction::Peek:
+        if (state_.room_view == true) {
+            log("Ignored" + why + ": passthrough is already on");
+            haptics_.buzz(3, t);
+            return false;
+        }
+        if (!toggle_room_view(why, true)) return false;
+        peek_end_ = t + config_.peek_seconds;
         haptics_.buzz(buzzes, t);
         return true;
     case KnockAction::None: log("Ignored" + why + ": Knock actions says do nothing"); return false;

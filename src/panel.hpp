@@ -98,6 +98,7 @@ struct PanelState {
     std::array<bool, 3> enabled{true, true, true}; // per KnockKind
     bool finger = false; // finger knocks on the headset
     KnockActions knock_actions;
+    int peek_seconds = 10;
     std::string app_key, app_name; // the running game, empty when none
     // The name of the app in front, or its key when SteamVR gives no name.
     std::string game_name() const { return app_name.empty() ? app_key : app_name; }

@@ -43,6 +43,7 @@ const char* action_word(KnockAction action) {
     case KnockAction::PerfGraph: return "Performance graph";
     case KnockAction::Dashboard: return "Dashboard";
     case KnockAction::Recenter: return "Recenter";
+    case KnockAction::Peek: return "Peek";
     case KnockAction::None: break;
     }
     return "No action";

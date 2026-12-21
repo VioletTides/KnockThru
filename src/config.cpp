@@ -120,7 +120,7 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             // do what headset knocks do, as they did before they had their own row.
             const auto bad = [&] {
                 fail("knock_actions maps together, surface, surface_left, surface_right, headset, or finger to "
-                     "counts 2 and 3, each passthrough, style, perf_graph, dashboard, recenter, or none");
+                     "counts 2 and 3, each passthrough, style, perf_graph, dashboard, recenter, peek, or none");
             };
             if (!value.is_object()) bad();
             config.knock_actions = {};
@@ -150,6 +150,10 @@ void merge(AppConfig& config, const json& file, const fs::path& path, Source sou
             const auto logo = value.is_string() ? parse_logo(value.get<std::string>()) : std::nullopt;
             if (!logo) fail("logo must be auto, plain, or santa_hat");
             config.logo = *logo;
+        } else if (key == "peek_seconds") {
+            if (!value.is_number_integer() || value < 2 || value > 60)
+                fail("peek_seconds must be a whole number from 2 to 60");
+            config.peek_seconds = value.get<int>();
         } else if (key == "debug_port") {
             if (!value.is_number_integer() || value < 1 || value > 65535)
                 fail("debug_port must be a whole number from 1 to 65535");

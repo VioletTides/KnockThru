@@ -11,13 +11,14 @@ using namespace panel_style;
 namespace {
 
 // The names the action lists show.
-const char* action_name(KnockAction action) {
+std::string action_name(KnockAction action, const PanelState& state) {
     switch (action) {
     case KnockAction::Passthrough: return "Passthrough on or off";
     case KnockAction::Style: return "Translucent or opaque";
     case KnockAction::PerfGraph: return "Performance graph";
     case KnockAction::Dashboard: return "Dashboard";
     case KnockAction::Recenter: return "Recenter";
+    case KnockAction::Peek: return "Peek for " + std::to_string(state.peek_seconds) + " s";
     case KnockAction::None: return "Do nothing";
     }
     return "";
@@ -282,7 +283,7 @@ void Panel::actions_page(const PanelState& state) {
             const auto action = action_row < 0 ? state.knock_actions.shared(count)
                                                : std::optional(state.knock_actions.get(action_row, count));
             const Rect cell{cells[c], y + (kRowHeight - kButtonHeight) / 2, kPickerWidth, kButtonHeight};
-            picker(cell, action ? action_name(*action) : "Mixed", !action || !on);
+            picker(cell, action ? action_name(*action, state) : "Mixed", !action || !on);
             targets_.push_back({cell, std::nullopt, Screen::ActionList});
             targets_.back().cell = std::make_pair(action_row, count);
         }
@@ -304,7 +305,7 @@ void Panel::action_list(const PanelState& state) {
     std::optional<int> selected, fallback;
     for (std::size_t i = 0; i < kKnockActionList.size(); ++i) {
         const auto action = kKnockActionList[i];
-        names.push_back(action_name(action));
+        names.push_back(action_name(action, state));
         if (current == action) selected = static_cast<int>(i);
         if (action == KnockActions::default_for(list_count_)) fallback = static_cast<int>(i);
     }

@@ -54,6 +54,14 @@ int main() {
     std::ofstream(user / "config.json", std::ios::trunc) << R"({"debug_port": 70000})";
     check(expect_throw([&] { load_config(install); }, "debug_port must be a whole number from 1 to 65535"),
         "a debug_port that is no port is rejected");
+    check(after.peek_seconds == 10, "a peek lasts 10 s by default");
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"peek_seconds": 30, "knock_actions": {"headset": {"2": "peek"}}})";
+    const auto peek = load_config(install);
+    check(peek.peek_seconds == 30 && peek.knock_actions.get(KnockKind::Headset, 2, false) == KnockAction::Peek,
+        "peek_seconds and the peek action load from config.json");
+    std::ofstream(user / "config.json", std::ios::trunc) << R"({"peek_seconds": 1})";
+    check(expect_throw([&] { load_config(install); }, "peek_seconds must be a whole number from 2 to 60"),
+        "a peek shorter than 2 s is rejected");
     fs::remove(user / "config.json");
 
     // Finger knocks: off by default, on when knock_types lists "finger", and saved only while on.

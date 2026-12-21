@@ -9,6 +9,7 @@ const char* to_string(KnockAction action) {
     case KnockAction::PerfGraph: return "perf_graph";
     case KnockAction::Dashboard: return "dashboard";
     case KnockAction::Recenter: return "recenter";
+    case KnockAction::Peek: return "peek";
     case KnockAction::None: return "none";
     }
     return "none";
