@@ -8,6 +8,7 @@
 #include "diagnostics.hpp"
 #include "haptics.hpp"
 #include "install.hpp"
+#include "job.hpp"
 #include "knock_detector.hpp"
 #include "panel.hpp"
 #include "panel_style.hpp"
@@ -19,14 +20,13 @@
 #include "sound.hpp"
 #include "steamvr.hpp"
 #include "style.hpp"
-#include "update.hpp"
+#include "updater.hpp"
 #include "usage.hpp"
 
 #include <openvr.h>
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -78,10 +78,6 @@ struct DebugParts {
 
 const char* sequence_name(const KnockEvent& event) { return event.count == 3 ? "triple" : "double"; }
 
-template <typename T> bool ready(const std::future<T>& job) {
-    return job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-}
-
 // One line for the log: how each knock heard while recording ended.
 std::string heard_summary(const Calibrator& calibrator) {
     using Heard = Calibrator::Heard;
@@ -98,9 +94,6 @@ std::string heard_summary(const Calibrator& calibrator) {
 class App {
 public:
     App();
-    // Downloads stop when the app does, so quitting SteamVR never waits on one.
-    // This runs before the members are destroyed, and the job futures wait for their jobs.
-    ~App() { cancel_downloads_ = true; }
     App(const App&) = delete;
 
     // Runs until SteamVR quits, a signal arrives, or the install folder is removed.
@@ -119,9 +112,6 @@ private:
     void toggle_blocked_app();
     void factory_reset();
     void end_tour();
-    void check_for_update();
-    void install_update();
-    void restart_for_update(double t);
     void show_report();
     void start_recording(double t);
     void save_report();
@@ -162,8 +152,6 @@ private:
     bool toggle_setting(KnockAction action, const std::string& why);
     bool run_action(KnockAction action, const KnockEvent& event, const std::string& why, double t);
     bool save(const std::function<void()>& write, bool keep = true);
-    void start_check();
-    void restart_failed(const std::string& version);
     void end_calibration();
     std::string room_view_text() const;
 
@@ -201,18 +189,9 @@ private:
     bool dashboard_changed_ = false; // the button went missing and the log says so
     std::future<void> tint_job_;
     std::future<void> hide_dashboard_job_;
-    bool update_kept_ = false; // the files an update replaced are gone, so no rollback
     std::optional<double> peek_end_; // clock time the running peek turns passthrough off
 
-    std::atomic<bool> cancel_downloads_{false};
-    std::atomic<float> install_progress_{0}; // 0 to 1, from the install job
-    const fs::path update_work_ = user_directory() / "update";
-    std::future<Release> check_job_;
-    bool check_is_automatic_ = false; // the daily check, which never shows errors
-    std::future<void> install_job_;
-    std::optional<Release> latest_; // newer than this version
-    std::vector<VersionNotes> installed_notes_; // this version's whats-new.md
-    double restart_started_ = -1; // when knockthru-ctl was asked to restart into the update
+    Updater updater_{state_};
 
     double next_slow_check_ = 0;
     HeadsetIdle headset_idle_;
@@ -274,26 +253,10 @@ App::App() {
     if (!startup_error_.empty()) show("A settings file did not load: " + startup_error_, true);
 
     state_.version = kVersion;
-    {
-        std::ifstream notes(install_directory() / "whats-new.md");
-        std::stringstream text;
-        text << notes.rdbuf();
-        installed_notes_ = parse_whats_new(text.str());
-        state_.release_notes = installed_notes_;
-    }
     note_calibrated();
-    if (updated_from_) {
-        state_.update = {UpdateStatus::Updated, *updated_from_, ""};
-        const auto had = updated_from_->empty() ? "" : " You had version " + *updated_from_ + ".";
-        state_.update_notice =
-            UpdateNotice{false, std::string("You now have version ") + kVersion + "." + had};
-        state_.whats_new = notes_between(state_.release_notes, *updated_from_, kVersion);
-    }
+    if (updated_from_) updater_.show_updated(*updated_from_);
     if (!app_state_.rolled_back_from.empty()) {
-        state_.update_notice = UpdateNotice{true,
-            "Version " + app_state_.rolled_back_from + " did not start, so you are back on version "
-                + kVersion + "."};
-        log("Back on " + std::string(kVersion) + " after " + app_state_.rolled_back_from + " did not start");
+        updater_.show_rolled_back(app_state_.rolled_back_from);
         app_state_.rolled_back_from.clear();
         save_app_state();
     }
@@ -453,22 +416,15 @@ bool App::slow_check(double t) {
     state_.app_name = app_name(state_.app_key);
     const std::time_t now_time = std::time(nullptr);
     santa_day_ = santa_hat_day(*std::localtime(&now_time));
-    if (!update_kept_ && t > kKeepUpdateSeconds) {
-        update_kept_ = true;
-        std::error_code ignored;
-        if (fs::remove_all(previous_directory(install_directory()), ignored) > 0)
-            log("Keeping the update: KnockThru " + std::string(kVersion) + " is running");
-    }
+    updater_.keep_update(t);
     // The daily check waits a minute after start, for the Wi-Fi. It fails quietly.
     const auto now_epoch = static_cast<long long>(now_time);
-    if (config_.check_updates && t > 60 && !check_job_.valid() && !install_job_.valid()
+    if (config_.check_updates && t > 60 && updater_.idle()
         && (state_.update.status == UpdateStatus::Idle || state_.update.status == UpdateStatus::Updated)
         && now_epoch - app_state_.last_update_check >= 24 * 3600) {
         app_state_.last_update_check = now_epoch;
         save_app_state();
-        check_is_automatic_ = true;
-        log("Daily update check");
-        start_check();
+        updater_.check_daily();
     }
     if (const auto now_stamp = config_stamp(); now_stamp != stamp_) {
         stamp_ = now_stamp;
@@ -537,9 +493,9 @@ void App::handle_click(const PanelClick& click, double t) {
         break;
     case PanelCommand::TourSkip: end_tour(); break;
 
-    case PanelCommand::CheckUpdate: check_for_update(); break;
-    case PanelCommand::InstallUpdate: install_update(); break;
-    case PanelCommand::RestartForUpdate: restart_for_update(t); break;
+    case PanelCommand::CheckUpdate: updater_.check(); break;
+    case PanelCommand::InstallUpdate: updater_.install(); break;
+    case PanelCommand::RestartForUpdate: updater_.restart(t); break;
     case PanelCommand::DismissUpdateNotice: state_.update_notice.reset(); break;
 
     case PanelCommand::ShowReport: show_report(); break;
@@ -621,40 +577,6 @@ void App::end_tour() {
     if (!config_.tour_done) save([&] { save_tour_done(true); });
     if (tour_) log(tour_->step == Step::Done ? "Tour finished" : "Tour skipped");
     tour_.reset();
-}
-
-void App::check_for_update() {
-    if (install_job_.valid() || (check_job_.valid() && !check_is_automatic_)) return;
-    check_is_automatic_ = false;
-    state_.update = {UpdateStatus::Checking, "", ""};
-    // A daily check already running answers this press too.
-    if (!check_job_.valid()) start_check();
-}
-
-void App::install_update() {
-    if (!latest_ || check_job_.valid() || install_job_.valid()) return;
-    log("Installing KnockThru " + latest_->version + " from " + latest_->url);
-    state_.update.status = UpdateStatus::Installing;
-    install_progress_ = 0;
-    install_job_ = std::async(std::launch::async,
-        [release = *latest_, work = update_work_, cancel = &cancel_downloads_,
-            progress = &install_progress_] {
-            install_release(release, install_directory(), work, cancel, progress);
-        });
-}
-
-void App::restart_for_update(double t) {
-    if (state_.update.status != UpdateStatus::Installed) return;
-    log("Restarting into KnockThru " + state_.update.latest);
-    try {
-        // knockthru-ctl --install stops this process and starts the new one.
-        start_detached({(install_directory() / "knockthru-ctl").string(), "--install"});
-        state_.update.status = UpdateStatus::Restarting;
-        restart_started_ = t;
-    } catch (const std::exception& error) {
-        log(std::string("Restart failed: ") + error.what());
-        restart_failed(state_.update.latest);
-    }
 }
 
 // The QR code opens a page this headset serves, with the full report. Without a
@@ -938,70 +860,14 @@ void App::collect_jobs(double t) {
         }
     }
 
-    if (ready(check_job_)) {
-        try {
-            const auto release = check_job_.get();
-            const bool newer = compare_versions(release.version, kVersion) > 0;
-            if (newer)
-                latest_ = release;
-            else
-                latest_.reset();
-            // What's new lists the ready version's notes above this version's.
-            state_.release_notes = newer ? notes_between(release.whats_new, kVersion, release.version)
-                                         : std::vector<VersionNotes>{};
-            state_.release_notes.insert(
-                state_.release_notes.end(), installed_notes_.begin(), installed_notes_.end());
-            // An automatic check that finds nothing leaves the header as it was.
-            if (newer || !check_is_automatic_)
-                state_.update = {
-                    newer ? UpdateStatus::Available : UpdateStatus::Current, release.version, ""};
-            log("Update check: " + release.version + (newer ? " is available" : " is the latest"));
-        } catch (const std::exception& error) {
-            if (check_is_automatic_) {
-                // Try again in an hour, not a day, since the Wi-Fi may only have been down.
-                app_state_.last_update_check = static_cast<long long>(std::time(nullptr)) - 23 * 3600;
-                save_app_state();
-                log(std::string("Daily update check failed: ") + error.what());
-            } else {
-                state_.update = {UpdateStatus::Failed, "", error.what()};
-                show(error.what(), true); // Updates says "Check failed"
-            }
-        }
-        if (panel_) panel_->invalidate();
+    const auto polled = updater_.poll(t);
+    if (polled.daily_failed) {
+        // Try again in an hour, not a day, since the Wi-Fi may only have been down.
+        app_state_.last_update_check = static_cast<long long>(std::time(nullptr)) - 23 * 3600;
+        save_app_state();
     }
-
-    // The Installing button fills as the download runs. Whole percents are enough to redraw for.
-    if (install_job_.valid() && std::abs(install_progress_ - state_.update_progress) >= 0.01f) {
-        state_.update_progress = install_progress_;
-        if (panel_) panel_->invalidate();
-    }
-    if (ready(install_job_)) {
-        const auto version = latest_ ? latest_->version : "";
-        try {
-            install_job_.get();
-            // The Restart button in Updates starts the new version now. Otherwise SteamVR starts it at its
-            // next launch.
-            log("Installed KnockThru " + version);
-            state_.update = {UpdateStatus::Installed, version, ""};
-        } catch (const std::exception& error) {
-            std::string reason = error.what();
-            if (!reason.empty() && reason.back() != '.') reason += '.';
-            state_.update = {UpdateStatus::Failed, version, error.what()};
-            state_.update_notice = UpdateNotice{true,
-                "Version " + version + " was not installed. " + reason + " You still have version " + kVersion
-                    + "."};
-            log("Update not installed: " + reason);
-        }
-        if (panel_) panel_->invalidate();
-    }
-
-    // knockthru-ctl stops this process within seconds, so one still running after 30 s missed its restart.
-    if (restart_started_ >= 0 && t - restart_started_ > 30) {
-        restart_started_ = -1;
-        log("Restart after the update did not happen");
-        restart_failed(latest_ ? latest_->version : "");
-        if (panel_) panel_->invalidate();
-    }
+    if (!polled.error.empty()) show(polled.error, true);
+    if (polled.changed && panel_) panel_->invalidate();
 }
 
 void App::draw_panel(double t) {
@@ -1500,20 +1366,6 @@ bool App::save(const std::function<void()>& write, bool keep) {
         show(std::string("Settings saved, but a settings file did not load: ") + error.what(), true);
         return false;
     }
-}
-
-void App::start_check() {
-    check_job_ = std::async(std::launch::async,
-        [work = update_work_, cancel = &cancel_downloads_] { return fetch_latest_release(work, cancel); });
-}
-
-// The new files stay in place when a restart fails, so Updates keeps its Restart button.
-void App::restart_failed(const std::string& version) {
-    state_.update = {UpdateStatus::Installed, version, ""};
-    state_.update_notice = UpdateNotice{true,
-        "Version " + version
-            + " is installed, but KnockThru did not restart. Press Restart in Updates to try again, or "
-              "restart SteamVR."};
 }
 
 // Keeps each unsaved tuned number whose saved value the calibration left alone.
