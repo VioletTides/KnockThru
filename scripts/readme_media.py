@@ -1087,6 +1087,10 @@ def knock_kinds():
         ImageDraw.Draw(shape).rounded_rectangle([c * cell + 10, 10, c * cell + cell - 10, height - 10], radius=18,
                                                 fill=255)
     shape = shape.crop((0, 10, width, window))
+    # The view fades into the card over its bottom 80 px, as the app's tour card does, so it has no hard edge.
+    rows = np.arange(window - 10, dtype=np.float32)
+    fade = np.array([1 - ease_in_out((r - (window - 90)) / 80) for r in rows], dtype=np.float32)
+    shape = Image.fromarray((np.asarray(shape, dtype=np.float32) * fade[:, None]).round().astype(np.uint8))
 
     def stepped(t, start, length):
         """A fade that steps at half the frame rate, as in hero.gif. Each step changes every
