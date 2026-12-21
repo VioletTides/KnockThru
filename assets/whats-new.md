@@ -3,6 +3,10 @@
 What's new in Updates, in the headset, reads this file. Newest version first.
 Each note starts with "- " and must fit in two lines. ctest checks the fit.
 
+## 1.4.1
+- Switching Room View no longer holds up knocks while SteamVR is slow to answer
+- Fixes for the bug report page and the connection to Room View
+
 ## 1.4.0
 - Knock on the side of the headset with a finger, no controller needed
 - A new look for every screen
