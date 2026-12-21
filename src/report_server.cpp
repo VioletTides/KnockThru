@@ -166,34 +166,30 @@ std::string make_zip(const std::vector<std::pair<std::string, std::string>>& fil
         const auto crc = crc32(data);
         const auto offset = static_cast<std::uint32_t>(zip.size());
         const auto size = static_cast<std::uint32_t>(data.size());
+        const auto name_size = static_cast<std::uint32_t>(name.size());
+        // The 26 bytes that the local header and the central directory entry share.
+        const auto put_shared = [&](std::string& out) {
+            put16(out, 20); // version needed
+            put16(out, 0); // flags
+            put16(out, 0); // stored
+            put16(out, 0);
+            put16(out, 33); // 1980-01-01 00:00
+            put32(out, crc);
+            put32(out, size);
+            put32(out, size);
+            put16(out, name_size);
+            put16(out, 0); // extra field length
+        };
         put32(zip, 0x04034b50);
-        put16(zip, 20);
-        put16(zip, 0);
-        put16(zip, 0); // version, flags, stored
-        put16(zip, 0);
-        put16(zip, 33);                // 1980-01-01 00:00
-        put32(zip, crc);
-        put32(zip, size);
-        put32(zip, size);
-        put16(zip, static_cast<std::uint32_t>(name.size()));
-        put16(zip, 0);
+        put_shared(zip);
         zip += name;
         zip += data;
         put32(directory, 0x02014b50);
-        put16(directory, 0x0314);
-        put16(directory, 20);
-        put16(directory, 0);
-        put16(directory, 0);
-        put16(directory, 0);
-        put16(directory, 33);
-        put32(directory, crc);
-        put32(directory, size);
-        put32(directory, size);
-        put16(directory, static_cast<std::uint32_t>(name.size()));
-        put16(directory, 0);
-        put16(directory, 0);
-        put16(directory, 0);
-        put16(directory, 0);
+        put16(directory, 0x0314); // made by Unix, version 2.0
+        put_shared(directory);
+        put16(directory, 0); // comment length
+        put16(directory, 0); // disk
+        put16(directory, 0); // internal attributes
         put32(directory, 0100644u << 16); // a regular file, rw-r--r--
         put32(directory, offset);
         directory += name;
