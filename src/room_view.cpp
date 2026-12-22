@@ -52,9 +52,11 @@ public:
         address.sin_family = AF_INET;
         address.sin_port = htons(static_cast<std::uint16_t>(port));
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (::connect(fd_, reinterpret_cast<sockaddr*>(&address), sizeof address) < 0)
+        if (::connect(fd_, reinterpret_cast<sockaddr*>(&address), sizeof address) < 0) {
+            ::close(fd_); // the destructor never runs for a constructor that throws
             throw std::runtime_error("Steam debug port " + std::to_string(port)
                 + " is closed. Turn on CEF Remote Debugging in the Frame's Developer settings.");
+        }
     }
     ~Socket() { ::close(fd_); }
     Socket(const Socket&) = delete;
