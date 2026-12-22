@@ -207,6 +207,26 @@ void stalled_download_test() {
         "the report server stops within 2 s while a phone stalls: " + std::to_string(seconds) + " s");
 }
 
+// Closing a socket with unread input resets it, which drops whatever the phone has not read yet.
+void long_headers_test() {
+    const std::string report(300 * 1024, 'x');
+    ReportServer server(report, "https://example.com");
+    const auto path = server.url().substr(server.url().find('/', 7)) + "/report/knockthru-report.txt";
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    connect_to(fd, server.url());
+    const auto request = "GET " + path + " HTTP/1.1\r\nCookie: " + std::string(3000, 'c') + "\r\n\r\n";
+    ::send(fd, request.data(), request.size(), 0);
+    usleep(300000); // a slow phone, so the server is done before the first read
+    std::string got;
+    char buffer[4096];
+    for (ssize_t n; (n = ::recv(fd, buffer, sizeof buffer, 0)) > 0;)
+        got.append(buffer, static_cast<std::size_t>(n));
+    ::close(fd);
+    const auto body = got.find("\r\n\r\n");
+    check(body != std::string::npos && got.size() - body - 4 == report.size(),
+        "a request with long headers gets the whole report: " + std::to_string(got.size()) + " bytes");
+}
+
 // Fetching a release: a missing ZIP's message, and the ready version's notes.
 void fetch_tests(const fs::path& root) {
     // A missing file:// ZIP fails with a readable message, whatever curl's exit code.
@@ -390,6 +410,7 @@ int main() {
     report_server_tests(root);
     idle_connection_tests(root);
     stalled_download_test();
+    long_headers_test();
     fetch_tests(root);
     cancel_tests(root);
     program_tests(root);
