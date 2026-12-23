@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <string>
 
 #include <unistd.h>
@@ -64,7 +65,72 @@ void setting_tests(const fs::path& user, const fs::path& install) {
     std::ofstream(user / "config.json", std::ios::trunc) << R"({"peek_seconds": 1})";
     check(expect_throw([&] { load_config(install); }, "peek_seconds must be a whole number from 2 to 60"),
         "a peek shorter than 2 s is rejected");
+    for (const auto* edge :
+        {R"({"peek_seconds": 2, "debug_port": 1})", R"({"peek_seconds": 60, "debug_port": 65535})"}) {
+        std::ofstream(user / "config.json", std::ios::trunc) << edge;
+        check(!expect_throw([&] { load_config(install); }), std::string("the range ends load: ") + edge);
+    }
+    for (const auto* bad : {R"({"peek_seconds": 61})", R"({"debug_port": 0})", R"({"debug_port": 65536})",
+             R"({"debug_port": "8080"})"}) {
+        std::ofstream(user / "config.json", std::ios::trunc) << bad;
+        check(expect_throw([&] { load_config(install); }, "must be a whole number"),
+            std::string("a number out of range is rejected: ") + bad);
+    }
     fs::remove(user / "config.json");
+}
+
+// Apps where knocks do nothing: a user list replaces the installed one.
+void blocked_app_tests(const fs::path& user, const fs::path& install) {
+    fs::create_directories(install);
+    std::ofstream(install / "config.json") << R"({"blocked_apps": ["steam.app.1"]})";
+    check(load_config(install).blocked_apps == std::set<std::string>{"steam.app.1"},
+        "blocked_apps loads from the install");
+    const std::set<std::string> apps{"steam.app.2", "steam.app.3"};
+    save_blocked_apps(apps);
+    check(load_config(install).blocked_apps == apps, "saved blocked_apps replace the installed list");
+    save_blocked_apps({});
+    check(load_config(install).blocked_apps.empty(), "an empty list unblocks every app");
+    for (const auto* bad : {R"({"blocked_apps": "steam.app.1"})", R"({"blocked_apps": [1]})"}) {
+        std::ofstream(user / "config.json", std::ios::trunc) << bad;
+        check(expect_throw([&] { load_config(install); }, "blocked_apps must be a list of app keys"),
+            std::string("blocked_apps rejects ") + bad);
+    }
+    fs::remove(user / "config.json");
+    fs::remove(install / "config.json");
+}
+
+// Keys the loader does not know: comments pass, and saving never touches a file with a bad key.
+void unknown_key_tests(const fs::path& user, const fs::path& install) {
+    std::ofstream(user / "config.json") << R"({"_note": "a comment", "sounds": false})";
+    check(!load_config(install).sounds, "a key that starts with _ is a comment");
+    const std::string bad = R"({"sound_": false})";
+    std::ofstream(user / "config.json", std::ios::trunc) << bad;
+    check(
+        expect_throw([&] { load_config(install); }, "unknown setting sound_"), "an unknown key is rejected");
+    check(expect_throw([] { save_paused(true); }, "unknown setting sound_")
+            && read(user / "config.json") == bad,
+        "a save leaves a file with an unknown key as it is");
+    fs::remove(user / "config.json");
+}
+
+// The settings folder follows XDG_CONFIG_HOME when that is an absolute path, and HOME otherwise.
+void user_directory_tests() {
+    const std::string xdg = std::getenv("XDG_CONFIG_HOME");
+    const char* home = std::getenv("HOME");
+    const std::string old_home = home ? home : "";
+    setenv("HOME", "/home/someone", 1);
+    for (const auto* unusable : {"", "relative/config"}) {
+        setenv("XDG_CONFIG_HOME", unusable, 1);
+        check(user_directory() == "/home/someone/.config/knockthru",
+            std::string("an unusable XDG_CONFIG_HOME falls back to HOME: \"") + unusable + "\"");
+    }
+    setenv("HOME", "", 1);
+    check(expect_throw([] { user_directory(); }, "HOME is not set"), "an empty HOME is an error");
+    if (home)
+        setenv("HOME", old_home.c_str(), 1);
+    else
+        unsetenv("HOME");
+    setenv("XDG_CONFIG_HOME", xdg.c_str(), 1);
 }
 
 // Finger knocks: off by default, on when knock_types lists "finger", and saved only while on.
@@ -124,12 +190,21 @@ void knock_action_tests(const fs::path& user, const fs::path& install) {
     save_knock_actions(changed);
     check(load_config(install).knock_actions == changed && changed.shared(3) == KnockAction::PerfGraph,
         "save_knock_actions loads back");
+    check(KnockActions::default_for(2) == KnockAction::Passthrough
+            && KnockActions::default_for(3) == KnockAction::Style,
+        "each count has its own default");
+    for (int row = 0; row < kActionRows; ++row) {
+        auto one_differs = changed;
+        one_differs.set(row, 3, KnockAction::None);
+        check(!one_differs.shared(3) && one_differs.shared(2) == KnockAction::Passthrough,
+            "no action is shared when row " + std::to_string(row) + " differs");
+    }
     changed.set(KnockKind::Headset, 2, KnockAction::None, true);
     save_knock_actions(changed);
     check(load_config(install).knock_actions == changed
             && load_config(install).knock_actions.get(KnockKind::Headset, 2) == KnockAction::Passthrough,
         "save_knock_actions keeps the finger row apart");
-    check(read(user / "config.json").find("surface_left") == std::string::npos,
+    check(read(user / "config.json").find("surface_") == std::string::npos,
         "save_knock_actions writes one surface entry while the hands match");
     changed.set(kRightHandRow, 2, KnockAction::Dashboard);
     save_knock_actions(changed);
@@ -166,7 +241,8 @@ void logo_tests(const fs::path& user, const fs::path& install) {
 // state.json: defaults, SteamVR version changes, and a damaged file.
 void state_tests(const fs::path& user) {
     AppState state = load_state();
-    check(state.steamvr_version.empty() && state.last_update_check == 0, "state defaults without a file");
+    check(state.steamvr_version.empty() && state.last_update_check == 0 && !state.running,
+        "state defaults without a file");
     check(note_steamvr_version(state, "2.18.2", "2026-10-15").empty() && state.steamvr_since == "2026-10-15",
         "the first SteamVR version is not a change");
     check(note_steamvr_version(state, "2.18.2", "2026-10-16").empty() && state.steamvr_since == "2026-10-15",
@@ -181,6 +257,8 @@ void state_tests(const fs::path& user) {
     check(loaded.steamvr_version == "2.19.0" && loaded.steamvr_previous == "2.18.2"
             && loaded.last_update_check == 1792000000 && loaded.running,
         "state survives a save and load");
+    std::ofstream(user / "state.json") << "{}";
+    check(!load_state().running, "a state file without running did not crash");
     std::ofstream(user / "state.json") << "not json";
     check(load_state().steamvr_version.empty(), "a damaged state file gives defaults");
 }
@@ -324,6 +402,9 @@ int main() {
 
     reset_tests(user, install);
     setting_tests(user, install);
+    blocked_app_tests(user, install);
+    unknown_key_tests(user, install);
+    user_directory_tests();
     finger_type_tests(user, install);
     knock_action_tests(user, install);
     logo_tests(user, install);
