@@ -50,6 +50,7 @@ void Updater::check_daily() {
 void Updater::install() {
     if (!latest_ || !idle()) return;
     log("Installing KnockThru " + latest_->version + " from " + latest_->url);
+    if (!kept_) delete_previous(); // the files this install replaces are the next version's rollback
     state_.update.status = Status::Installing;
     progress_ = 0;
     install_job_ = std::async(
@@ -73,7 +74,10 @@ void Updater::restart(double t) {
 }
 
 void Updater::keep_update(double t) {
-    if (kept_ || t <= kKeepUpdateSeconds) return;
+    if (!kept_ && t > kKeepUpdateSeconds) delete_previous();
+}
+
+void Updater::delete_previous() {
     kept_ = true;
     std::error_code ignored;
     if (fs::remove_all(previous_directory(install_directory()), ignored) > 0)

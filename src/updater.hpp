@@ -46,6 +46,7 @@ public:
 private:
     using Status = UpdateView::Status;
 
+    void delete_previous();
     void start_check();
     void restart_failed(const std::string& version);
     void take_check(Polled& polled);
