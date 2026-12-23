@@ -656,6 +656,40 @@ void logged_calibration_test() {
     check(!has(31), "logged: a slow hand movement does not count");
 }
 
+// The thresholds come from the weakest spike and the second slowest approach, and the try step uses them.
+void calibration_result_test() {
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+    const auto surface = [](double weakest) {
+        Calibrator calibrator(KnockKind::Surface, false, DetectorConfig{}, 0);
+        for (int i = 0; i < Calibrator::kWanted; ++i) {
+            const double t = 5 + 2 * i;
+            calibrator.hear({t, KnockKind::Surface, 1, {0, 0, 0}, weakest + 10 * i, 0, 0.4 + 0.2 * i});
+            while (calibrator.next(t + 1)) {}
+        }
+        return calibrator;
+    };
+    const auto calibrator = surface(100);
+    const auto result = calibrator.result();
+    check(calibrator.done(), "calibration result: 10 knocks finish it");
+    check(near(result.peak, 60), "calibration result: 0.6 of the weakest spike");
+    check(near(result.approach, 0.33), "calibration result: 0.55 of the second slowest approach");
+    check(near(surface(60).result().peak, Calibrator::floor(KnockKind::Surface)),
+        "calibration result: soft knocks give the floor");
+    check(near(surface(400).result().peak, 150), "calibration result: hard knocks give at most 150");
+    check(near(calibrator.seconds_left(30), 60) && calibrator.seconds_left(100) == 0,
+        "calibration result: counts down from 90 s to 0");
+
+    DetectorConfig base;
+    base.enabled = {false, false, false};
+    base.finger = true;
+    const auto trial = calibrator.trial_config(base);
+    check(near(trial.controller_peak, result.peak)
+            && near(trial.min_approach[static_cast<int>(KnockKind::Surface)], result.approach),
+        "try step: uses the new thresholds");
+    check(trial.enabled == std::array{true, true, true} && !trial.finger,
+        "try step: hears every kind of controller knock");
+}
+
 // Calibrates finger knocks on each finger recording and replays it, then checks the finger floor, the
 // lowest spike a calibration can set, on the recordings without finger knocks.
 void calibrated_finger_tests() {
@@ -749,6 +783,7 @@ void finger_calibration_tests() {
 void calibration_tests() {
     std::cout << "calibration\n";
     logged_calibration_test();
+    calibration_result_test();
     int noise = 0;
     for (const auto* name : {"play", "noise"})
         for (int k = 0; k < 3; ++k) noise += calibration_count(name, static_cast<KnockKind>(k));
