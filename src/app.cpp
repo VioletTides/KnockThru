@@ -31,6 +31,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <deque>
 #include <filesystem>
@@ -109,7 +110,6 @@ public:
 private:
     using Phase = CalibrationView::Phase;
     using Step = TourView::Step;
-    using UpdateStatus = UpdateView::Status;
 
     void poll_vr_events();
     void poll_panel(double t);
@@ -492,11 +492,11 @@ void App::tint_bar_icon() {
     tint_job_ = std::async(std::launch::async, [bar, tint] { bar.tint_icon(kPanelKey, tint); });
 }
 
-// Once a day, while no check or install runs. It fails quietly.
+// Once a day, while no check or install runs and no newer version is known. It fails quietly. A last check
+// over a day in the future, from a clock that was wrong, counts as due.
 void App::check_daily_update(long long now) {
-    if (!updater_.idle()
-        || (state_.update.status != UpdateStatus::Idle && state_.update.status != UpdateStatus::Updated)
-        || now - app_state_.last_update_check < 24 * 3600)
+    if (!updater_.idle() || updater_.newer_known()
+        || std::abs(now - app_state_.last_update_check) < 24 * 3600)
         return;
     app_state_.last_update_check = now;
     save_app_state();
