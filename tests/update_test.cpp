@@ -9,12 +9,14 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -65,16 +67,21 @@ double timed(const std::function<void()>& body) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
-// Version order, including prerelease suffixes.
+// Version order, including prerelease suffixes. Each pair is compared both ways.
 void version_tests() {
-    check(compare_versions("0.2.0", "0.1.0") > 0, "0.2.0 is newer than 0.1.0");
-    check(compare_versions("0.10.0", "0.9.9") > 0, "0.10.0 is newer than 0.9.9");
-    check(compare_versions("1.0", "1.0.0") == 0, "1.0 equals 1.0.0");
-    check(compare_versions("0.2.0-rc1", "0.2.0") < 0, "0.2.0-rc1 is older than 0.2.0");
-    check(compare_versions("0.2.0-rc1", "0.1.0") > 0, "0.2.0-rc1 is newer than 0.1.0");
-    check(compare_versions("0.2.0-rc10", "0.2.0-rc2") > 0, "0.2.0-rc10 is newer than 0.2.0-rc2");
-    check(compare_versions("0.2.0-beta", "0.2.0-alpha") > 0, "0.2.0-beta is newer than 0.2.0-alpha");
+    const std::vector<std::string> ordered{"0.2.0-alpha", "0.2.0-beta", "0.2.0-rc", "0.2.0-rc1", "0.2.0-rc2",
+        "0.2.0-rc2b", "0.2.0-rc9.1", "0.2.0-rc9.2", "0.2.0-rc10", "0.2.0", "0.2.0.1", "0.9.9", "0.10.0",
+        "1.0.0"};
+    std::string wrong;
+    for (std::size_t i = 0; i < ordered.size(); ++i)
+        for (std::size_t j = i + 1; j < ordered.size(); ++j)
+            if (compare_versions(ordered[i], ordered[j]) >= 0
+                || compare_versions(ordered[j], ordered[i]) <= 0)
+                wrong += " (" + ordered[i] + ", " + ordered[j] + ")";
+    check(wrong.empty(), "versions sort by number, prereleases first" + wrong);
     check(compare_versions("0.2.0-rc2", "0.2.0-rc2") == 0, "0.2.0-rc2 equals itself");
+    check(compare_versions("1.0", "1.0.0") == 0, "1.0 equals 1.0.0");
+    check(compare_versions("0.2.0-rc02", "0.2.0-rc2") == 0, "0.2.0-rc02 equals 0.2.0-rc2");
 }
 
 // The FrameDrop manifest: its fields, and the URLs and hashes it rejects.
@@ -271,6 +278,40 @@ void fetch_tests(const fs::path& root) {
         "the check reads the release's notes");
 }
 
+// What a failed check says, for each way curl can fail. A stand-in curl gives the headers and exit code.
+void download_error_tests(const fs::path& root) {
+    const auto bin = root / "bin";
+    write(bin / "curl",
+        "#!/bin/sh\nwhile [ \"$1\" != --dump-header ]; do shift; done\n"
+        "printf \"$FAKE_HEADERS\" > \"$2\"\nexit $FAKE_CODE\n");
+    fs::permissions(bin / "curl", fs::perms(0755));
+    const std::string path = std::getenv("PATH");
+    setenv("KNOCKTHRU_UPDATE_MANIFEST", "https://example.invalid/knockthru.framedrop.json", 1);
+    const auto fails_with = [&](const char* headers, const char* code, const std::string& message) {
+        setenv("FAKE_HEADERS", headers, 1);
+        setenv("FAKE_CODE", code, 1);
+        check(expect_throw([&] { fetch_latest_release(root / "work-errors"); }, message),
+            "curl exit code " + std::string(code) + " says: " + message);
+    };
+    setenv("PATH", (bin.string() + ":" + path).c_str(), 1);
+    const auto not_published = "No KnockThru release is published on GitHub yet";
+    fails_with("HTTP/2 404\r\n\r\n", "22", not_published);
+    fails_with("HTTP/2 302\r\n\r\nHTTP/2 404\r\n\r\n", "0", not_published);
+    fails_with("HTTP/2 400\r\n\r\n", "56", "GitHub answered with HTTP 400");
+    fails_with("HTTP/2 503\r\n\r\n", "0", "GitHub answered with HTTP 503");
+    fails_with("", "6", "Cannot reach GitHub: check the Wi-Fi");
+    fails_with("", "7", "Cannot reach GitHub: check the Wi-Fi");
+    fails_with("HTTP/2 200\r\n\r\n", "28", "GitHub took too long to answer");
+    fails_with("", "35", "Download failed, curl exit code 35");
+    fails_with("", "127", "curl is missing on this system");
+    fs::remove(bin / "curl");
+    setenv("PATH", bin.c_str(), 1);
+    check(expect_throw([&] { fetch_latest_release(root / "work-errors"); }, "curl is missing"),
+        "a system without curl says so");
+    setenv("PATH", path.c_str(), 1);
+    unsetenv("KNOCKTHRU_UPDATE_MANIFEST");
+}
+
 // Canceling stops a running program, a download that hangs, and an install, quickly.
 void cancel_tests(const fs::path& root) {
     std::atomic<bool> cancel{false};
@@ -421,6 +462,7 @@ int main() {
     long_headers_test();
     expired_server_test(root);
     fetch_tests(root);
+    download_error_tests(root);
     cancel_tests(root);
     program_tests(root);
     install_tests(root);
