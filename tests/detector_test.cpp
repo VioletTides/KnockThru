@@ -192,9 +192,13 @@ int decimate() {
     return value ? std::max(1, std::atoi(value)) : 1;
 }
 
-// The recording's tracked poses, keeping every decimate()th sample of each device.
-std::vector<PoseSample> load(const std::string& path) {
-    std::vector<PoseSample> rows;
+// The recording's tracked poses, keeping every decimate()th sample of each device. Parsing takes longer than
+// a replay, so each file is read once.
+const std::vector<PoseSample>& load(const std::string& path) {
+    static std::map<std::string, std::vector<PoseSample>> loaded;
+    const auto [entry, fresh] = loaded.try_emplace(path);
+    auto& rows = entry->second;
+    if (!fresh) return rows;
     const int every = decimate();
     std::map<Device, int> seen;
     for (const auto& sample : read_recording_file(path))
