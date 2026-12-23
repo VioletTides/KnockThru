@@ -902,7 +902,10 @@ void App::take_room_view(double t) {
         if (state_.room_view != result.on) redraw();
         state_.room_view = result.on;
         // A peek that found passthrough already on leaves it on.
-        if (!result.changed) peek_end_.reset();
+        if (!result.changed && peek_end_) {
+            peek_end_.reset();
+            haptics_.buzz(3, t);
+        }
         state_.room_view_error.clear();
         room_view_failed_ = false;
         dashboard_changed_ = false;
@@ -1366,11 +1369,6 @@ bool App::run_action(KnockAction action, const KnockEvent& event, const std::str
         haptics_.buzz(buzzes, t);
         return true;
     case KnockAction::Peek:
-        if (state_.room_view == true) {
-            log("Ignored" + why + ": passthrough is already on");
-            haptics_.buzz(3, t);
-            return false;
-        }
         if (!toggle_room_view(why, true)) return false;
         peek_end_ = t + config_.peek_seconds;
         haptics_.buzz(buzzes, t);
