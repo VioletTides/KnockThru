@@ -463,7 +463,11 @@ bool App::slow_check(double t) {
         stamp_ = now_stamp;
         try {
             reload();
-            log("Settings reloaded");
+            // Replaces the error about the file this edit repaired.
+            if (state_.message_is_error)
+                show("Settings reloaded");
+            else
+                log("Settings reloaded");
         } catch (const std::exception& error) {
             show(std::string("A settings file did not load: ") + error.what(), true);
         }
