@@ -60,15 +60,21 @@ fs::path recording_path() { return report_directory() / "knockthru-knocks.csv.gz
 
 void write_recording(const KnockRecording& recording) {
     const auto csv = user_directory() / "knocks.csv";
+    // Deletes the partial file, which can hold the last free space on a full disk.
+    const auto fail = [&](const std::string& message) {
+        std::error_code ignored;
+        fs::remove(csv, ignored);
+        throw std::runtime_error(message);
+    };
     {
         std::ofstream out(csv, std::ios::trunc);
         out << kCsvHeader;
         for (const auto& s : recording.samples)
             write_csv_row(out, s.t - recording.start, s.device, s.position, s.velocity, s.angular);
-        if (!out) throw std::runtime_error("Cannot write " + csv.string());
+        // Without the flush, a full disk fails only when the file closes, after this check.
+        if (!out.flush()) fail("Cannot write " + csv.string());
     }
-    if (run_program({"gzip", "-f", csv.string()}) != 0)
-        throw std::runtime_error("gzip could not compress the recording");
+    if (run_program({"gzip", "-f", csv.string()}) != 0) fail("gzip could not compress the recording");
     fs::copy_file(csv.string() + ".gz", recording_path(), fs::copy_options::overwrite_existing);
     fs::remove(csv.string() + ".gz");
     std::ofstream summary(user_directory() / "knocks.txt", std::ios::trunc);
@@ -136,7 +142,8 @@ std::string report_text(bool vr, const std::string& room_view) {
 fs::path write_report(bool vr, const std::string& room_view) {
     const auto path = report_path();
     std::ofstream file(path, std::ios::trunc);
-    if (!(file << report_text(vr, room_view))) throw std::runtime_error("Cannot write " + path.string());
+    if (!(file << report_text(vr, room_view) << std::flush))
+        throw std::runtime_error("Cannot write " + path.string());
     return path;
 }
 
