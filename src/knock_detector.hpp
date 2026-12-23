@@ -69,9 +69,9 @@ struct Knock {
     Vec3 position;
     double peak;
     double speed_before = 0; // m/s, mean speed of the knocking controller 0.6 to 0.15 s before the spike
-    // m/s, the knocking controller's fastest speed in the 100 ms before the spike. It
-    // shows how hard a knock was more steadily than `peak`, which divides by pose
-    // update gaps that vary from 2 to 7 ms.
+    // m/s, the knocking controller's fastest speed in the 100 ms before the spike, or the
+    // faster controller's for a together knock. It shows how hard a knock was more steadily
+    // than `peak`, which divides by pose update gaps that vary from 2 to 7 ms.
     double approach_speed = 0;
     bool finger = false; // a finger knock, of kind Headset
 };

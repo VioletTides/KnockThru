@@ -25,7 +25,7 @@ While it records, calibration lowers the spike thresholds a long way: surface kn
 Spikes less than 0.25 s apart are treated as one burst, and KnockThru judges the burst by its fastest knock. A burst counts when:
 
 1. Nothing else happened in the 0.6 s before it. Waving makes clusters of spikes, and people pause between calibration knocks.
-2. The controller came in at 0.25 m/s or faster. This approach speed is the controller's fastest speed in the 100 ms before the spike.
+2. The controller came in at 0.25 m/s or faster. This approach speed is the controller's fastest speed in the 100 ms before the spike. A together knock uses the faster of the two controllers, because one hand often holds still.
 3. For surface knocks, the controller was nearly still beforehand, averaging under 0.6 m/s from 0.6 s to 0.15 s before the knock. Starting a swing from rest can spike before the real knock lands, and this check skips that early spike.
 4. The spike reaches the floor for its kind (see below). A knock under the floor could never trigger anything, so the walkthrough says "too light" instead of counting it.
 

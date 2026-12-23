@@ -174,6 +174,9 @@ std::optional<Candidate> KnockDetector::judge(Device device, std::size_t i) cons
         && distance(sample.position, other_now->position) < config_.together_distance) {
         knock.kind = KnockKind::Together;
         knock.source = -1;
+        // Either hand can spike first, and the first may be the one that held still.
+        knock.approach_speed =
+            std::max(knock.approach_speed, max_speed(other, sample.t - 0.1, sample.t - 0.005));
     }
 
     // A headset or together knock has a second witness, so a weaker spike is

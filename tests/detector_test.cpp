@@ -715,6 +715,12 @@ void calibrated_replay_tests() {
     check(config.confirmed_peak == Calibrator::floor(KnockKind::Together),
         "soft calibration: together floor applies");
     check(replay_events("straps", config).empty(), "soft calibration: no actions in straps");
+    // One hand often holds still while the other comes in, and either can spike first.
+    DetectorConfig fast_approach;
+    fast_approach.min_approach[static_cast<int>(KnockKind::Together)] = 0.5;
+    for (const auto* name : {"together", "fast", "mixed"})
+        check(replay_events(name, fast_approach).size() == replay_events(name, {}).size(),
+            std::string(name) + ": a still hand spiking first keeps the approach");
     calibrated_finger_tests();
 }
 
