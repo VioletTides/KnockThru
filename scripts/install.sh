@@ -14,7 +14,8 @@ set -eu
 # Everything runs from main, so a download cut short by curl | sh runs nothing.
 main() {
     release_url=${KNOCKTHRU_RELEASE_URL:-https://github.com/VioletTides/KnockThru/releases/latest/download}
-    dir=${KNOCKTHRU_DIR:-$HOME/KnockThru}
+    # An absolute path with no trailing slash, because "$dir.new" and "$dir.old" go beside it.
+    dir=$(realpath -ms "${KNOCKTHRU_DIR:-$HOME/KnockThru}")
 
     fail() {
         echo "KnockThru was not installed: $1" >&2
