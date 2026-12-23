@@ -24,6 +24,10 @@ main() {
 
     [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] || fail "this script runs on the Steam Frame only."
     [ "$(id -u)" != 0 ] || fail "run it as your own user, not root."
+    # The swap below deletes everything in the old folder, so it has to be a KnockThru folder.
+    if [ -e "$dir" ] && [ ! -f "$dir/knockthru" ] && [ -n "$(ls -A "$dir")" ]; then
+        fail "$dir holds other files. Set KNOCKTHRU_DIR to a new folder."
+    fi
     for tool in curl python3 sha256sum unzip; do
         command -v "$tool" >/dev/null 2>&1 || fail "$tool is missing."
     done
