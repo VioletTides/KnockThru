@@ -324,8 +324,18 @@ void cancel_tests(const fs::path& root) {
     canceler.join();
     check(code == -2 && slept < 1, "cancel stops a running program: " + std::to_string(slept) + " s");
 
-    // 10.255.255.1 never answers, so curl would wait out its 20 s timeout.
-    setenv("KNOCKTHRU_UPDATE_MANIFEST", "https://10.255.255.1/knockthru.framedrop.json", 1);
+    // This socket takes connections and never answers, so curl would wait out its 20 s timeout.
+    const int silent = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    socklen_t size = sizeof address;
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    check(::bind(silent, reinterpret_cast<sockaddr*>(&address), size) == 0 && ::listen(silent, 1) == 0
+            && ::getsockname(silent, reinterpret_cast<sockaddr*>(&address), &size) == 0,
+        "a silent local socket opens");
+    const auto url =
+        "https://127.0.0.1:" + std::to_string(ntohs(address.sin_port)) + "/knockthru.framedrop.json";
+    setenv("KNOCKTHRU_UPDATE_MANIFEST", url.c_str(), 1);
     cancel = false;
     std::thread canceler2([&] {
         usleep(300000);
@@ -340,6 +350,7 @@ void cancel_tests(const fs::path& root) {
         } catch (const std::exception&) {}
     });
     canceler2.join();
+    ::close(silent);
     unsetenv("KNOCKTHRU_UPDATE_MANIFEST");
     check(canceled && fetched < 2 && !fs::exists(root / "work-cancel"),
         "cancel stops a hanging download and cleans up: " + std::to_string(fetched) + " s");
