@@ -6,7 +6,6 @@
 
 #include <arpa/inet.h>
 #include <ifaddrs.h>
-#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -41,25 +40,20 @@ std::string default_interface() {
 }
 
 // The headset's IPv4 address on the network its default route uses, such as 192.168.2.222. Empty without a
-// network.
+// network, even if a link to a PC (wlanap or usb0) has an address, because no phone can reach those.
 std::string local_address() {
-    const auto preferred = default_interface();
+    const auto network = default_interface();
     ifaddrs* list = nullptr;
-    if (::getifaddrs(&list) != 0) return "";
-    std::string found, fallback;
+    if (network.empty() || ::getifaddrs(&list) != 0) return "";
+    std::string found;
     for (auto* item = list; item; item = item->ifa_next) {
-        if (!item->ifa_addr || item->ifa_addr->sa_family != AF_INET) continue;
-        if ((item->ifa_flags & IFF_LOOPBACK) || !(item->ifa_flags & IFF_UP)) continue;
+        if (item->ifa_name != network || !item->ifa_addr || item->ifa_addr->sa_family != AF_INET) continue;
         char text[INET_ADDRSTRLEN];
         const auto* address = reinterpret_cast<const sockaddr_in*>(item->ifa_addr);
-        if (!::inet_ntop(AF_INET, &address->sin_addr, text, sizeof text)) continue;
-        if (item->ifa_name == preferred)
-            found = text;
-        else if (fallback.empty())
-            fallback = text;
+        if (::inet_ntop(AF_INET, &address->sin_addr, text, sizeof text)) found = text;
     }
     ::freeifaddrs(list);
-    return !found.empty() ? found : preferred.empty() ? fallback : "";
+    return found;
 }
 
 // A complete HTTP/1.1 response that closes the connection. `extra` is more header lines, each ending in CRLF.
