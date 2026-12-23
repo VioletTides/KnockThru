@@ -266,11 +266,8 @@ void Panel::update_card(const PanelState& state) {
         check_mark(cx, cy, 30, 1);
     }
     draw_.text(bold_, notice.failed ? "Update failed" : "KnockThru updated", cx + 52, cy, kTitle, kText);
-    float y = card.y + 156;
-    for (const auto& line : lines) {
-        draw_.text(regular_, line, card.x + kCardPad, y, kBody, kText);
-        y += kBodyLeading;
-    }
+    const float y = paragraph(regular_, notice.text, card.x + kCardPad, card.y + 156, kBody, kBodyLeading,
+        w - 2 * kCardPad, 3, kText);
     if (inline_notes) bullets(versions[0].notes, card.x + kCardPad, y + 16, note_width);
     const float by = card.y + card.h - kCardPad - kActionHeight;
     const PanelClick dismiss{PanelCommand::DismissUpdateNotice};

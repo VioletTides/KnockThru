@@ -93,8 +93,9 @@ public:
     // Shrinks `utf8` with a trailing "..." until it fits in `width`.
     static std::string fit(Font& font, const std::string& utf8, float size, float width);
 
-    // Splits `utf8` at spaces into lines no wider than `width`. The last of
-    // `max_lines` lines is shortened with "..." if the text does not fit.
+    // Splits `utf8` at spaces into lines no wider than `width`, except that a wider
+    // word stays whole. The last of `max_lines` lines is shortened with "..." if the
+    // text does not fit.
     static std::vector<std::string> wrap(
         Font& font, const std::string& utf8, float size, float width, int max_lines);
 

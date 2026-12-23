@@ -4,6 +4,7 @@
 #include "panel.hpp"
 #include "update.hpp"
 
+#include <cstdint>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -86,11 +87,34 @@ void page_tests() {
     check(!card.click(590, 486), "one short version has no What's new button");
 }
 
+// The pixels right of the update card, with `text` on it.
+std::vector<std::uint8_t> beside_card(const std::string& text) {
+    PanelState state;
+    state.update_notice = UpdateNotice{true, text};
+    Panel panel(KNOCKTHRU_FONTS);
+    const auto& pixels = panel.render(state).pixels();
+    std::vector<std::uint8_t> out;
+    for (int y = 0; y < Panel::kHeight; ++y) {
+        const auto row = pixels.begin() + y * Panel::kWidth * 4;
+        out.insert(out.end(), row + 980 * 4, row + Panel::kWidth * 4);
+    }
+    return out;
+}
+
+void long_word_test() {
+    std::cout << "long words\n";
+    const std::string line(50, 'x'); // three of these make a card of the same height
+    check(beside_card("Cannot write " + std::string(200, 'x') + " " + line)
+            == beside_card(line + " " + line + " " + line),
+        "a path wider than the update card stays on it");
+}
+
 } // namespace
 
 int main() {
     parse_tests();
     file_tests();
     page_tests();
+    long_word_test();
     return finish();
 }
