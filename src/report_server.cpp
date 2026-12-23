@@ -292,8 +292,8 @@ if (go) go.addEventListener("click", async () => {
 )HTML";
 }
 
-ReportServer::ReportServer(std::string report, std::string issue_link)
-    : report_(std::move(report)), issue_link_(std::move(issue_link)) {
+ReportServer::ReportServer(std::string report, std::string issue_link, std::chrono::milliseconds lifetime)
+    : report_(std::move(report)), issue_link_(std::move(issue_link)), lifetime_(lifetime) {
     const auto address = local_address();
     if (address.empty()) throw std::runtime_error("The Frame is not on a network");
     // 16 random hex digits, the secret in the server's paths.
@@ -338,7 +338,7 @@ ReportServer::~ReportServer() {
 }
 
 void ReportServer::loop() {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(15);
+    const auto deadline = std::chrono::steady_clock::now() + lifetime_;
     while (!stop_ && std::chrono::steady_clock::now() < deadline) {
         pollfd waiting{listener_, POLLIN, 0};
         if (::poll(&waiting, 1, 200) <= 0) continue;
@@ -347,6 +347,8 @@ void ReportServer::loop() {
         answer(client);
         ::close(client);
     }
+    // Refuses later phones. An open listener would accept them with nothing left to answer.
+    ::shutdown(listener_, SHUT_RDWR);
 }
 
 void ReportServer::answer(int client) {

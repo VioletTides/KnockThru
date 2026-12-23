@@ -227,6 +227,14 @@ void long_headers_test() {
         "a request with long headers gets the whole report: " + std::to_string(got.size()) + " bytes");
 }
 
+// A phone that scans the code too late is refused at once, instead of waiting on a page that never loads.
+void expired_server_test(const fs::path& root) {
+    ReportServer server("report\n", "https://example.com", std::chrono::milliseconds(1));
+    usleep(400000); // the server checks its deadline every 200 ms
+    const int got = get(server.url(), root / "expired.html");
+    check(got == 7, "an expired report server refuses connections: curl exit code " + std::to_string(got));
+}
+
 // Fetching a release: a missing ZIP's message, and the ready version's notes.
 void fetch_tests(const fs::path& root) {
     // A missing file:// ZIP fails with a readable message, whatever curl's exit code.
@@ -411,6 +419,7 @@ int main() {
     idle_connection_tests(root);
     stalled_download_test();
     long_headers_test();
+    expired_server_test(root);
     fetch_tests(root);
     cancel_tests(root);
     program_tests(root);
