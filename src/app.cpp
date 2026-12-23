@@ -197,6 +197,7 @@ private:
     // The detector's numbers and the saved ones when calibration started, so unsaved tuning outlasts it.
     DetectorConfig live_before_calibration_, saved_before_calibration_;
     std::optional<TourView> tour_;
+    bool tour_seen_ = false; // kept here too, because tour_done cannot be saved to a bad settings file
 
     Clock clock_;
     PoseThread poses_{clock_};
@@ -298,10 +299,9 @@ void App::identify_app() {
 // Someone with settings or a calibration already knows KnockThru, so the tour only shows itself to new
 // users. General can replay it.
 void App::skip_tour_for_known_user() {
-    if (config_.tour_done
-        || (!fs::exists(user_directory() / "config.json")
-            && !fs::exists(user_directory() / "calibration.json")))
-        return;
+    tour_seen_ = config_.tour_done || fs::exists(user_directory() / "config.json")
+        || fs::exists(user_directory() / "calibration.json");
+    if (config_.tour_done || !tour_seen_) return;
     try {
         save_tour_done(true);
         config_ = load_config(install_directory());
@@ -385,7 +385,7 @@ void App::poll_panel(double t) {
     // The try step holds every knock, so closing the panel ends it. Recording ends by itself after 90 s.
     if (calibration_ && calibration_->view.phase == Phase::Trying && !panel_shown()) cancel_calibration();
     if (!shown) return;
-    if (!config_.tour_done && !tour_ && !calibration_) {
+    if (!config_.tour_done && !tour_seen_ && !tour_ && !calibration_) {
         log("Starting the first-run tour");
         start_tour();
     }
@@ -634,6 +634,7 @@ void App::factory_reset() {
 
 // The tour closes even if the flag cannot be saved, so it never traps anyone.
 void App::end_tour() {
+    tour_seen_ = true;
     if (!config_.tour_done) save([&] { save_tour_done(true); });
     if (tour_) log(tour_->step == Step::Done ? "Tour finished" : "Tour skipped");
     tour_.reset();
