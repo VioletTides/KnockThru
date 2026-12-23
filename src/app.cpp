@@ -723,6 +723,8 @@ void App::save_calibration(double t) {
     } catch (const std::exception& error) {
         reload_error = error.what();
     }
+    // The new strength also replaces one tuned by hand and not saved, even when it equals the last saved one.
+    live_before_calibration_ = calibration_->calibrator.trial_config(live_before_calibration_);
     end_calibration();
     if (!reload_error.empty()) {
         show("Calibration saved, but a settings file did not load: " + reload_error, true);
