@@ -19,7 +19,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "src" / "sprite_shapes.hpp"
-ACCENT = (58, 145, 232)  # kAccent in src/panel.cpp
+ACCENT = (58, 145, 232)  # kAccent in src/panel_style.hpp
 # The cel colours, as in scripts/cad_sprites.py. Each pixel of a shaded copy counts as its
 # nearest colour.
 CEL = {"body": (236, 238, 241), "shade": (178, 188, 206), "highlight": (255, 255, 255), "accent": ACCENT,

@@ -33,7 +33,7 @@ public:
     static constexpr int kHeardKinds = 5;
     struct Result {
         Heard heard;
-        Knock knock; // the burst's knock with the fastest approach
+        Knock knock; // the burst's fastest knock, or its strongest for finger knocks
     };
 
     Calibrator(KnockKind kind, bool finger, const DetectorConfig& base, double start);

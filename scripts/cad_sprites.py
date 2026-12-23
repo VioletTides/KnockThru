@@ -28,7 +28,7 @@ OUT = ROOT / "images" / "cad"
 N = 2048  # render size, in pixels
 SPRITE_HEIGHT = 600  # saved sprite height, in pixels
 
-INK = (236, 238, 241)  # kText in src/panel.cpp
+INK = (236, 238, 241)  # kText in src/panel_style.hpp
 ACCENT = (58, 145, 232)  # kAccent
 
 CONTROLLERS = {

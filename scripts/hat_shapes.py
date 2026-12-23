@@ -2,7 +2,7 @@
 
 The hat sits on the left controller's head, on the same 64 by 64 grid as logo_shapes.hpp.
 Run it after changing the numbers below: python3 scripts/hat_shapes.py
-scripts/logo.py --santa imports placed() to draw the same hat into the logo images.
+scripts/logo.py imports placed() to draw the same hat into images/logo-wordmark-santa.svg.
 """
 import math
 from pathlib import Path
