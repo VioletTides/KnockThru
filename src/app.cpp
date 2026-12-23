@@ -514,7 +514,9 @@ bool App::install_removed(double t) {
 void App::handle_click(const PanelClick& click, double t) {
     if (click.command != PanelCommand::RoomView) play_click();
     switch (click.command) {
-    case PanelCommand::RoomView: toggle_room_view(""); break;
+    case PanelCommand::RoomView:
+        if (toggle_room_view("")) peek_end_.reset(); // a press takes over from a running peek
+        break;
     case PanelCommand::Style: toggle_setting(KnockAction::Style, ""); break;
     case PanelCommand::Navigate: break;
     case PanelCommand::Pause:
