@@ -276,6 +276,14 @@ int main() {
         const auto [closed, closed_changed] = error_of([&] { RoomView(closed_port).active(); });
         check(!closed_changed && closed.find("CEF Remote Debugging") != std::string::npos,
             "a closed port says to turn on CEF Remote Debugging: " + closed);
+        // The app retries every 2 s, so a socket left open by each failure would use up its file descriptors.
+        const auto open_files = [] {
+            return std::distance(fs::directory_iterator("/proc/self/fd"), fs::directory_iterator());
+        };
+        const auto before = open_files();
+        for (int i = 0; i < 20; ++i) error_of([&] { RoomView(closed_port).active(); });
+        check(open_files() == before,
+            "20 failed connections leave no sockets open: " + std::to_string(open_files() - before));
     }
     fs::remove_all(root);
     return finish();

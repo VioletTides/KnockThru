@@ -50,6 +50,26 @@ std::vector<KnockEvent> synthetic(const std::vector<double>& knock_times, Detect
     return events;
 }
 
+// The app polls every 20 ms, or 100 ms without controllers, and later when it stalls. The gap between knocks
+// decides which ones belong together, not when the poll came.
+void poll_interval_test() {
+    for (const int every_ms : {1, 20, 100, 400}) {
+        KnockDetector detector;
+        std::vector<KnockEvent> events;
+        for (int ms = 0; ms < 3000; ++ms) {
+            const double t = ms / 1000.0;
+            double speed = 0;
+            for (const double k : {1.0, 1.25, 1.61}) // the third knock comes 360 ms after the second
+                if (t > k - 0.06 && t <= k) speed = 0.8;
+            detector.push(Device::Right, t, {0.2, 0.8, -0.3}, {0.001 * (ms % 2 ? 1 : -1), -speed, 0});
+            if (ms % every_ms == every_ms - 1) drain(detector, t, events);
+        }
+        check(events.size() == 1 && events[0].count == 2,
+            "a knock past max_gap_s stays out of a double, polling every " + std::to_string(every_ms)
+                + " ms");
+    }
+}
+
 // The verdicts of every sequence in a synthetic run, oldest first.
 std::vector<SequenceVerdict> verdicts(const std::vector<double>& knock_times, DetectorConfig config = {}) {
     std::deque<Sequence> sequences;
@@ -739,6 +759,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     synthetic_tests();
+    poll_interval_test();
     moving_after_test();
     slow_read_finger_test();
     pose_rate_tests();

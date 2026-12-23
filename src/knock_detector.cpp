@@ -352,13 +352,19 @@ std::optional<KnockEvent> KnockDetector::poll(double now) {
     }
     std::sort(found.begin(), found.end(),
         [](const Candidate& a, const Candidate& b) { return a.knock.t < b.knock.t; });
+    std::optional<KnockEvent> event;
     for (auto& candidate : found) {
         const auto& knock = candidate.knock;
+        // One poll can cover both the end of a sequence and the knock after it.
+        if (candidate.verdict == Verdict::Counted && !sequence_.empty()
+            && knock.t - sequence_.back().t > config_.max_gap_s)
+            if (const auto finished = finish_sequence()) event = finished;
         if (candidate.verdict == Verdict::Counted) candidate.verdict = add(knock);
         if (knock.finger) shaken(candidate);
         if (explain_) candidates_.push_back(candidate);
     }
 
+    if (event) return event; // a later sequence that also ended waits for the next poll
     if (!sequence_.empty() && horizon - sequence_.back().t > config_.max_gap_s) return finish_sequence();
     return std::nullopt;
 }

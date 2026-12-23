@@ -89,10 +89,11 @@ struct Request {
     std::string method, path;
 };
 
-// Reads the request line from `client` and checks `stop` every 200 ms. Returns nothing when the client
-// leaves, stalls, or sends an oversized line.
+// Reads the request from `client` and checks `stop` every 200 ms. Returns nothing when the client leaves,
+// stalls, or sends oversized headers. It reads all the headers, because closing a socket with unread input
+// resets it, and the client then loses the end of the response.
 std::optional<Request> read_request(int client, const std::atomic<bool>& stop) {
-    constexpr std::size_t kMaxLine = 8192;
+    constexpr std::size_t kMaxHeaders = 8192;
     timeval timeout{0, 200000};
     ::setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
     std::string request;
@@ -100,8 +101,8 @@ std::optional<Request> read_request(int client, const std::atomic<bool>& stop) {
     // One deadline for the whole request, so a client that sends a byte at a time cannot hold the server. A
     // browser may open a spare connection and send nothing, so the first byte has to come within 300 ms.
     const auto start = std::chrono::steady_clock::now();
-    while (request.find("\r\n") == std::string::npos) {
-        if (request.size() > kMaxLine) return std::nullopt;
+    while (request.find("\r\n\r\n") == std::string::npos) {
+        if (request.size() > kMaxHeaders) return std::nullopt;
         const auto waited = std::chrono::steady_clock::now() - start;
         if (stop || waited > std::chrono::seconds(3)
             || (request.empty() && waited > std::chrono::milliseconds(300)))

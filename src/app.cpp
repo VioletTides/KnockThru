@@ -680,6 +680,7 @@ void App::save_report() {
 }
 
 void App::start_calibration(KnockKind kind, bool finger, double t) {
+    if (calibration_) end_calibration(); // Record again: puts back the numbers from before the first try
     live_before_calibration_ = detector_.config();
     saved_before_calibration_ = config_.detector;
     CalibrationView view;
