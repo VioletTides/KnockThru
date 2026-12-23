@@ -675,6 +675,7 @@ void App::start_recording(double t) {
     recording_->samples.reserve(70000); // 20 s of three devices at 1 kHz, with room to spare
     state_.recording_knocks = 0;
     state_.recorded = false;
+    state_.report_error.clear();
     log("Recording knocks for a bug report");
 }
 
@@ -684,7 +685,7 @@ void App::save_report() {
         state_.report_error.clear();
         log("Bug report saved to " + state_.report_saved);
     } catch (const std::exception& error) {
-        state_.report_error = error.what();
+        state_.report_error = std::string("Not saved: ") + error.what();
         log(std::string("Bug report not saved: ") + error.what());
     }
 }
@@ -899,7 +900,7 @@ void App::take_recording() {
             report_server_->set_recording(recording_path());
         }
     } catch (const std::exception& error) {
-        state_.report_error = std::string("recording not saved: ") + error.what();
+        state_.report_error = std::string("Recording not saved: ") + error.what();
         log(std::string("Knock recording not saved: ") + error.what());
     }
     redraw();

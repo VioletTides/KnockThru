@@ -108,7 +108,7 @@ void Panel::report_card(const PanelState& state) {
     // Offline, the hint above already points here.
     std::string save_note = state.report_full ? "No phone? Save it and attach it to an issue" : "";
     if (saved) save_note = "Saved as knockthru-report.txt in your home folder";
-    if (!state.report_error.empty()) save_note = "Not saved: " + state.report_error;
+    if (!state.report_error.empty()) save_note = state.report_error;
     const Rect done{card.x + card.w - kCardPad - kActionWidth, by, kActionWidth, kActionHeight};
     if (!save_note.empty())
         note(save_note, state.report_error.empty() ? kDim : kError, note_x, done.x - kInset,
