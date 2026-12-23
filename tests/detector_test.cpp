@@ -11,12 +11,16 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 using namespace knockthru;
 
@@ -794,6 +798,28 @@ void calibration_tests() {
     finger_calibration_tests();
 }
 
+// A knock recording for a bug report reads back as it was written.
+void recording_format_test() {
+    const auto path = std::filesystem::temp_directory_path()
+        / ("knockthru-detector-test-" + std::to_string(getpid()) + ".csv");
+    const std::vector<PoseSample> written{{Device::Hmd, 0.25, {1, 2, 3}, {4, 5, 6}, {7, 8, 9}},
+        {Device::Left, 0.5, {-1, -2, -3}, {-4, -5, -6}, {-7, -8, -9}},
+        {Device::Right, 0.75, {0.5, 1.5, 2.5}, {3.5, 4.5, 5.5}, {6.5, 7.5, 8.5}}};
+    std::ofstream out(path);
+    out << kCsvHeader;
+    for (const auto& s : written) write_csv_row(out, s.t, s.device, s.position, s.velocity, s.angular);
+    out.close();
+    check(std::system(("gzip -f '" + path.string() + "'").c_str()) == 0, "recording: gzip runs");
+    const auto read = read_recording_file(path.string() + ".gz");
+    std::filesystem::remove(path.string() + ".gz");
+    check(std::equal(read.begin(), read.end(), written.begin(), written.end(),
+              [](const PoseSample& a, const PoseSample& b) {
+                  return a.device == b.device && a.t == b.t && a.position == b.position
+                      && a.velocity == b.velocity && a.angular == b.angular;
+              }),
+        "recording: every row reads back as written");
+}
+
 } // namespace
 
 // With file arguments, replays each recording, such as a knockthru-knocks.csv.gz
@@ -805,6 +831,7 @@ int main(int argc, char** argv) {
         for (int i = 1; i < argc; ++i) replay(argv[i]);
         return 0;
     }
+    recording_format_test();
     synthetic_tests();
     poll_interval_test();
     moving_after_test();
