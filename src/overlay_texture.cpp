@@ -298,7 +298,9 @@ OverlayTexture::OverlayTexture(std::uint32_t width, std::uint32_t height) : impl
     impl_->create_resources();
 }
 
-OverlayTexture::~OverlayTexture() = default;
+// Leaves the Vulkan device to the end of the process. SteamVR uses it until VR_Shutdown, which runs later
+// and aborts if the device is gone.
+OverlayTexture::~OverlayTexture() { static_cast<void>(impl_.release()); }
 
 void OverlayTexture::show(
     vr::VROverlayHandle_t overlay, const std::uint8_t* rgba, std::uint32_t top, std::uint32_t bottom) {
