@@ -31,6 +31,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <deque>
 #include <filesystem>
@@ -109,7 +110,6 @@ public:
 private:
     using Phase = CalibrationView::Phase;
     using Step = TourView::Step;
-    using UpdateStatus = UpdateView::Status;
 
     void poll_vr_events();
     void poll_panel(double t);
@@ -189,14 +189,16 @@ private:
 
     const std::array<fs::path, 3> config_files_{install_directory() / "config.json",
         user_directory() / "config.json", user_directory() / "calibration.json"};
+    // Read before each load of the files, so an edit during the load still counts as a change.
+    std::string stamp_ = config_stamp();
     std::string startup_error_;
     AppConfig config_ = load_config_or_defaults(install_directory(), startup_error_);
-    std::string stamp_ = config_stamp();
     KnockDetector detector_{config_.detector};
     std::optional<CalibrationRun> calibration_;
     // The detector's numbers and the saved ones when calibration started, so unsaved tuning outlasts it.
     DetectorConfig live_before_calibration_, saved_before_calibration_;
     std::optional<TourView> tour_;
+    bool tour_seen_ = false; // kept here too, because tour_done cannot be saved to a bad settings file
 
     Clock clock_;
     PoseThread poses_{clock_};
@@ -298,14 +300,13 @@ void App::identify_app() {
 // Someone with settings or a calibration already knows KnockThru, so the tour only shows itself to new
 // users. General can replay it.
 void App::skip_tour_for_known_user() {
-    if (config_.tour_done
-        || (!fs::exists(user_directory() / "config.json")
-            && !fs::exists(user_directory() / "calibration.json")))
-        return;
+    tour_seen_ = config_.tour_done || fs::exists(user_directory() / "config.json")
+        || fs::exists(user_directory() / "calibration.json");
+    if (config_.tour_done || !tour_seen_) return;
     try {
         save_tour_done(true);
-        config_ = load_config(install_directory());
         stamp_ = config_stamp();
+        config_ = load_config(install_directory());
     } catch (const std::exception& error) {
         log(std::string("Tour not marked done: ") + error.what());
     }
@@ -382,8 +383,10 @@ void App::poll_panel(double t) {
     if (!panel_) return;
     bool shown = false;
     for (const auto& click : panel_->poll(shown, t)) handle_click(click, t);
+    // The try step holds every knock, so closing the panel ends it. Recording ends by itself after 90 s.
+    if (calibration_ && calibration_->view.phase == Phase::Trying && !panel_shown()) cancel_calibration();
     if (!shown) return;
-    if (!config_.tour_done && !tour_ && !calibration_) {
+    if (!config_.tour_done && !tour_seen_ && !tour_ && !calibration_) {
         log("Starting the first-run tour");
         start_tour();
     }
@@ -461,7 +464,11 @@ bool App::slow_check(double t) {
         stamp_ = now_stamp;
         try {
             reload();
-            log("Settings reloaded");
+            // Replaces the error about the file this edit repaired.
+            if (state_.message_is_error)
+                show("Settings reloaded");
+            else
+                log("Settings reloaded");
         } catch (const std::exception& error) {
             show(std::string("A settings file did not load: ") + error.what(), true);
         }
@@ -485,11 +492,11 @@ void App::tint_bar_icon() {
     tint_job_ = std::async(std::launch::async, [bar, tint] { bar.tint_icon(kPanelKey, tint); });
 }
 
-// Once a day, while no check or install runs. It fails quietly.
+// Once a day, while no check or install runs and no newer version is known. It fails quietly. A last check
+// over a day in the future, from a clock that was wrong, counts as due.
 void App::check_daily_update(long long now) {
-    if (!updater_.idle()
-        || (state_.update.status != UpdateStatus::Idle && state_.update.status != UpdateStatus::Updated)
-        || now - app_state_.last_update_check < 24 * 3600)
+    if (!updater_.idle() || updater_.newer_known()
+        || std::abs(now - app_state_.last_update_check) < 24 * 3600)
         return;
     app_state_.last_update_check = now;
     save_app_state();
@@ -514,7 +521,9 @@ bool App::install_removed(double t) {
 void App::handle_click(const PanelClick& click, double t) {
     if (click.command != PanelCommand::RoomView) play_click();
     switch (click.command) {
-    case PanelCommand::RoomView: toggle_room_view(""); break;
+    case PanelCommand::RoomView:
+        if (toggle_room_view("")) peek_end_.reset(); // a press takes over from a running peek
+        break;
     case PanelCommand::Style: toggle_setting(KnockAction::Style, ""); break;
     case PanelCommand::Navigate: break;
     case PanelCommand::Pause:
@@ -630,6 +639,7 @@ void App::factory_reset() {
 
 // The tour closes even if the flag cannot be saved, so it never traps anyone.
 void App::end_tour() {
+    tour_seen_ = true;
     if (!config_.tour_done) save([&] { save_tour_done(true); });
     if (tour_) log(tour_->step == Step::Done ? "Tour finished" : "Tour skipped");
     tour_.reset();
@@ -665,6 +675,7 @@ void App::start_recording(double t) {
     recording_->samples.reserve(70000); // 20 s of three devices at 1 kHz, with room to spare
     state_.recording_knocks = 0;
     state_.recorded = false;
+    state_.report_error.clear();
     log("Recording knocks for a bug report");
 }
 
@@ -674,7 +685,7 @@ void App::save_report() {
         state_.report_error.clear();
         log("Bug report saved to " + state_.report_saved);
     } catch (const std::exception& error) {
-        state_.report_error = error.what();
+        state_.report_error = std::string("Not saved: ") + error.what();
         log(std::string("Bug report not saved: ") + error.what());
     }
 }
@@ -719,6 +730,8 @@ void App::save_calibration(double t) {
     } catch (const std::exception& error) {
         reload_error = error.what();
     }
+    // The new strength also replaces one tuned by hand and not saved, even when it equals the last saved one.
+    live_before_calibration_ = calibration_->calibrator.trial_config(live_before_calibration_);
     end_calibration();
     if (!reload_error.empty()) {
         show("Calibration saved, but a settings file did not load: " + reload_error, true);
@@ -872,7 +885,8 @@ void App::collect_jobs(double t) {
         app_state_.last_update_check = static_cast<long long>(std::time(nullptr)) - 23 * 3600;
         save_app_state();
     }
-    if (!polled.error.empty()) show(polled.error, true);
+    // Updates shows the reason in its own row, so no other page needs it.
+    if (!polled.error.empty()) log(last_error_ = polled.error);
     if (polled.changed) redraw();
 }
 
@@ -886,7 +900,7 @@ void App::take_recording() {
             report_server_->set_recording(recording_path());
         }
     } catch (const std::exception& error) {
-        state_.report_error = std::string("recording not saved: ") + error.what();
+        state_.report_error = std::string("Recording not saved: ") + error.what();
         log(std::string("Knock recording not saved: ") + error.what());
     }
     redraw();
@@ -902,7 +916,10 @@ void App::take_room_view(double t) {
         if (state_.room_view != result.on) redraw();
         state_.room_view = result.on;
         // A peek that found passthrough already on leaves it on.
-        if (!result.changed) peek_end_.reset();
+        if (!result.changed && peek_end_) {
+            peek_end_.reset();
+            haptics_.buzz(3, t);
+        }
         state_.room_view_error.clear();
         room_view_failed_ = false;
         dashboard_changed_ = false;
@@ -1226,10 +1243,10 @@ void App::show(const std::string& message, bool error) {
 
 void App::reload(bool keep) {
     const auto saved = config_.detector;
-    // The files that load count even when one fails, so the next toggle starts from what was saved.
     std::string error;
-    config_ = load_config_or_defaults(install_directory(), error);
     stamp_ = config_stamp();
+    // The files that load count even when one fails, so the next toggle starts from what was saved.
+    config_ = load_config_or_defaults(install_directory(), error);
     if (!calibration_) {
         auto next = config_.detector;
         if (keep) keep_tuning(next, detector_.config(), saved);
@@ -1366,11 +1383,6 @@ bool App::run_action(KnockAction action, const KnockEvent& event, const std::str
         haptics_.buzz(buzzes, t);
         return true;
     case KnockAction::Peek:
-        if (state_.room_view == true) {
-            log("Ignored" + why + ": passthrough is already on");
-            haptics_.buzz(3, t);
-            return false;
-        }
         if (!toggle_room_view(why, true)) return false;
         peek_end_ = t + config_.peek_seconds;
         haptics_.buzz(buzzes, t);

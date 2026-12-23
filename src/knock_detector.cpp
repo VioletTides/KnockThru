@@ -174,6 +174,9 @@ std::optional<Candidate> KnockDetector::judge(Device device, std::size_t i) cons
         && distance(sample.position, other_now->position) < config_.together_distance) {
         knock.kind = KnockKind::Together;
         knock.source = -1;
+        // Either hand can spike first, and the first may be the one that held still.
+        knock.approach_speed =
+            std::max(knock.approach_speed, max_speed(other, sample.t - 0.1, sample.t - 0.005));
     }
 
     // A headset or together knock has a second witness, so a weaker spike is
@@ -268,7 +271,6 @@ void KnockDetector::mix(SequenceVerdict reason) {
 
 Verdict KnockDetector::add(const Knock& knock) {
     if (knock.t - last_knock_t_ < config_.merge_s) return Verdict::Bounce; // also the other hand of one knock
-    last_knock_t_ = knock.t;
     log_.push_back(knock);
 
     // Every knock within max_gap_s of the previous one joins the same burst.
@@ -291,6 +293,7 @@ Verdict KnockDetector::add(const Knock& knock) {
             && distance(knock.position, last.position) > config_.same_spot)
             mix(SequenceVerdict::MixedSpots);
     }
+    last_knock_t_ = knock.t; // not for a rebound, which would hide a real knock right after it
     sequence_.push_back(knock);
     return Verdict::Counted;
 }

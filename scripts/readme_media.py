@@ -33,7 +33,7 @@ WAIT = 0.4  # from the last knock to the action, as in the README
 PASSES = ((2, 3.0), (3, 3.6))
 LOOP = sum(length for _, length in PASSES)
 
-# Colors from src/panel.cpp.
+# Colors from src/panel_style.hpp.
 BACKGROUND = (18, 20, 24)
 SURFACE = (28, 31, 37)
 HAIRLINE = (46, 50, 58)

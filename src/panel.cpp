@@ -52,7 +52,7 @@ bool santa_hat_day(const std::tm& local) {
 float Panel::paragraph(Font& font, const std::string& text, float x, float y, float size, float leading,
     float width, int max_lines, Color color) {
     for (const auto& line : draw_.wrap(font, text, size, width, max_lines)) {
-        draw_.text(font, line, x, y, size, color);
+        draw_.text(font, draw_.fit(font, line, size, width), x, y, size, color);
         y += leading;
     }
     return y;

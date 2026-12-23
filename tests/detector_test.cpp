@@ -11,12 +11,16 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 using namespace knockthru;
 
@@ -117,6 +121,12 @@ void synthetic_tests() {
     DetectorConfig slow;
     slow.min_approach[static_cast<int>(KnockKind::Surface)] = 2;
     check(verdicts({1.0, 1.25}, slow) == std::vector<V>{V::TooSlow}, "a slow double is too slow");
+
+    // The rebound comes 140 ms after the first knock, and the second knock 95 ms after the rebound.
+    DetectorConfig wide_merge;
+    wide_merge.merge_s = 0.1;
+    events = synthetic({1.0, 1.14, 1.235}, wide_merge);
+    check(events.size() == 1 && events[0].count == 2, "a rebound does not hide the knock right after it");
 }
 
 // A spike after which the controller keeps moving is not a knock.
@@ -182,9 +192,13 @@ int decimate() {
     return value ? std::max(1, std::atoi(value)) : 1;
 }
 
-// The recording's tracked poses, keeping every decimate()th sample of each device.
-std::vector<PoseSample> load(const std::string& path) {
-    std::vector<PoseSample> rows;
+// The recording's tracked poses, keeping every decimate()th sample of each device. Parsing takes longer than
+// a replay, so each file is read once.
+const std::vector<PoseSample>& load(const std::string& path) {
+    static std::map<std::string, std::vector<PoseSample>> loaded;
+    const auto [entry, fresh] = loaded.try_emplace(path);
+    auto& rows = entry->second;
+    if (!fresh) return rows;
     const int every = decimate();
     std::map<Device, int> seen;
     for (const auto& sample : read_recording_file(path))
@@ -650,6 +664,40 @@ void logged_calibration_test() {
     check(!has(31), "logged: a slow hand movement does not count");
 }
 
+// The thresholds come from the weakest spike and the second slowest approach, and the try step uses them.
+void calibration_result_test() {
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+    const auto surface = [](double weakest) {
+        Calibrator calibrator(KnockKind::Surface, false, DetectorConfig{}, 0);
+        for (int i = 0; i < Calibrator::kWanted; ++i) {
+            const double t = 5 + 2 * i;
+            calibrator.hear({t, KnockKind::Surface, 1, {0, 0, 0}, weakest + 10 * i, 0, 0.4 + 0.2 * i});
+            while (calibrator.next(t + 1)) {}
+        }
+        return calibrator;
+    };
+    const auto calibrator = surface(100);
+    const auto result = calibrator.result();
+    check(calibrator.done(), "calibration result: 10 knocks finish it");
+    check(near(result.peak, 60), "calibration result: 0.6 of the weakest spike");
+    check(near(result.approach, 0.33), "calibration result: 0.55 of the second slowest approach");
+    check(near(surface(60).result().peak, Calibrator::floor(KnockKind::Surface)),
+        "calibration result: soft knocks give the floor");
+    check(near(surface(400).result().peak, 150), "calibration result: hard knocks give at most 150");
+    check(near(calibrator.seconds_left(30), 60) && calibrator.seconds_left(100) == 0,
+        "calibration result: counts down from 90 s to 0");
+
+    DetectorConfig base;
+    base.enabled = {false, false, false};
+    base.finger = true;
+    const auto trial = calibrator.trial_config(base);
+    check(near(trial.controller_peak, result.peak)
+            && near(trial.min_approach[static_cast<int>(KnockKind::Surface)], result.approach),
+        "try step: uses the new thresholds");
+    check(trial.enabled == std::array{true, true, true} && !trial.finger,
+        "try step: hears every kind of controller knock");
+}
+
 // Calibrates finger knocks on each finger recording and replays it, then checks the finger floor, the
 // lowest spike a calibration can set, on the recordings without finger knocks.
 void calibrated_finger_tests() {
@@ -715,6 +763,12 @@ void calibrated_replay_tests() {
     check(config.confirmed_peak == Calibrator::floor(KnockKind::Together),
         "soft calibration: together floor applies");
     check(replay_events("straps", config).empty(), "soft calibration: no actions in straps");
+    // One hand often holds still while the other comes in, and either can spike first.
+    DetectorConfig fast_approach;
+    fast_approach.min_approach[static_cast<int>(KnockKind::Together)] = 0.5;
+    for (const auto* name : {"together", "fast", "mixed"})
+        check(replay_events(name, fast_approach).size() == replay_events(name, {}).size(),
+            std::string(name) + ": a still hand spiking first keeps the approach");
     calibrated_finger_tests();
 }
 
@@ -737,6 +791,7 @@ void finger_calibration_tests() {
 void calibration_tests() {
     std::cout << "calibration\n";
     logged_calibration_test();
+    calibration_result_test();
     int noise = 0;
     for (const auto* name : {"play", "noise"})
         for (int k = 0; k < 3; ++k) noise += calibration_count(name, static_cast<KnockKind>(k));
@@ -745,6 +800,28 @@ void calibration_tests() {
     check(calibration_count("surface", KnockKind::Surface) >= 10, "surface: 10 knocks counted");
     check(calibration_count("headset", KnockKind::Headset) >= 10, "headset: 10 knocks counted");
     finger_calibration_tests();
+}
+
+// A knock recording for a bug report reads back as it was written.
+void recording_format_test() {
+    const auto path = std::filesystem::temp_directory_path()
+        / ("knockthru-detector-test-" + std::to_string(getpid()) + ".csv");
+    const std::vector<PoseSample> written{{Device::Hmd, 0.25, {1, 2, 3}, {4, 5, 6}, {7, 8, 9}},
+        {Device::Left, 0.5, {-1, -2, -3}, {-4, -5, -6}, {-7, -8, -9}},
+        {Device::Right, 0.75, {0.5, 1.5, 2.5}, {3.5, 4.5, 5.5}, {6.5, 7.5, 8.5}}};
+    std::ofstream out(path);
+    out << kCsvHeader;
+    for (const auto& s : written) write_csv_row(out, s.t, s.device, s.position, s.velocity, s.angular);
+    out.close();
+    check(std::system(("gzip -f '" + path.string() + "'").c_str()) == 0, "recording: gzip runs");
+    const auto read = read_recording_file(path.string() + ".gz");
+    std::filesystem::remove(path.string() + ".gz");
+    check(std::equal(read.begin(), read.end(), written.begin(), written.end(),
+              [](const PoseSample& a, const PoseSample& b) {
+                  return a.device == b.device && a.t == b.t && a.position == b.position
+                      && a.velocity == b.velocity && a.angular == b.angular;
+              }),
+        "recording: every row reads back as written");
 }
 
 } // namespace
@@ -758,6 +835,7 @@ int main(int argc, char** argv) {
         for (int i = 1; i < argc; ++i) replay(argv[i]);
         return 0;
     }
+    recording_format_test();
     synthetic_tests();
     poll_interval_test();
     moving_after_test();

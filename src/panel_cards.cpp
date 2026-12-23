@@ -108,7 +108,7 @@ void Panel::report_card(const PanelState& state) {
     // Offline, the hint above already points here.
     std::string save_note = state.report_full ? "No phone? Save it and attach it to an issue" : "";
     if (saved) save_note = "Saved as knockthru-report.txt in your home folder";
-    if (!state.report_error.empty()) save_note = "Not saved: " + state.report_error;
+    if (!state.report_error.empty()) save_note = state.report_error;
     const Rect done{card.x + card.w - kCardPad - kActionWidth, by, kActionWidth, kActionHeight};
     if (!save_note.empty())
         note(save_note, state.report_error.empty() ? kDim : kError, note_x, done.x - kInset,
@@ -266,11 +266,8 @@ void Panel::update_card(const PanelState& state) {
         check_mark(cx, cy, 30, 1);
     }
     draw_.text(bold_, notice.failed ? "Update failed" : "KnockThru updated", cx + 52, cy, kTitle, kText);
-    float y = card.y + 156;
-    for (const auto& line : lines) {
-        draw_.text(regular_, line, card.x + kCardPad, y, kBody, kText);
-        y += kBodyLeading;
-    }
+    const float y = paragraph(regular_, notice.text, card.x + kCardPad, card.y + 156, kBody, kBodyLeading,
+        w - 2 * kCardPad, 3, kText);
     if (inline_notes) bullets(versions[0].notes, card.x + kCardPad, y + 16, note_width);
     const float by = card.y + card.h - kCardPad - kActionHeight;
     const PanelClick dismiss{PanelCommand::DismissUpdateNotice};

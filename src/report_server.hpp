@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -23,14 +24,15 @@ std::string report_page(const std::string& report, const std::string& issue_link
 
 // Serves one report to phones on the same network, so a QR code can carry a
 // short link instead of the report. Paths need a random token, and the server
-// stops after 15 minutes or when destroyed. SteamOS's firewall opens TCP
+// stops after `lifetime` or when destroyed. SteamOS's firewall opens TCP
 // ports 1024 to 65535, and the kernel picks the port from that range.
 class ReportServer {
 public:
     // `report` is the whole report. The page's copy button gets it shortened to fit
     // a GitHub issue, and the downloads get it whole. Throws if there is no
     // network or the socket cannot listen.
-    ReportServer(std::string report, std::string issue_link);
+    ReportServer(std::string report, std::string issue_link,
+        std::chrono::milliseconds lifetime = std::chrono::minutes(15));
     ~ReportServer();
     ReportServer(const ReportServer&) = delete;
 
@@ -49,6 +51,7 @@ private:
     std::mutex mutex_; // guards report_ and recording_, which the app sets while phones read them
     std::string report_, issue_link_, url_, token_;
     std::filesystem::path recording_;
+    std::chrono::milliseconds lifetime_;
     int listener_ = -1;
     std::atomic<bool> stop_{false};
     std::thread thread_;

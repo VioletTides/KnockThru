@@ -14,7 +14,8 @@ set -eu
 # Everything runs from main, so a download cut short by curl | sh runs nothing.
 main() {
     release_url=${KNOCKTHRU_RELEASE_URL:-https://github.com/VioletTides/KnockThru/releases/latest/download}
-    dir=${KNOCKTHRU_DIR:-$HOME/KnockThru}
+    # An absolute path with no trailing slash, because "$dir.new" and "$dir.old" go beside it.
+    dir=$(realpath -ms "${KNOCKTHRU_DIR:-$HOME/KnockThru}")
 
     fail() {
         echo "KnockThru was not installed: $1" >&2
@@ -23,6 +24,10 @@ main() {
 
     [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] || fail "this script runs on the Steam Frame only."
     [ "$(id -u)" != 0 ] || fail "run it as your own user, not root."
+    # The swap below deletes everything in the old folder, so it has to be a KnockThru folder.
+    if [ -e "$dir" ] && [ ! -f "$dir/knockthru" ] && [ -n "$(ls -A "$dir")" ]; then
+        fail "$dir holds other files. Set KNOCKTHRU_DIR to a new folder."
+    fi
     for tool in curl python3 sha256sum unzip; do
         command -v "$tool" >/dev/null 2>&1 || fail "$tool is missing."
     done

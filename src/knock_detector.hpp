@@ -69,9 +69,9 @@ struct Knock {
     Vec3 position;
     double peak;
     double speed_before = 0; // m/s, mean speed of the knocking controller 0.6 to 0.15 s before the spike
-    // m/s, the knocking controller's fastest speed in the 100 ms before the spike. It
-    // shows how hard a knock was more steadily than `peak`, which divides by pose
-    // update gaps that vary from 2 to 7 ms.
+    // m/s, the knocking controller's fastest speed in the 100 ms before the spike, or the
+    // faster controller's for a together knock. It shows how hard a knock was more steadily
+    // than `peak`, which divides by pose update gaps that vary from 2 to 7 ms.
     double approach_speed = 0;
     bool finger = false; // a finger knock, of kind Headset
 };
@@ -91,7 +91,7 @@ enum class Verdict {
     FastBefore, // the controller came in faster than a knock does
     MovingAfter, // the controller did not nearly stop
     Untracked, // no samples 30 ms before or after, or a finger knock measured across a slow read
-    Bounce, // within merge_s of the previous knock
+    Bounce, // within merge_s of the previous knock that counted
     Rebound, // within min_gap_s or fast_gap_s of the previous knock in the sequence
     NoSpin, // a finger knock whose rotation jolt was under finger_spin
     MovingHead, // a finger knock that pushed the head's velocity off its course by finger_jolt or more

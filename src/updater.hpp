@@ -31,6 +31,7 @@ public:
     Updater(const Updater&) = delete;
 
     bool idle() const { return !check_job_.valid() && !install_job_.valid(); }
+    bool newer_known() const { return latest_.has_value(); } // ready to install, or installed already
     // `from` is the version before, or empty when it is unknown.
     void show_updated(const std::string& from);
     void show_rolled_back(const std::string& from);
@@ -45,6 +46,7 @@ public:
 private:
     using Status = UpdateView::Status;
 
+    void delete_previous();
     void start_check();
     void restart_failed(const std::string& version);
     void take_check(Polled& polled);

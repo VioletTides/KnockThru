@@ -1,7 +1,5 @@
 #include "poses.hpp"
 
-#include <algorithm>
-
 namespace knockthru {
 
 Vec3 position_of(const vr::TrackedDevicePose_t& pose) {
