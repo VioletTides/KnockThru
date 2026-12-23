@@ -10,8 +10,8 @@
 | `surface` | 45 s | About 20 doubles, knocking one controller on a table |
 | `headset` | 45 s | About 20 doubles, knocking a controller on the headset |
 | `fast` | 30 s | Quick together doubles, as little as 89 ms between knocks |
-| `leg` | 70 s | Doubles and triples knocked on a leg with each hand |
-| `leg-doubles` | 106 s | About 40 doubles on a leg, mostly with the right hand |
+| `leg` | 46 s | Doubles and triples knocked on a leg with each hand |
+| `leg-doubles` | 92 s | About 40 doubles on a leg, mostly with the right hand |
 | `play` | 45 s | Normal play |
 | `noise` | 45 s | Clapping and waving, trying to fool the detector |
 | `straps` | 21 s | Fitting the controller straps, which bumps them together 19 times |
