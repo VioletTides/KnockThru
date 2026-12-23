@@ -884,7 +884,8 @@ void App::collect_jobs(double t) {
         app_state_.last_update_check = static_cast<long long>(std::time(nullptr)) - 23 * 3600;
         save_app_state();
     }
-    if (!polled.error.empty()) show(polled.error, true);
+    // Updates shows the reason in its own row, so no other page needs it.
+    if (!polled.error.empty()) log(last_error_ = polled.error);
     if (polled.changed) redraw();
 }
 
