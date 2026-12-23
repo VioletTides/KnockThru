@@ -189,9 +189,10 @@ private:
 
     const std::array<fs::path, 3> config_files_{install_directory() / "config.json",
         user_directory() / "config.json", user_directory() / "calibration.json"};
+    // Read before each load of the files, so an edit during the load still counts as a change.
+    std::string stamp_ = config_stamp();
     std::string startup_error_;
     AppConfig config_ = load_config_or_defaults(install_directory(), startup_error_);
-    std::string stamp_ = config_stamp();
     KnockDetector detector_{config_.detector};
     std::optional<CalibrationRun> calibration_;
     // The detector's numbers and the saved ones when calibration started, so unsaved tuning outlasts it.
@@ -304,8 +305,8 @@ void App::skip_tour_for_known_user() {
     if (config_.tour_done || !tour_seen_) return;
     try {
         save_tour_done(true);
-        config_ = load_config(install_directory());
         stamp_ = config_stamp();
+        config_ = load_config(install_directory());
     } catch (const std::exception& error) {
         log(std::string("Tour not marked done: ") + error.what());
     }
@@ -1240,10 +1241,10 @@ void App::show(const std::string& message, bool error) {
 
 void App::reload(bool keep) {
     const auto saved = config_.detector;
-    // The files that load count even when one fails, so the next toggle starts from what was saved.
     std::string error;
-    config_ = load_config_or_defaults(install_directory(), error);
     stamp_ = config_stamp();
+    // The files that load count even when one fails, so the next toggle starts from what was saved.
+    config_ = load_config_or_defaults(install_directory(), error);
     if (!calibration_) {
         auto next = config_.detector;
         if (keep) keep_tuning(next, detector_.config(), saved);
