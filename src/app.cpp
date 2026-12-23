@@ -382,6 +382,8 @@ void App::poll_panel(double t) {
     if (!panel_) return;
     bool shown = false;
     for (const auto& click : panel_->poll(shown, t)) handle_click(click, t);
+    // The try step holds every knock, so closing the panel ends it. Recording ends by itself after 90 s.
+    if (calibration_ && calibration_->view.phase == Phase::Trying && !panel_shown()) cancel_calibration();
     if (!shown) return;
     if (!config_.tour_done && !tour_ && !calibration_) {
         log("Starting the first-run tour");

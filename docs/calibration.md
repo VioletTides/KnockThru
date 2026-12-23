@@ -12,7 +12,7 @@ Each row says where its strength comes from: **Default**, **Calibrated**, or **M
 
 1. **Learn** how to knock it, then press Start.
 2. **Record** 10 single knocks within 90 s. A ring fills before each one, and one buzz means the knock counted.
-3. **Try** the new thresholds by knocking twice. **Save calibration** only unlocks once the try works, and the try never switches passthrough.
+3. **Try** the new thresholds by knocking twice. **Save calibration** only unlocks once the try works, and the try never switches passthrough. Closing the tab during the try cancels the calibration, so your knocks work again.
 
 The first 3 s after Start don't count, so your hand coming down from the Start button isn't taken for a knock. After each counted knock, the next one waits 1 s, while the ring fills.
 
