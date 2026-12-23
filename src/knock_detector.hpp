@@ -91,7 +91,7 @@ enum class Verdict {
     FastBefore, // the controller came in faster than a knock does
     MovingAfter, // the controller did not nearly stop
     Untracked, // no samples 30 ms before or after, or a finger knock measured across a slow read
-    Bounce, // within merge_s of the previous knock
+    Bounce, // within merge_s of the previous knock that counted
     Rebound, // within min_gap_s or fast_gap_s of the previous knock in the sequence
     NoSpin, // a finger knock whose rotation jolt was under finger_spin
     MovingHead, // a finger knock that pushed the head's velocity off its course by finger_jolt or more

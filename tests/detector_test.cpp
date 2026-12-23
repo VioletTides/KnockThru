@@ -117,6 +117,12 @@ void synthetic_tests() {
     DetectorConfig slow;
     slow.min_approach[static_cast<int>(KnockKind::Surface)] = 2;
     check(verdicts({1.0, 1.25}, slow) == std::vector<V>{V::TooSlow}, "a slow double is too slow");
+
+    // The rebound comes 140 ms after the first knock, and the second knock 95 ms after the rebound.
+    DetectorConfig wide_merge;
+    wide_merge.merge_s = 0.1;
+    events = synthetic({1.0, 1.14, 1.235}, wide_merge);
+    check(events.size() == 1 && events[0].count == 2, "a rebound does not hide the knock right after it");
 }
 
 // A spike after which the controller keeps moving is not a knock.

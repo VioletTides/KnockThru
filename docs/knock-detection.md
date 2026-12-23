@@ -57,7 +57,7 @@ A finger knock moves the head too little to check how fast it came in, so finger
 One knock on its own does nothing. KnockThru gathers knocks into a set, and when the set ends, it acts on 2 or 3 knocks.
 
 - Spikes less than 80 ms apart count as one knock, so a rattle or a bounce doesn't count twice.
-- Each knock has to come a little after the last one: 150 ms for surface knocks, because a table bounce can land 120 ms after a real knock, and 105 ms for together and headset knocks, so quick doubles still count.
+- Each knock has to come a little after the last one: 150 ms for surface knocks, because a table bounce can land 120 ms after a real knock, and 105 ms for together and headset knocks, so quick doubles still count. A spike that comes sooner is a rebound. It doesn't count, and it doesn't hide a knock right after it.
 - The set ends after 350 ms with no knock. Twice turns passthrough on or off, and thrice switches the style, unless you've changed that in **Actions** (see [Settings](settings.md)). Four or more knocks do nothing, so steady clapping never counts.
 - Every knock in a set has to be the same kind, from the same controller. Surface knocks also have to land within 6 cm of each other.
 - A set has to start at least 0.8 s after the last one ended.
