@@ -26,21 +26,26 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// The fake bar. Buttons find their React action through __reactFiber, as on the Frame.
-// The state file carries whether Room View is on between scripts.
+// The fake bar. Buttons find their React action through __reactFiber, as on the Frame. React keeps two copies
+// of a component and updates them in turn, so after each change the copy a button points at swaps between up
+// to date and stale. The state file carries whether Room View is on, and `stale`, between scripts.
 constexpr const char* kPrelude = R"JS(
 const fs = require('fs');
 const statePath = process.argv[2];
 const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
 const button = (action, onClick) => {
+  const component = {memoizedProps: {action}};
+  const pointed = state.stale ? {memoizedProps: {action: {...action, active: !action.active}}} : component;
+  if (state.stale) pointed.alternate = component;
+  pointed.return = {return: null, stateNode: {current: {child: {sibling: component}}}};
   const element = {click: onClick};
-  element['__reactFiber$test'] = {memoizedProps: {}, return: {memoizedProps: {action}, return: null}};
+  element['__reactFiber$test'] = {memoizedProps: {}, return: pointed};
   return element;
 };
 const buttons = [button({invocation: 2, icon: {enum: 3}, icon_active: {enum: 1}, active: true}, () => {})];
 if (state.present)
   buttons.push(button({invocation: 2, icon: {enum: 2}, icon_active: {enum: 1}, active: state.on},
-                      () => { state.on = !state.on; }));
+                      () => { state.on = !state.on; state.stale = !state.stale; }));
 globalThis.document = {querySelectorAll: (selector) => {
   if (state.broken) throw new Error('querySelectorAll is gone');
   return selector === '[role="button"]' ? buttons : [];
@@ -245,6 +250,7 @@ int main() {
         steam.set_state(false, true, false);
         check(room_view.toggle() == true && steam.on(), "toggle clicks the Room View button and returns on");
         check(room_view.toggle() == false && !steam.on(), "toggle again returns off");
+        check(room_view.toggle() && room_view.active(), "active reads the up-to-date copy of the button");
         room_view.hide_dashboard();
         check(steam.hidden(), "hide_dashboard calls HideDashboard on the page that opened the bar");
 

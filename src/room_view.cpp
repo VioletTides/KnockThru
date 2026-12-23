@@ -24,11 +24,20 @@ using json = nlohmann::json;
 // Finds the Room View button by its action signature. action_id changes when
 // SteamVR restarts, so it cannot be used.
 constexpr const char* kFindButton = R"JS(
+  // React keeps two copies of each component and updates them in turn. A button points at one copy for good,
+  // so the walk down from the root finds the copy that is up to date.
+  const upToDate = (fiber) => {
+    if (!fiber.return) return fiber.stateNode?.current ?? fiber;
+    let copy = upToDate(fiber.return).child;
+    while (copy && copy !== fiber && copy !== fiber.alternate) copy = copy.sibling;
+    return copy ?? fiber;
+  };
   const roomViewAction = (button) => {
     const key = Object.keys(button).find(k => k.startsWith("__reactFiber"));
     for (let f = key && button[key], depth = 0; f && depth < 16; f = f.return, depth++) {
       const a = f.memoizedProps?.action;
-      if (a?.invocation === 2 && a?.icon?.enum === 2 && a?.icon_active?.enum === 1) return a;
+      if (a?.invocation === 2 && a?.icon?.enum === 2 && a?.icon_active?.enum === 1)
+        return upToDate(f).memoizedProps.action;
     }
   };
   const button = [...document.querySelectorAll('[role="button"]')].find(roomViewAction);
